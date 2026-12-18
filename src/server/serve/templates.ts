@@ -3,10 +3,12 @@
  * Inline CSS and inline SVG only, no external requests. Light and dark follow the visitor's system setting.
  */
 
+import { MARK } from "../../brand";
+
 export const escapeHtml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
-const LOGO = `<svg class="logo" viewBox="0 0 32 32" width="28" height="28" aria-hidden="true" focusable="false"><rect width="32" height="32" rx="8" fill="currentColor" opacity=".12"/><path d="M9 21.5 16 8l7 13.5M12 17h8" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/></svg>`;
+const LOGO = `<svg class="logo" viewBox="${MARK.viewBox}" width="36" height="36" role="img" aria-label="AgenticPages" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="${MARK.d}"/></svg>`;
 
 const CSS = `
 :root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--card:#fff;--line:#e7e5e4;--accent:#4f46e5;--accent-fg:#fff}
@@ -14,7 +16,7 @@ const CSS = `
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px 28px}
-.logo{color:var(--accent);display:block;margin-bottom:18px}
+.logo{color:var(--fg);display:block;margin-bottom:18px}
 h1{font-size:1.35rem;line-height:1.25;margin:0 0 8px}
 p{margin:0 0 16px;color:var(--muted)}
 label{display:block;font-size:.875rem;font-weight:600;margin-bottom:6px}

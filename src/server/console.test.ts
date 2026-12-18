@@ -87,6 +87,16 @@ describe("console on the app host", () => {
     expect(consoleConfig(env).clerkPublishableKey).toBe("");
   });
 
+  it("serves the logo files instead of the SPA index", async () => {
+    const { get } = setup({}, { ...BUILT, "/favicon.svg": { body: "<svg/>", type: "image/svg+xml" }, "/brand/mark.svg": { body: "<svg/>", type: "image/svg+xml" } });
+    const fav = await get("https://app.agenticpages.test/favicon.svg");
+    expect(fav!.status).toBe(200);
+    expect(fav!.headers.get("content-type")).toBe("image/svg+xml");
+    expect(fav!.headers.get("cache-control")).toBe("public, max-age=86400");
+    expect((await get("https://app.agenticpages.test/brand/mark.svg"))!.status).toBe(200);
+    expect((await get("https://app.agenticpages.test/apple-touch-icon.png"))!.status).toBe(404);
+  });
+
   it("keeps crawlers out", async () => {
     const { get } = setup();
     const res = await get("https://app.agenticpages.test/robots.txt");

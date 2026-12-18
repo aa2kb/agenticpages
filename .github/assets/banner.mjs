@@ -5,16 +5,19 @@
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
+// The traced logo (see docs/brand.md in the main repo): mark viewBox 24 28 770 770, wordmark viewBox 36 38 1234 185.
+import { MARK_PATH, WORDMARK_PATH } from "../../src/brand-paths.ts";
+
 const palettes = {
   light: {
     bg: "#FFFFFF", grid: "#0B0B10", gridOpacity: 0.07, ink: "#0B0B10", muted: "#6B6B78", line: "#D6D6DE",
     card: "#FFFFFF", cardBorder: "#E3E3EA", bar: "#EDEDF2", accent: "#5227FF", accentSoft: "#7C6BFF", live: "#16A34A",
-    glowOpacity: 0.1, mark: "#FFFFFF",
+    glowOpacity: 0.1, mark: "#FFFFFF", logo: "#0E1833",
   },
   dark: {
     bg: "#09090B", grid: "#FFFFFF", gridOpacity: 0.06, ink: "#FAFAFA", muted: "#A1A1AA", line: "#2E2E36",
     card: "#111114", cardBorder: "#27272F", bar: "#1E1E25", accent: "#8B7BFF", accentSoft: "#B3A8FF", live: "#22C55E",
-    glowOpacity: 0.16, mark: "#09090B",
+    glowOpacity: 0.16, mark: "#09090B", logo: "#FFFFFF",
   },
 };
 
@@ -103,13 +106,11 @@ ${sources.map((s, i) => `    <path id="flow${i}" d="${flow(s.y)}"/>`).join("\n")
   <g>
     <animate attributeName="opacity" values="0;1" dur="0.8s" begin="0s" fill="freeze"/>
     <animateTransform attributeName="transform" type="translate" values="0 10;0 0" dur="0.8s" begin="0s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/>
-    <rect x="96" y="126" width="60" height="60" rx="16" fill="${c.ink}"/>
-    <path d="M114 144h16l8 8v18a2 2 0 0 1-2 2h-22a2 2 0 0 1-2-2v-24a2 2 0 0 1 2-2z" fill="none" stroke="${c.mark}" stroke-width="2.6" stroke-linejoin="round"/>
-    <path d="M118 158h12M118 165h8" stroke="${c.mark}" stroke-width="2.6" stroke-linecap="round"/>
-    <path d="M142 133l2.2 4.8 4.8 2.2-4.8 2.2-2.2 4.8-2.2-4.8-4.8-2.2 4.8-2.2z" fill="${c.accentSoft}">
-      <animateTransform attributeName="transform" type="rotate" values="0 142 140;90 142 140" dur="0.9s" begin="0.4s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/>
-    </path>
-    <text x="176" y="172" font-family="${sans}" font-size="46" font-weight="650" letter-spacing="-1.2" fill="${c.ink}">AgenticPages</text>
+    <path transform="translate(96 104) scale(0.10909) translate(-24 -28)" fill="${c.logo}" fill-rule="evenodd" d="${MARK_PATH}"/>
+    <g opacity="1">
+      <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.4;1" dur="1s" begin="0s" fill="freeze"/>
+      <path transform="translate(196 131) scale(0.19459) translate(-36 -38)" fill="${c.logo}" fill-rule="evenodd" d="${WORDMARK_PATH}"/>
+    </g>
   </g>
   <g>
     <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.45;1" dur="1.3s" fill="freeze"/>
