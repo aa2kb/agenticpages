@@ -1,12 +1,13 @@
 import { createApi, FALLTHROUGH_HEADER } from "./app";
 import { classifyHost, hostnameOf } from "./lib/hosts";
+import { handleSiteRequest } from "./serve/site";
 import type { Bindings } from "./types";
 
 const api = createApi();
 type Ctx = Pick<ExecutionContext, "waitUntil" | "passThroughOnException">;
 
 /** API paths on the apex and the app host. */
-const API_PREFIXES = ["/api/", "/mcp", "/llms.txt", "/skill.md", "/cli/", "/install.sh"];
+const API_PREFIXES = ["/api/", "/mcp", "/llms.txt", "/llms-full.txt", "/skill.md", "/.well-known/skill.md", "/cli/", "/install.sh"];
 
 /** The response for a request this app owns, or null when Void's pages should serve it. */
 export async function handleRequest(request: globalThis.Request, env: unknown, ctx: Ctx): Promise<Response | null> {
@@ -21,5 +22,7 @@ export async function handleRequest(request: globalThis.Request, env: unknown, c
     const res = await api.fetch((hasBody ? request.clone() : request) as unknown as Request, e, ctx as ExecutionContext);
     return res.headers.has(FALLTHROUGH_HEADER) ? null : res;
   }
+  // Every other host is a user host (<site>.<base domain> or a custom domain): the site server always answers.
+  if (host.kind === "site" || host.kind === "custom") return handleSiteRequest(request, e, ctx, host);
   return null;
 }

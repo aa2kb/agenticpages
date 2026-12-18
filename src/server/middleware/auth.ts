@@ -22,6 +22,8 @@ const PUBLIC: Array<[method: string, pattern: RegExp]> = [
   ["GET", /^\/api\/openapi\.json$/],
   ["GET", /^\/api\/sites\/reserved-subdomains$/],
   ["GET", /^\/api\/sites\/available-domains$/],
+  // Signed upload links (from presign) carry their own token; the handler checks it or an API key.
+  ["PUT", /^\/api\/sites\/[^/]+\/versions\/\d+\/files\/.+$/],
   ["POST", /^\/api\/session\/exchange$/],
   ["POST", /^\/api\/session\/logout$/],
   ["GET", /^\/api\/connect\/app-info$/],
