@@ -1,0 +1,134 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="t d">
+  <title id="t">AgenticPages</title>
+  <desc id="d">Open-source agentic hosting on Cloudflare. Agents, the CLI and the API publish files to the edge, which serves them as a live site.</desc>
+  <defs>
+    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
+      <path d="M32 0H0V32" fill="none" stroke="#0B0B10" stroke-opacity="0.07" stroke-width="1"/>
+      <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="32 32" dur="14s" repeatCount="indefinite"/>
+    </pattern>
+    <radialGradient id="fade" cx="50%" cy="50%" r="62%">
+      <stop offset="0" stop-color="#fff"/>
+      <stop offset="0.7" stop-color="#fff" stop-opacity="0.55"/>
+      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
+    </radialGradient>
+    <mask id="gridMask"><rect width="1280" height="400" fill="url(#fade)"/></mask>
+    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
+      <stop offset="0" stop-color="#5227FF" stop-opacity="0.22000000000000003"/>
+      <stop offset="1" stop-color="#5227FF" stop-opacity="0"/>
+    </radialGradient>
+    <path id="flow0" d="M780 128 C 826 128, 820 200, 840 200"/>
+    <path id="flow1" d="M780 200 C 826 200, 820 200, 840 200"/>
+    <path id="flow2" d="M780 272 C 826 272, 820 200, 840 200"/>
+  </defs>
+
+  <rect width="1280" height="400" fill="#FFFFFF"/>
+  <rect width="1280" height="400" fill="url(#grid)" mask="url(#gridMask)"/>
+  <ellipse cx="870" cy="200" rx="260" ry="170" fill="url(#glow)"/>
+
+  <!-- Logo and wordmark: revealed once. -->
+  <g>
+    <animate attributeName="opacity" values="0;1" dur="0.8s" begin="0s" fill="freeze"/>
+    <animateTransform attributeName="transform" type="translate" values="0 10;0 0" dur="0.8s" begin="0s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/>
+    <rect x="96" y="126" width="60" height="60" rx="16" fill="#0B0B10"/>
+    <path d="M114 144h16l8 8v18a2 2 0 0 1-2 2h-22a2 2 0 0 1-2-2v-24a2 2 0 0 1 2-2z" fill="none" stroke="#FFFFFF" stroke-width="2.6" stroke-linejoin="round"/>
+    <path d="M118 158h12M118 165h8" stroke="#FFFFFF" stroke-width="2.6" stroke-linecap="round"/>
+    <path d="M142 133l2.2 4.8 4.8 2.2-4.8 2.2-2.2 4.8-2.2-4.8-4.8-2.2 4.8-2.2z" fill="#7C6BFF">
+      <animateTransform attributeName="transform" type="rotate" values="0 142 140;90 142 140" dur="0.9s" begin="0.4s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/>
+    </path>
+    <text x="176" y="172" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="46" font-weight="650" letter-spacing="-1.2" fill="#0B0B10">AgenticPages</text>
+  </g>
+  <g>
+    <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.45;1" dur="1.3s" fill="freeze"/>
+    <text x="98" y="234" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="21" fill="#6B6B78">Open-source agentic hosting on Cloudflare.</text>
+    <text x="98" y="264" font-family="ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif" font-size="21" fill="#6B6B78">Publish a site from any agent, CLI or API.</text>
+    <rect x="97" y="292" width="226" height="38" rx="19" fill="#FFFFFF" stroke="#E3E3EA"/>
+    <circle cx="119" cy="311" r="4.5" fill="#16A34A">
+      <animate attributeName="fill-opacity" values="1;0.35;1" dur="2s" repeatCount="indefinite"/>
+    </circle>
+    <text x="133" y="316.5" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="15" fill="#0B0B10">agenticpages.dev</text>
+  </g>
+
+  <!-- Flow: agent, CLI and API send files to the edge, which serves the live site. -->
+  <g>
+    <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.5;1" dur="1.4s" fill="freeze"/>
+    <use href="#flow0" fill="none" stroke="#D6D6DE" stroke-width="1.5"/>
+    <rect x="636" y="109" width="144" height="38" rx="10" fill="#FFFFFF" stroke="#E3E3EA"/>
+    <text x="708" y="133" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#0B0B10">AI agent · MCP</text>
+    <use href="#flow1" fill="none" stroke="#D6D6DE" stroke-width="1.5"/>
+    <rect x="636" y="181" width="144" height="38" rx="10" fill="#FFFFFF" stroke="#E3E3EA"/>
+    <text x="708" y="205" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#0B0B10">CLI</text>
+    <use href="#flow2" fill="none" stroke="#D6D6DE" stroke-width="1.5"/>
+    <rect x="636" y="253" width="144" height="38" rx="10" fill="#FFFFFF" stroke="#E3E3EA"/>
+    <text x="708" y="277" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="14" fill="#0B0B10">REST API</text>
+    <path d="M900 200 L 968 200" stroke="#D6D6DE" stroke-width="1.5"/>
+    <circle cx="870" cy="200" r="30" fill="none" stroke="#5227FF" stroke-opacity="0.5">
+      <animate attributeName="r" values="30;46" dur="2.7s" repeatCount="indefinite"/>
+      <animate attributeName="stroke-opacity" values="0.5;0" dur="2.7s" repeatCount="indefinite"/>
+    </circle>
+    <circle cx="870" cy="200" r="30" fill="#FFFFFF" stroke="#5227FF" stroke-width="1.6"/>
+    <path d="M866 187 l-8 15 h10 l-3 11 l13 -17 h-10 l4 -9z" fill="#5227FF"/>
+    <text x="870" y="252" text-anchor="middle" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="12" fill="#6B6B78">edge</text>
+
+    <rect x="968" y="112" width="232" height="176" rx="14" fill="#FFFFFF" stroke="#E3E3EA"/>
+    <path d="M968 146 H1200" stroke="#E3E3EA"/>
+    <circle cx="986" cy="129" r="4" fill="#D6D6DE"/>
+    <circle cx="999" cy="129" r="4" fill="#D6D6DE"/>
+    <circle cx="1012" cy="129" r="4" fill="#D6D6DE"/>
+    <text x="1026" y="133" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="10.5" fill="#6B6B78">my-site.agenticpages.dev</text>
+    <rect x="1000" y="178" width="150" height="14" rx="7" fill="#0B0B10" fill-opacity="0.85">
+      <animate attributeName="width" values="0;0;150;150" keyTimes="0;0.08;0.22;1" dur="5.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1000" y="204" width="192" height="8" rx="4" fill="#EDEDF2" fill-opacity="1">
+      <animate attributeName="width" values="0;0;192;192" keyTimes="0;0.14;0.28;1" dur="5.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1000" y="220" width="168" height="8" rx="4" fill="#EDEDF2" fill-opacity="1">
+      <animate attributeName="width" values="0;0;168;168" keyTimes="0;0.20;0.34;1" dur="5.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1000" y="236" width="182" height="8" rx="4" fill="#EDEDF2" fill-opacity="1">
+      <animate attributeName="width" values="0;0;182;182" keyTimes="0;0.26;0.40;1" dur="5.4s" repeatCount="indefinite"/>
+    </rect>
+    <rect x="1000" y="256" width="50" height="20" rx="10" fill="#16A34A" fill-opacity="0.14"/>
+    <circle cx="1012" cy="266" r="3.5" fill="#16A34A">
+      <animate attributeName="fill-opacity" values="1;0.3;1" dur="1.6s" repeatCount="indefinite"/>
+    </circle>
+    <text x="1020" y="270" font-family="ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace" font-size="11" fill="#16A34A">live</text>
+  </g>
+  <g>
+    <rect width="9" height="11" rx="2" fill="#5227FF" x="-4.5" y="-5.5" opacity="0">
+      <animateMotion dur="2.7s" begin="0.60s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow0"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="0.60s" repeatCount="indefinite"/>
+    </rect>
+    <rect width="9" height="11" rx="2" fill="#5227FF" x="-4.5" y="-5.5" opacity="0">
+      <animateMotion dur="2.7s" begin="1.95s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow0"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="1.95s" repeatCount="indefinite"/>
+    </rect>
+    <rect width="9" height="11" rx="2" fill="#5227FF" x="-4.5" y="-5.5" opacity="0">
+      <animateMotion dur="2.7s" begin="1.50s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow1"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="1.50s" repeatCount="indefinite"/>
+    </rect>
+    <rect width="9" height="11" rx="2" fill="#5227FF" x="-4.5" y="-5.5" opacity="0">
+      <animateMotion dur="2.7s" begin="2.85s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow1"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="2.85s" repeatCount="indefinite"/>
+    </rect>
+    <rect width="9" height="11" rx="2" fill="#5227FF" x="-4.5" y="-5.5" opacity="0">
+      <animateMotion dur="2.7s" begin="2.40s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow2"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="2.40s" repeatCount="indefinite"/>
+    </rect>
+    <rect width="9" height="11" rx="2" fill="#5227FF" x="-4.5" y="-5.5" opacity="0">
+      <animateMotion dur="2.7s" begin="3.75s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow2"/></animateMotion>
+      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="3.75s" repeatCount="indefinite"/>
+    </rect>
+    <circle r="3.5" fill="#7C6BFF" opacity="0">
+      <animateMotion dur="0.9s" begin="1.10s" repeatCount="indefinite" path="M900 200 L 968 200"/>
+      <animate attributeName="opacity" values="0;1;0" dur="0.9s" begin="1.10s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="3.5" fill="#7C6BFF" opacity="0">
+      <animateMotion dur="0.9s" begin="2.00s" repeatCount="indefinite" path="M900 200 L 968 200"/>
+      <animate attributeName="opacity" values="0;1;0" dur="0.9s" begin="2.00s" repeatCount="indefinite"/>
+    </circle>
+    <circle r="3.5" fill="#7C6BFF" opacity="0">
+      <animateMotion dur="0.9s" begin="2.90s" repeatCount="indefinite" path="M900 200 L 968 200"/>
+      <animate attributeName="opacity" values="0;1;0" dur="0.9s" begin="2.90s" repeatCount="indefinite"/>
+    </circle>
+  </g>
+</svg>

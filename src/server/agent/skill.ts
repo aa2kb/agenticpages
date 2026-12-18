@@ -37,7 +37,7 @@ Never print, log, commit or paste an API key into a page you publish. Keys start
 agenticpages publish ./dist --site my-site --activate
 \`\`\`
 
-- \`--site\` names the site, which lives at \`<name>.${baseDomain}\`. A new site is made with \`agenticpages sites create my-site\` first (its address comes from the name).
+- \`--site\` names the site, which lives at \`<name>.${baseDomain}\`. The first publish creates the site; later publishes update it.
 - Names use 3 to 63 lowercase letters, numbers and hyphens. Some names are reserved; \`agenticpages domains reserved\` lists them.
 - The folder's \`index.html\` is the default page. If there is none, the first HTML file, then the first PDF or PowerPoint file is used.
 - Hidden files and folders (names starting with a dot) are skipped.

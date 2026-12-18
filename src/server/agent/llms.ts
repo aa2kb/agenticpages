@@ -21,7 +21,6 @@ Sites are static files (HTML, CSS, JS, images, PDF, PowerPoint). The API, CLI an
 \`\`\`sh
 curl -fsSL ${publicUrl}/install.sh | sh
 agenticpages login
-agenticpages sites create my-site      # once, for a new site
 agenticpages publish ./dist --site my-site --activate
 # live at https://my-site.${baseDomain}
 \`\`\`

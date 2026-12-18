@@ -1,0 +1,39 @@
+# CI for the public repo. It uses no secrets and never deploys: production builds and deploys happen elsewhere.
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: Public repo check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: No paid UI source, source maps or secrets
+        run: ./scripts/check-no-paid-ui.sh
+
+      # The server and CLI are typechecked and tested in their build workspace today. These steps run once this
+      # repo has its own package.json.
+      - if: ${{ hashFiles('package.json') != '' }}
+        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - if: ${{ hashFiles('package.json') != '' }}
+        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          check-latest: true
+          cache: pnpm
+      - if: ${{ hashFiles('package.json') != '' }}
+        run: pnpm install --frozen-lockfile
+      - if: ${{ hashFiles('package.json') != '' }}
+        run: pnpm exec tsc --noEmit
+      - if: ${{ hashFiles('package.json') != '' }}
+        run: pnpm exec vitest run
