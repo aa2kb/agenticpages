@@ -1,0 +1,64 @@
+/**
+ * One place that defines an API operation: OpenAPI route, auth, CLI command (parity), code samples.
+ * Every operation names its CLI command (`cli`), or says why it has none (`noCli`). `ops.test.ts` enforces parity
+ * against the CLI command table in `src/cli/commands.ts`.
+ */
+import { createRoute, z, type RouteConfig } from "@hono/zod-openapi";
+
+export { z };
+
+export const ErrorBody = z
+  .object({ error: z.object({ code: z.string().openapi({ example: "not_found" }), message: z.string() }) })
+  .openapi("Error");
+
+export const jsonBody = <T extends z.ZodType>(schema: T, required = true) => ({ content: { "application/json": { schema } }, required });
+export const jsonResponse = <T extends z.ZodType>(schema: T, description = "OK") => ({ content: { "application/json": { schema } }, description });
+const errorResponse = (description: string) => ({ content: { "application/json": { schema: ErrorBody } }, description });
+
+export type Access = "public" | "user" | "admin" | "service";
+
+export type OpSpec<R extends RouteConfig> = R & {
+  operationId: string;
+  /** Who may call it. `user` = signed-in user (session cookie or API key). */
+  access: Access;
+  /** CLI command that does the same, e.g. `sites create`. */
+  cli?: string;
+  /** Full example command, shown in the API reference. */
+  cliExample?: string;
+  /** Why there is no CLI command (browser-only or system endpoints). */
+  noCli?: string;
+};
+
+export type OperationInfo = { operationId: string; method: string; path: string; access: Access; cli: string | null; noCli: string | null; summary: string };
+
+/** All operations defined so far, in definition order. Filled when route modules are imported. */
+export const OPERATIONS: OperationInfo[] = [];
+
+export function defineOp<R extends RouteConfig>(spec: OpSpec<R>): Omit<R, "operationId"> & { operationId: string } {
+  const { access, cli, cliExample, noCli, ...config } = spec;
+  if (!cli && !noCli) throw new Error(`Operation ${spec.operationId} needs a CLI command or a noCli reason`);
+  OPERATIONS.push({ operationId: spec.operationId, method: spec.method, path: spec.path, access, cli: cli ?? null, noCli: noCli ?? null, summary: spec.summary ?? "" });
+  const responses = { ...config.responses } as Record<string, unknown>;
+  if (access !== "public") {
+    responses["401"] ??= errorResponse("Not signed in");
+    responses["403"] ??= errorResponse("Not allowed");
+    responses["404"] ??= errorResponse("Not found");
+  }
+  responses["400"] ??= errorResponse("Invalid request");
+  responses["429"] ??= errorResponse("Too many requests");
+  const security = access === "public" ? [] : access === "service" ? [{ serviceToken: [] }] : [{ apiKey: [] }, { session: [] }];
+  const sample = cliExample ?? (cli ? `agenticpages ${cli}` : null);
+  return createRoute({
+    ...config,
+    responses,
+    security,
+    "x-access": access,
+    ...(cli ? { "x-cli": cli } : {}),
+    "x-codeSamples": sample
+      ? [{ lang: "Shell", label: "agenticpages CLI", source: sample }]
+      : [],
+  } as unknown as R) as never;
+}
+
+/** `{ id }` style params. */
+export const idParam = (name: string, example = "st_abc123") => z.string().openapi({ param: { name, in: "path" }, example });
