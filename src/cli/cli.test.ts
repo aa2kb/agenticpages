@@ -312,6 +312,22 @@ describe("sites, versions and files", () => {
     expect(taken.stderr).toContain("(name_taken)");
   });
 
+  it("updates your site when --name or --subdomain is run again, but never someone else's", async () => {
+    const { key } = await h.user();
+    const dir = await folder({ "index.html": "<p>one</p>" });
+    const first = (await cli(["publish", dir, "--name", "again-site", "--json"], { key })).json();
+    expect(first).toMatchObject({ created: true, version: { version: 1 } });
+    const again = (await cli(["publish", dir, "--name", "again-site", "--json"], { key })).json();
+    expect(again).toMatchObject({ created: false, version: { version: 2 } });
+    expect(again.site.id).toBe(first.site.id);
+    const sub = (await cli(["publish", dir, "--subdomain", first.site.url.replace(/^https?:\/\//, "").split(".")[0], "--json"], { key })).json();
+    expect(sub.site.id).toBe(first.site.id);
+    const other = await h.user();
+    const taken = await cli(["publish", dir, "--name", "again-site"], { key: other.key });
+    expect(taken.code).toBe(1);
+    expect(taken.stderr).toContain("(name_taken)");
+  });
+
   it("prints human tables by default and JSON with --json", async () => {
     const { key } = await h.user();
     await cli(["sites", "create", "Table", "--subdomain", "table"], { key });

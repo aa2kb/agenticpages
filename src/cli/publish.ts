@@ -92,7 +92,18 @@ async function findSite(ctx: Ctx, root: string): Promise<{ site: Site | null; na
     }
   }
   const name = (ctx.str("name") ?? siteRef ?? basename(root)).trim() || "site";
-  return { site: null, name, subdomain: siteRef ?? ctx.str("subdomain") ?? null };
+  const subdomain = siteRef ?? ctx.str("subdomain") ?? null;
+  // An explicit --name or --subdomain that already names one of your sites updates it, so the same command
+  // can be run again. The folder name alone never picks an existing site: two "dist" folders must not collide.
+  const explicit = !siteRef ? (ctx.str("subdomain") ?? ctx.str("name"))?.trim() : undefined;
+  if (explicit) {
+    const id = await resolveSite(ctx.api, explicit).catch((e) => {
+      if (e instanceof CliError && e.code === "not_found") return null;
+      throw e;
+    });
+    if (id) return { site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site, name, subdomain };
+  }
+  return { site: null, name, subdomain };
 }
 
 /** `publish --dry-run`: what publish would do, from local files and read-only API calls. */

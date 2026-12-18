@@ -437,8 +437,8 @@ export const COMMANDS: Command[] = [
     args: [{ name: "dir", required: true, description: "Folder to publish (or a single file)." }],
     flags: [
       { name: "site", type: "string", value: "<name|id|address>", description: "Publish to this site of yours. A name you have no site for yet creates the site at <name>.<domain>. Without --site, a new site is made from the folder name." },
-      { name: "name", type: "string", value: "<text>", description: "Name for the new site. Default: the folder name." },
-      { name: "subdomain", type: "string", value: "<label>", description: "Address label for a new site made without --site." },
+      { name: "name", type: "string", value: "<text>", description: "Name for the new site. Default: the folder name. If you already have a site with this name, publish updates it." },
+      { name: "subdomain", type: "string", value: "<label>", description: "Address label for a new site made without --site. If one of your sites already has it, publish updates that site." },
       { name: "default-page", type: "string", value: "<file>", description: "File to show at the site's root. Default: index.html, else the first HTML file." },
       { name: "activate", type: "boolean", negatable: true, description: "Make the new version live. On by default; --no-activate leaves it for later." },
       { name: "dry-run", type: "boolean", description: "Show what would be uploaded and changed, without changing anything. Works without signing in (local checks only)." },
