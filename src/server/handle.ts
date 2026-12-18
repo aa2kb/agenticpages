@@ -1,0 +1,25 @@
+import { createApi, FALLTHROUGH_HEADER } from "./app";
+import { classifyHost, hostnameOf } from "./lib/hosts";
+import type { Bindings } from "./types";
+
+const api = createApi();
+type Ctx = Pick<ExecutionContext, "waitUntil" | "passThroughOnException">;
+
+/** API paths on the apex and the app host. */
+const API_PREFIXES = ["/api/", "/mcp", "/llms.txt", "/skill.md", "/cli/", "/install.sh"];
+
+/** The response for a request this app owns, or null when Void's pages should serve it. */
+export async function handleRequest(request: globalThis.Request, env: unknown, ctx: Ctx): Promise<Response | null> {
+  const e = env as Bindings;
+  const url = new URL(request.url);
+  const host = classifyHost(hostnameOf(request), e);
+
+  if (host.kind === "www") return Response.redirect(`${e.PUBLIC_URL}${url.pathname}${url.search}`, 301);
+  const owned = API_PREFIXES.some((p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p));
+  if ((host.kind === "apex" || host.kind === "app") && owned) {
+    const hasBody = request.method !== "GET" && request.method !== "HEAD";
+    const res = await api.fetch((hasBody ? request.clone() : request) as unknown as Request, e, ctx as ExecutionContext);
+    return res.headers.has(FALLTHROUGH_HEADER) ? null : res;
+  }
+  return null;
+}
