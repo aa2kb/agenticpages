@@ -5,7 +5,7 @@ import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { badRequest, notFound } from "../lib/errors";
 import { newId, randomSecret } from "../lib/ids";
 import { sha256Hex } from "../lib/hash";
-import { OkSchema } from "../lib/schemas";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../lib/schemas";
 import { API_KEY_PREFIX } from "../middleware/auth";
 import type { Db } from "../lib/db";
 import type { ApiKey } from "../../db/schema";
@@ -72,7 +72,8 @@ const list = defineOp({
   tags: ["API keys"],
   access: "user",
   cli: "keys list",
-  responses: { 200: jsonResponse(z.object({ keys: z.array(ApiKeySchema) })) },
+  request: { query: OptionalPageQuery },
+  responses: { 200: jsonResponse(z.object({ keys: z.array(ApiKeySchema), page: PageMetaSchema })) },
 });
 
 const revoke = defineOp({
@@ -103,7 +104,8 @@ export function registerKeys(api: OpenAPIHono<AppEnv>) {
       .leftJoin(apps, eq(apps.id, apiKeys.appRowId))
       .where(and(eq(apiKeys.userId, c.get("user").id), isNull(apiKeys.revokedAt)))
       .orderBy(desc(apiKeys.createdAt));
-    return c.json({ keys: rows.map((r) => keyView(r.key, r.appName)) }, 200);
+    const { items, page } = pageOf(rows, c.req.valid("query"));
+    return c.json({ keys: items.map((r) => keyView(r.key, r.appName)), page }, 200);
   });
 
   api.openapi(revoke, async (c) => {

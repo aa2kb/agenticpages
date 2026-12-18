@@ -10,7 +10,7 @@ import { domains, sites, users, type Domain, type Site, type User } from "../../
 import type { Db } from "../lib/db";
 import { badRequest, conflict, notFound } from "../lib/errors";
 import { newId } from "../lib/ids";
-import { siteNameProblem } from "../lib/reserved";
+import { reservedExtra, siteNameProblem } from "../lib/reserved";
 import { dnsRecordExists, dnsStatusFor, saasClient, type DnsRecord, type SaasState } from "./saas";
 import type { Bindings } from "../types";
 
@@ -87,7 +87,7 @@ export function resolveRequest(env: Bindings, input: DomainInput) {
     const domain = (input.domain ?? env.BASE_DOMAIN).toLowerCase();
     if (!availableDomains(env).includes(domain)) throw badRequest(`${domain} is not available`, "invalid_domain");
     const label = input.name!.trim().toLowerCase();
-    const problem = siteNameProblem(label);
+    const problem = siteNameProblem(label, reservedExtra(env));
     if (problem) throw badRequest(problem, "invalid_domain");
     return { type: "organization" as const, hostname: `${label}.${domain}`, subdomain: label, domain };
   }

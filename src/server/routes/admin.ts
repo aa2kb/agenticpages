@@ -5,7 +5,7 @@ import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { badRequest, notFound } from "../lib/errors";
 import { newId, randomId, randomSecret } from "../lib/ids";
 import { sha256Hex } from "../lib/hash";
-import { OkSchema, PageMetaSchema, PageQuery, UserSchema, pageMeta } from "../lib/schemas";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, UserSchema, pageMeta, pageOf } from "../lib/schemas";
 import { requireAdmin } from "../middleware/auth";
 import { userView } from "../services/users";
 import type { AppEnv } from "../types";
@@ -18,6 +18,7 @@ const appView = (a: App) => ({ id: a.id, name: a.name, appId: a.appId, callbackU
 /** https only, except localhost for development. */
 const callbackUrl = z
   .string()
+  .max(2048)
   .url()
   .refine((u) => {
     const url = new URL(u);
@@ -29,7 +30,7 @@ const newCredentials = async () => {
   return { appId: `app_${randomId(12)}`, appSecret, appSecretHash: await sha256Hex(appSecret) };
 };
 
-const listApps = defineOp({ method: "get", path: "/api/apps", operationId: "listApps", summary: "List registered apps", tags: ["Admin"], access: "admin", cli: "apps list", responses: { 200: jsonResponse(z.object({ apps: z.array(AppSchema) })) } });
+const listApps = defineOp({ method: "get", path: "/api/apps", operationId: "listApps", summary: "List registered apps", tags: ["Admin"], access: "admin", cli: "apps list", request: { query: OptionalPageQuery }, responses: { 200: jsonResponse(z.object({ apps: z.array(AppSchema), page: PageMetaSchema })) } });
 const createApp = defineOp({
   method: "post", path: "/api/apps", operationId: "createApp", summary: "Register an app", description: "The app secret is shown once.", tags: ["Admin"], access: "admin",
   cli: "apps create", cliExample: "agenticpages apps create --name 'My tool' --callback https://example.com/callback",
@@ -69,7 +70,10 @@ export function registerAdmin(api: OpenAPIHono<AppEnv>) {
   api.use("/api/users", requireAdmin);
   api.use("/api/users/*", requireAdmin);
 
-  api.openapi(listApps, async (c) => c.json({ apps: (await c.get("db").select().from(apps).orderBy(desc(apps.createdAt))).map(appView) }, 200));
+  api.openapi(listApps, async (c) => {
+    const { items, page } = pageOf(await c.get("db").select().from(apps).orderBy(desc(apps.createdAt)), c.req.valid("query"));
+    return c.json({ apps: items.map(appView), page }, 200);
+  });
 
   api.openapi(createApp, async (c) => {
     const body = c.req.valid("json");

@@ -86,12 +86,29 @@ Custom domains need an admin approval step and the user's own DNS change. Tell t
 - \`agenticpages keys list\`, \`keys revoke <id>\`
 - Run \`agenticpages --help\` or \`agenticpages <command> --help\` for every command and flag.
 
+## 7. Scripting and troubleshooting
+
+- \`agenticpages doctor\` checks the setup: the API address, the network, the key and the server's health. Run it first when something fails.
+- \`agenticpages publish ./dist --site my-site --dry-run\` shows which files would be uploaded and what would change, without changing anything.
+- \`--json\` prints the API's JSON (or a JSON error) on stdout: use it when you read the output in a script. \`--quiet\` (\`-q\`) prints only the essential value, such as an id or a URL.
+- Exit codes: 0 done, 1 failed, 2 wrong usage, 3 not signed in or not allowed (401/403), 4 not found (404).
+- The CLI retries rate-limited and temporary failures on its own and waits as long as the server's \`Retry-After\` asks.
+
+## Calling the API directly
+
+- Send \`Authorization: Bearer ap_...\` to ${publicUrl}/api. Request bodies are JSON (up to 5 MB) unless the reference says otherwise.
+- Errors look like \`{"error":{"code":"snake_case","message":"...","requestId":"req_...","details":[{"path":"name","message":"..."}]}}\`. Branch on \`code\`; \`details\` lists each invalid field.
+- Every response has an \`x-request-id\` header. Quote it when you report a problem.
+- Lists take \`?page=1&limit=20\` (limit up to 100) and return a \`page\` object with \`total\`, \`page\`, \`limit\` and \`pages\`.
+- Creating a site, version, key, domain or app accepts an \`Idempotency-Key\` header (for example a UUID). Repeat a request with the same key and body within 24 hours and you get the first response back instead of a duplicate: safe to retry after a timeout.
+- Responses carry \`X-RateLimit-Limit\`, \`X-RateLimit-Remaining\` and \`X-RateLimit-Reset\`. Status 429 (\`rate_limited\`) comes with \`Retry-After\` in seconds.
+
 ## Safe behaviour
 
 - Publish only what the user asked to publish. Don't upload secrets, \`.env\` files, private keys or source code you were not asked to share.
 - A published site on a public address is visible to everyone. Confirm with the user before you publish personal or confidential material, or choose \`gated\` or \`private\`.
 - Deleting a site or revoking a key can't be undone. Ask first.
-- Errors come back as \`{"error":{"code":"...","message":"..."}}\`. Read the message and fix the cause; don't retry the same call in a loop.
-- API rate limits return status 429. Wait and try again later.
+- Errors come back as \`{"error":{"code":"...","message":"..."}}\`, plus \`details\` for invalid fields. Read the message and fix the cause; don't retry the same call in a loop.
+- Status 429 means too many requests: wait the number of seconds in \`Retry-After\`, then try once more. Repeat a create with the same \`Idempotency-Key\` so a retry never makes a duplicate.
 `;
 }

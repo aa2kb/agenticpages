@@ -14,6 +14,9 @@ export const RESERVED_LABELS: readonly string[] = [
 
 const PREFIXES = ["clkmail", "clk-", "clk.", "xn--"];
 
+/** Names taken at deploy time (`RESERVED_EXTRA`, comma separated): labels that already have DNS records. */
+export const reservedExtra = (env: object) => ((env as { RESERVED_EXTRA?: string }).RESERVED_EXTRA ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+
 export function isReservedLabel(label: string, extra: readonly string[] = []): boolean {
   const l = label.toLowerCase();
   return RESERVED_LABELS.includes(l) || extra.includes(l) || PREFIXES.some((p) => l.startsWith(p));

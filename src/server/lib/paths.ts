@@ -1,13 +1,25 @@
 import { badRequest } from "./errors";
 
-/** A safe site-relative file path: no leading slash, no `..`, no empty parts, no control characters. */
+/** Longest file path, folders included. */
+export const MAX_PATH_LENGTH = 512;
+/** Most folders a file path can sit in. */
+export const MAX_PATH_DEPTH = 32;
+/** Longest single file or folder name. */
+export const MAX_SEGMENT_LENGTH = 255;
+
+/**
+ * A safe site-relative file path: backslashes become slashes and a leading `./` or `/` is dropped; no `..`,
+ * no empty parts, no control characters (NUL included), at most 512 characters, 32 folders deep and 255 per name.
+ */
 export function normalizePath(input: string): string {
   let p = input.replaceAll("\\", "/").replace(/^\.\/+/, "").replace(/^\/+/, "");
-  if (!p || p.length > 512) throw badRequest("File path is empty or too long");
+  if (!p || p.length > MAX_PATH_LENGTH) throw badRequest("File path is empty or too long");
   // eslint-disable-next-line no-control-regex
   if (/[\u0000-\u001f\u007f]/.test(p)) throw badRequest("File path has control characters");
   const parts = p.split("/");
   if (parts.some((s) => s === "" || s === "." || s === "..")) throw badRequest("File path can't contain empty, '.' or '..' parts");
+  if (parts.length > MAX_PATH_DEPTH + 1) throw badRequest(`File path is more than ${MAX_PATH_DEPTH} folders deep`);
+  if (parts.some((s) => s.length > MAX_SEGMENT_LENGTH)) throw badRequest(`A file or folder name is longer than ${MAX_SEGMENT_LENGTH} characters`);
   p = parts.join("/");
   return p;
 }

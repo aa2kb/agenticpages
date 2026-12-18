@@ -67,7 +67,8 @@ describe("read, update, delete", () => {
     const foreign = await h.call("GET", `/api/sites/${site.id}`, { key: other.key });
     const missing = await h.call("GET", "/api/sites/st_doesnotexist0000", { key: other.key });
     expect(foreign.status).toBe(404);
-    expect(foreign.data).toEqual(missing.data);
+    expect(foreign.data.error.requestId).toMatch(/^req_/);
+    expect({ ...foreign.data.error, requestId: undefined }).toEqual({ ...missing.data.error, requestId: undefined });
     for (const [method, path, json] of [
       ["PATCH", `/api/sites/${site.id}`, { name: "x" }],
       ["DELETE", `/api/sites/${site.id}`, undefined],

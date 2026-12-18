@@ -6,7 +6,7 @@ describe("auth", () => {
     const h = makeHarness();
     const r = await h.call("GET", "/api/health");
     expect(r.status).toBe(200);
-    expect(r.data).toEqual({ status: "ok", database: true });
+    expect(r.data).toEqual({ status: "ok", database: true, version: expect.any(String), apiVersion: "1.0.0" });
   });
 
   it("every other /api path needs a user, unknown paths included", async () => {
@@ -38,7 +38,9 @@ describe("auth", () => {
     const { key } = await h.user();
     const r = await h.call("POST", "/api/api-keys", { key, json: { name: "" } });
     expect(r.status).toBe(400);
-    expect(r.data).toEqual({ error: { code: "invalid_request", message: expect.any(String) } });
+    expect(r.data).toEqual({
+      error: { code: "invalid_request", message: expect.any(String), details: [{ path: "name", message: expect.any(String) }], requestId: r.headers.get("x-request-id") },
+    });
   });
 });
 

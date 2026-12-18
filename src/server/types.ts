@@ -18,6 +18,8 @@ export type Bindings = {
   EMAIL_MONTHLY_CAP?: string;
   ADMIN_EMAILS?: string;
   CLERK_AUTHORIZED_PARTIES?: string;
+  /** Clerk publishable key (pk_…, public). The console reads it from /config.json. */
+  CLERK_PUBLISHABLE_KEY?: string;
   CF_ACCOUNT_ID?: string;
   CF_ZONE_ID?: string;
   CLERK_SECRET_KEY?: string;
@@ -26,6 +28,8 @@ export type Bindings = {
   SERVICE_ACCOUNT_API_TOKEN?: string;
   CF_ANALYTICS_TOKEN?: string;
   CF_SAAS_TOKEN?: string;
+  /** Git commit of the deployed build, shown by /api/health (set by the deploy). */
+  GIT_SHA?: string;
 };
 
 export type Variables = {
@@ -35,6 +39,8 @@ export type Variables = {
   via: "session" | "api_key";
   session?: Session;
   apiKey?: ApiKey;
+  /** `x-request-id` of this request (echoed or generated), also in error bodies. */
+  requestId: string;
 };
 
 export type AppEnv = { Bindings: Bindings; Variables: Variables };

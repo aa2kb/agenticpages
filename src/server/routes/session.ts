@@ -7,7 +7,7 @@ import { defineOp, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { HttpError, badRequest, unauthorized } from "../lib/errors";
 import { randomSecret } from "../lib/ids";
 import { sha256Hex } from "../lib/hash";
-import { rateLimit } from "../lib/ratelimit";
+import { clientIp, limitRequest } from "../lib/ratelimit";
 import { OkSchema, UserSchema } from "../lib/schemas";
 import { sessionCookieName } from "../middleware/auth";
 import { upsertUser, userView } from "../services/users";
@@ -24,7 +24,7 @@ const exchange = defineOp({
   tags: ["Account"],
   access: "public",
   noCli: "Browser sign-in. The CLI signs in with `agenticpages login` (device flow) or an API key.",
-  request: { body: jsonBody(z.object({ token: z.string().min(10) })) },
+  request: { body: jsonBody(z.object({ token: z.string().min(10).max(8192) })) },
   responses: { 200: jsonResponse(z.object({ user: UserSchema })) },
 });
 
@@ -55,8 +55,7 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
   api.openapi(exchange, async (c) => {
     const { token } = c.req.valid("json");
     const db = c.get("db");
-    const ip = c.req.header("cf-connecting-ip") ?? "unknown";
-    await rateLimit(db, `exchange:${ip}`, 30, 10 * 60_000);
+    await limitRequest(c, `exchange:${clientIp(c)}`, 30, 10 * 60_000);
     if (!c.env.CLERK_SECRET_KEY) throw new HttpError(503, "auth_not_configured", "Sign-in isn't configured on this server");
     const parties = c.env.CLERK_AUTHORIZED_PARTIES?.split(",").map((s) => s.trim()).filter(Boolean);
     let clerkId: string;

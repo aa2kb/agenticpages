@@ -5,7 +5,8 @@ import { files, sites, versions } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { HttpError, badRequest, notFound, unauthorized } from "../lib/errors";
 import { sha256Hex } from "../lib/hash";
-import { normalizePath, isHiddenEntry } from "../lib/paths";
+import { MAX_PATH_LENGTH, normalizePath, isHiddenEntry } from "../lib/paths";
+import { OptionalPageQuery, PageMetaSchema, pageOf } from "../lib/schemas";
 import { MAX_FILES_PER_REQUEST, MAX_FILES_PER_VERSION, MAX_FILE_BYTES, MAX_REQUEST_BYTES, assertFileSize, collectBlob, contentTypeOf, extractZip, knownBlobs, saveFiles, signUploadToken, upsertRows, uploadTokenAllows, type Incoming } from "../services/files";
 import { requireSiteAccess } from "../services/sites";
 import { VersionSchema, versionView } from "../services/siteviews";
@@ -14,7 +15,7 @@ import type { AppEnv } from "../types";
 
 const siteParam = z.object({ id: idParam("id") });
 const versionParam = siteParam.extend({ version: z.coerce.number().int().min(0).openapi({ param: { name: "version", in: "path" }, example: 1 }) });
-const filePathParam = versionParam.extend({ path: z.string().openapi({ param: { name: "path", in: "path" }, example: "css/site.css", description: "File path inside the site. Slashes stay as they are." }) });
+const filePathParam = versionParam.extend({ path: z.string().max(MAX_PATH_LENGTH).openapi({ param: { name: "path", in: "path" }, example: "css/site.css", description: "File path inside the site. Slashes stay as they are." }) });
 
 const FileSchema = z
   .object({
@@ -24,7 +25,7 @@ const FileSchema = z
     hash: z.string().length(64).openapi({ description: "SHA-256 of the bytes, hex.", example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" }),
   })
   .openapi("SiteFile");
-const Sha256 = z.string().regex(/^[0-9a-f]{64}$/, "Must be 64 lower-case hex characters").openapi({ example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" });
+const Sha256 = z.string().length(64).regex(/^[0-9a-f]{64}$/, "Must be 64 lower-case hex characters").openapi({ example: "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" });
 
 const upload = defineOp({
   method: "post",
@@ -42,7 +43,7 @@ const upload = defineOp({
   cliExample: "agenticpages files upload st_a1b2c3d4e5f6g7h8 3 ./index.html ./site.zip",
   request: {
     params: versionParam,
-    body: { required: true, content: { "multipart/form-data": { schema: z.object({ files: z.array(z.string().openapi({ format: "binary" })).openapi({ description: "One part per file." }) }) } } },
+    body: { required: true, content: { "multipart/form-data": { schema: z.object({ files: z.array(z.string().openapi({ format: "binary" })).max(MAX_FILES_PER_REQUEST).openapi({ description: "One part per file." }) }) } } },
   },
   responses: {
     200: jsonResponse(z.object({ version: VersionSchema, files: z.array(FileSchema), skipped: z.array(z.string()).openapi({ description: "Hidden zip entries that were not stored." }) })),
@@ -62,7 +63,7 @@ const presign = defineOp({
   cliExample: "agenticpages publish ./dist --site st_a1b2c3d4e5f6g7h8 --activate",
   request: {
     params: versionParam,
-    body: jsonBody(z.object({ files: z.array(z.object({ path: z.string().min(1).openapi({ example: "index.html" }), contentType: z.string().optional() })).min(1).max(MAX_FILES_PER_REQUEST) })),
+    body: jsonBody(z.object({ files: z.array(z.object({ path: z.string().min(1).max(MAX_PATH_LENGTH).openapi({ example: "index.html" }), contentType: z.string().max(255).optional() })).min(1).max(MAX_FILES_PER_REQUEST) })),
   },
   responses: {
     200: jsonResponse(z.object({ urls: z.array(z.object({ path: z.string(), url: z.string().url(), method: z.literal("PUT"), expiresAt: z.string().datetime() })) })),
@@ -84,7 +85,7 @@ const putFile = defineOp({
   cliExample: "agenticpages publish ./dist --site st_a1b2c3d4e5f6g7h8",
   request: {
     params: filePathParam,
-    query: z.object({ token: z.string().optional().openapi({ description: "Signed upload token. Not needed with an API key." }) }),
+    query: z.object({ token: z.string().max(2048).optional().openapi({ description: "Signed upload token. Not needed with an API key." }) }),
     headers: z.object({ "x-content-sha256": Sha256.optional() }),
     body: { required: true, content: { "application/octet-stream": { schema: z.string().openapi({ format: "binary" }) } } },
   },
@@ -105,7 +106,7 @@ const manifest = defineOp({
   cliExample: "agenticpages publish ./dist --site st_a1b2c3d4e5f6g7h8 --activate",
   request: {
     params: versionParam,
-    body: jsonBody(z.object({ files: z.array(z.object({ path: z.string().min(1), sha256: Sha256, size: z.number().int().min(0).max(MAX_FILE_BYTES) })).max(MAX_FILES_PER_VERSION) })),
+    body: jsonBody(z.object({ files: z.array(z.object({ path: z.string().min(1).max(MAX_PATH_LENGTH), sha256: Sha256, size: z.number().int().min(0).max(MAX_FILE_BYTES) })).max(MAX_FILES_PER_VERSION) })),
   },
   responses: { 200: jsonResponse(z.object({ registered: z.array(z.string()), missing: z.array(z.object({ path: z.string(), sha256: Sha256, size: z.number().int() })), version: VersionSchema })) },
 });
@@ -119,8 +120,8 @@ const listFiles = defineOp({
   access: "user",
   cli: "files list",
   cliExample: "agenticpages files list st_a1b2c3d4e5f6g7h8 3",
-  request: { params: versionParam },
-  responses: { 200: jsonResponse(z.object({ version: VersionSchema, files: z.array(FileSchema.extend({ createdAt: z.string().datetime() })) })) },
+  request: { params: versionParam, query: OptionalPageQuery },
+  responses: { 200: jsonResponse(z.object({ version: VersionSchema, files: z.array(FileSchema.extend({ createdAt: z.string().datetime() })), page: PageMetaSchema })) },
 });
 
 const deleteFile = defineOp({
@@ -133,7 +134,7 @@ const deleteFile = defineOp({
   access: "user",
   cli: "files delete",
   cliExample: "agenticpages files delete st_a1b2c3d4e5f6g7h8 3 old/page.html",
-  request: { params: versionParam, body: jsonBody(z.object({ path: z.string().min(1).openapi({ example: "old/page.html" }) })) },
+  request: { params: versionParam, body: jsonBody(z.object({ path: z.string().min(1).max(MAX_PATH_LENGTH).openapi({ example: "old/page.html" }) })) },
   responses: { 200: jsonResponse(z.object({ ok: z.literal(true), version: VersionSchema })) },
 });
 
@@ -172,7 +173,8 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     const site = await requireSiteAccess(c, id);
     const v = await getVersion(c.get("db"), site.id, version);
     const rows = await c.get("db").select().from(files).where(eq(files.versionId, v.id)).orderBy(asc(files.path));
-    return c.json({ version: versionView(v, site.activeVersion), files: rows.map((r) => ({ ...view(r), createdAt: r.createdAt.toISOString() })) }, 200);
+    const { items, page } = pageOf(rows, c.req.valid("query"));
+    return c.json({ version: versionView(v, site.activeVersion), files: items.map((r) => ({ ...view(r), createdAt: r.createdAt.toISOString() })), page }, 200);
   });
 
   api.openapi(deleteFile, async (c) => {

@@ -1,10 +1,10 @@
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, count, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { siteShares, sites } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { conflict, notFound } from "../lib/errors";
 import { newId } from "../lib/ids";
-import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../lib/schemas";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../lib/schemas";
 import { requireSiteAccess, siteHost } from "../services/sites";
 import type { AppEnv } from "../types";
 
@@ -29,6 +29,9 @@ const ViewerSchema = z
 const siteParam = z.object({ id: idParam("id") });
 const toShare = (r: typeof siteShares.$inferSelect) => ({ id: r.id, siteId: r.siteId, email: r.email, createdAt: r.createdAt.toISOString() });
 
+/** Emails one private site can be shared with. */
+export const MAX_SHARES_PER_SITE = 1000;
+
 const listShares = defineOp({
   method: "get",
   path: "/api/sites/{id}/shares",
@@ -38,8 +41,8 @@ const listShares = defineOp({
   access: "user",
   cli: "shares list",
   cliExample: "agenticpages shares list st_a1b2c3d4e5f6g7h8",
-  request: { params: siteParam },
-  responses: { 200: jsonResponse(z.object({ shares: z.array(ShareSchema) })) },
+  request: { params: siteParam, query: OptionalPageQuery },
+  responses: { 200: jsonResponse(z.object({ shares: z.array(ShareSchema), page: PageMetaSchema })) },
 });
 
 const addShare = defineOp({
@@ -88,7 +91,8 @@ export function registerShares(api: OpenAPIHono<AppEnv>) {
   api.openapi(listShares, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const rows = await c.get("db").select().from(siteShares).where(eq(siteShares.siteId, site.id)).orderBy(asc(siteShares.createdAt));
-    return c.json({ shares: rows.map(toShare) }, 200);
+    const { items, page } = pageOf(rows, c.req.valid("query"));
+    return c.json({ shares: items.map(toShare), page }, 200);
   });
 
   api.openapi(addShare, async (c) => {
@@ -97,6 +101,8 @@ export function registerShares(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     const [dup] = await db.select({ id: siteShares.id }).from(siteShares).where(and(eq(siteShares.siteId, site.id), eq(siteShares.email, email))).limit(1);
     if (dup) throw conflict(`${email} already has access`, "already_shared");
+    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(siteShares).where(eq(siteShares.siteId, site.id));
+    if (n >= MAX_SHARES_PER_SITE) throw conflict(`A site can be shared with up to ${MAX_SHARES_PER_SITE} emails`, "too_many_shares");
     const [row] = await db.insert(siteShares).values({ id: newId("sh"), siteId: site.id, email }).returning();
     return c.json({ share: toShare(row!) }, 201);
   });

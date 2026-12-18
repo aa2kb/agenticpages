@@ -1,6 +1,6 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
-import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../lib/schemas";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../lib/schemas";
 import { requireAdmin } from "../middleware/auth";
 import {
   MAX_DOMAINS_PER_SITE,
@@ -41,7 +41,7 @@ export const DomainSchema = z
   .openapi("Domain");
 
 const DomainListSchema = z
-  .object({ domains: z.array(DomainSchema), cnameTarget: z.string().openapi({ example: "edge.agenticpages.dev" }), maxDomains: z.number().int() })
+  .object({ domains: z.array(DomainSchema), cnameTarget: z.string().openapi({ example: "edge.agenticpages.dev" }), maxDomains: z.number().int(), page: PageMetaSchema })
   .openapi("DomainList");
 
 const ApprovalSchema = DomainSchema.extend({ siteName: z.string(), siteSubdomain: z.string(), requestedByEmail: z.string().nullable() }).openapi("DomainApproval");
@@ -55,7 +55,7 @@ const availableOp = defineOp({
 });
 const listOp = defineOp({
   method: "get", path: "/api/sites/{id}/domains", operationId: "listSiteDomains", summary: "A site's domains", tags: ["Domains"], access: "user",
-  cli: "domains list", cliExample: "agenticpages domains list st_xxx", request: { params: siteParam }, responses: { 200: jsonResponse(DomainListSchema) },
+  cli: "domains list", cliExample: "agenticpages domains list st_xxx", request: { params: siteParam, query: OptionalPageQuery }, responses: { 200: jsonResponse(DomainListSchema) },
 });
 const addOp = defineOp({
   method: "post", path: "/api/sites/{id}/domains", operationId: "addSiteDomain", tags: ["Domains"], access: "user",
@@ -104,17 +104,21 @@ export function registerDomains(api: OpenAPIHono<AppEnv>) {
   api.use("/api/admin/approvals/*", requireAdmin);
 
   const ctx = (c: { env: AppEnv["Bindings"]; get: (k: "db") => AppEnv["Variables"]["db"] }) => ({ env: c.env, db: c.get("db") });
-  const list = (c: Parameters<typeof ctx>[0], rows: Awaited<ReturnType<typeof listSiteDomains>>) => ({
+  const list = (c: Parameters<typeof ctx>[0], all: Awaited<ReturnType<typeof listSiteDomains>>, q: { page?: number; limit?: number } = {}) => {
+    const { items: rows, page } = pageOf(all, q);
+    return {
     domains: rows.map((d) => domainView(c.env, d)),
+    page,
     cnameTarget: c.env.SAAS_CNAME_TARGET,
     maxDomains: MAX_DOMAINS_PER_SITE,
-  });
+    };
+  };
 
   api.openapi(availableOp, (c) => c.json({ domains: availableDomains(c.env) }, 200));
 
   api.openapi(listOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
-    return c.json(list(c, await listSiteDomains(c.get("db"), site.id)), 200);
+    return c.json(list(c, await listSiteDomains(c.get("db"), site.id), c.req.valid("query")), 200);
   });
 
   api.openapi(addOp, async (c) => {

@@ -4,12 +4,12 @@ import { domains, sites, versions, type Site } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { badRequest, conflict, forbidden } from "../lib/errors";
 import { randomId, newId } from "../lib/ids";
-import { RESERVED_LABELS, siteNameProblem } from "../lib/reserved";
+import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../lib/reserved";
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../lib/schemas";
 import { requireSiteAccess, siteHost } from "../services/sites";
 import { SiteSchema, siteView } from "../services/siteviews";
 import type { Db } from "../lib/db";
-import type { AppEnv, Bindings } from "../types";
+import type { AppEnv } from "../types";
 
 const AccessLevel = z.enum(["public", "gated", "private"]).openapi("AccessLevel", { description: "public: anyone. gated: any email that verifies a code. private: only listed emails." });
 const siteId = z.object({ id: idParam("id") });
@@ -17,7 +17,6 @@ const siteId = z.object({ id: idParam("id") });
 const slugify = (text: string) =>
   text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-+|-+$/g, "").slice(0, 63).replace(/-+$/, "");
 
-const reservedExtra = (env: Bindings) => ((env as Bindings & { RESERVED_EXTRA?: string }).RESERVED_EXTRA ?? "").split(",").map((s) => s.trim()).filter(Boolean);
 
 const isUniqueError = (e: unknown) => /UNIQUE constraint/i.test(`${e}${(e as { cause?: unknown })?.cause ?? ""}`);
 
@@ -43,7 +42,7 @@ const createSite = defineOp({
     body: jsonBody(
       z.object({
         name: z.string().trim().min(1).max(80).optional().openapi({ example: "My portfolio" }),
-        subdomain: z.string().trim().toLowerCase().optional().openapi({ example: "my-portfolio", description: "The address label. 3 to 63 letters, numbers or hyphens." }),
+        subdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ example: "my-portfolio", description: "The address label. 3 to 63 letters, numbers or hyphens." }),
         description: z.string().trim().max(500).optional(),
         analyticsEnabled: z.boolean().optional().openapi({ description: "Default true." }),
       }),

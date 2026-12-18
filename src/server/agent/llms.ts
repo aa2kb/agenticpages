@@ -44,6 +44,16 @@ curl -s -X PUT "$API/sites/$SITE_ID/active-version" -H "$H" -H 'content-type: ap
 - Send \`Authorization: Bearer ap_...\`. \`initialize\` and \`tools/list\` work without a key; \`tools/call\` needs one.
 - The \`publish_site\` tool takes a site name and a list of files (\`path\`, \`content\`, \`encoding\` utf8 or base64), creates the version and activates it.
 
+## API conventions
+
+- Errors: \`{"error":{"code":"snake_case","message":"...","requestId":"req_..."}}\`; invalid input adds \`details\` (\`[{"path","message"}]\`). Branch on \`code\`.
+- Every response has an \`x-request-id\` header (send your own to trace a call).
+- Lists take \`page\` and \`limit\` (up to 100) and return a \`page\` object: \`total\`, \`page\`, \`limit\`, \`pages\`.
+- Creates (sites, versions, keys, domains, apps) accept \`Idempotency-Key\`: the same key and body within 24 hours returns the first response.
+- Rate limits: \`X-RateLimit-Limit\`, \`X-RateLimit-Remaining\`, \`X-RateLimit-Reset\`; status 429 \`rate_limited\` with \`Retry-After\`.
+- JSON bodies up to 5 MB (413 \`payload_too_large\`). Health: ${publicUrl}/api/health.
+- CLI: \`agenticpages doctor\` checks the setup; \`--json\` for machine output, \`--quiet\` for just the value, \`publish --dry-run\` to preview. Exit codes: 0 ok, 1 error, 2 usage, 3 auth (401/403), 4 not found.
+
 ## Docs
 
 - [Documentation](${publicUrl}/docs): guides, setup, CLI command reference
@@ -111,7 +121,7 @@ export function buildLlmsFull(urls: Urls, doc: OpenApiDoc, ops: OperationSummary
 
 > ${doc.info?.description ?? "Publish static sites from AI agents and people."}
 
-Base URL: ${publicUrl}/api (also ${urls.appUrl}/api). Authenticate with \`Authorization: Bearer ap_...\` or \`x-api-key\`. Errors are \`{"error":{"code":"snake_case","message":"..."}}\`.
+Base URL: ${publicUrl}/api (also ${urls.appUrl}/api). Authenticate with \`Authorization: Bearer ap_...\` or \`x-api-key\`. Errors are \`{"error":{"code":"snake_case","message":"...","requestId":"..."}}\`, with \`details\` for invalid fields. Lists take \`page\`/\`limit\` (max 100). Creates accept \`Idempotency-Key\`. 429 comes with \`Retry-After\`.
 Short guide: ${publicUrl}/llms.txt. OpenAPI: ${publicUrl}/api/openapi.json. MCP: ${publicUrl}/mcp.
 
 ${sections.join("\n\n")}

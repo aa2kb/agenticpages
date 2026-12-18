@@ -8,7 +8,17 @@ import { createRoute, z, type RouteConfig } from "@hono/zod-openapi";
 export { z };
 
 export const ErrorBody = z
-  .object({ error: z.object({ code: z.string().openapi({ example: "not_found" }), message: z.string() }) })
+  .object({
+    error: z.object({
+      code: z.string().openapi({ example: "not_found", description: "Stable, snake_case. Branch on this, not on the message." }),
+      message: z.string().openapi({ example: "No such site", description: "Plain English, may change." }),
+      details: z
+        .array(z.object({ path: z.string().openapi({ example: "files.0.path" }), message: z.string() }))
+        .optional()
+        .openapi({ description: "Every field problem of a validation error (`invalid_request`)." }),
+      requestId: z.string().optional().openapi({ example: "req_8Hq2kLm4Np6Rs8Tv0Wx2", description: "Same as the `x-request-id` response header. Quote it when you report a problem." }),
+    }),
+  })
   .openapi("Error");
 
 export const jsonBody = <T extends z.ZodType>(schema: T, required = true) => ({ content: { "application/json": { schema } }, required });
@@ -45,6 +55,7 @@ export function defineOp<R extends RouteConfig>(spec: OpSpec<R>): Omit<R, "opera
     responses["404"] ??= errorResponse("Not found");
   }
   responses["400"] ??= errorResponse("Invalid request");
+  if (config.request?.body) responses["413"] ??= errorResponse("Request body too large");
   responses["429"] ??= errorResponse("Too many requests");
   const security = access === "public" ? [] : access === "service" ? [{ serviceToken: [] }] : [{ apiKey: [] }, { session: [] }];
   const sample = cliExample ?? (cli ? `agenticpages ${cli}` : null);
@@ -61,4 +72,4 @@ export function defineOp<R extends RouteConfig>(spec: OpSpec<R>): Omit<R, "opera
 }
 
 /** `{ id }` style params. */
-export const idParam = (name: string, example = "st_abc123") => z.string().openapi({ param: { name, in: "path" }, example });
+export const idParam = (name: string, example = "st_abc123") => z.string().max(64).openapi({ param: { name, in: "path" }, example });

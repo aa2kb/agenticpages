@@ -20,6 +20,8 @@ async function mcp(h: ReturnType<typeof makeHarness>, body: unknown, key?: strin
 }
 
 const toolText = (res: { data: any }) => JSON.parse(res.data.result.content[0].text);
+/** Error bodies carry a per-request id; compare everything else. */
+const withoutRequestId = (body: any) => ({ ...body, error: { ...body.error, requestId: undefined } });
 
 describe("llms.txt", () => {
   it("serves the llmstxt.org layout with the real links", async () => {
@@ -288,7 +290,7 @@ describe("MCP tools", () => {
     expect(rest.status).toBeGreaterThanOrEqual(403);
     const viaMcp = await mcp(h, rpc("tools/call", { name: "update_site", arguments: { id: site.id, name: "Taken over" } }), other.key);
     expect(viaMcp.data.result.isError).toBe(true);
-    expect(toolText(viaMcp)).toEqual(rest.data);
+    expect(withoutRequestId(toolText(viaMcp))).toEqual(withoutRequestId(rest.data));
 
     // An admin-only listing is refused the same way.
     const restAll = await h.call("GET", "/api/sites?all=true", { key: other.key });
@@ -300,7 +302,7 @@ describe("MCP tools", () => {
     const badRest = await h.call("POST", "/api/sites", { key: owner.key, json: { subdomain: "www" } });
     const badMcp = await mcp(h, rpc("tools/call", { name: "create_site", arguments: { subdomain: "www" } }), owner.key);
     expect(badMcp.data.result.isError).toBe(true);
-    expect(toolText(badMcp)).toEqual(badRest.data);
+    expect(withoutRequestId(toolText(badMcp))).toEqual(withoutRequestId(badRest.data));
   });
 
   it("changes access through set_site_access", async () => {
@@ -362,7 +364,7 @@ describe("publish_site on the real API", () => {
     const rest = await h.call("POST", `/api/sites/${site.id}/versions`, { key: other.key });
     const res = await publish(h, other.key, { site: site.id, files: [{ path: "index.html", content: "x" }] });
     expect(res.data.result.isError).toBe(true);
-    expect(toolText(res)).toEqual(rest.data);
+    expect(withoutRequestId(toolText(res))).toEqual(withoutRequestId(rest.data));
   });
 
   it("adds a platform name through add_domain and checks its arguments", async () => {

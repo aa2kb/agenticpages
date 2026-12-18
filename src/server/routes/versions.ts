@@ -3,6 +3,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { files, sites, versions } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../lib/openapi";
 import { notFound } from "../lib/errors";
+import { OptionalPageQuery, PageMetaSchema, pageOf } from "../lib/schemas";
 import { requireSiteAccess } from "../services/sites";
 import { VersionSchema, versionView } from "../services/siteviews";
 import { createVersion, getVersion } from "../services/versions";
@@ -34,8 +35,8 @@ const list = defineOp({
   access: "user",
   cli: "versions list",
   cliExample: "agenticpages versions list st_a1b2c3d4e5f6g7h8",
-  request: { params: siteParam },
-  responses: { 200: jsonResponse(z.object({ versions: z.array(VersionSchema), activeVersion: z.number().int().nullable() })) },
+  request: { params: siteParam, query: OptionalPageQuery },
+  responses: { 200: jsonResponse(z.object({ versions: z.array(VersionSchema), activeVersion: z.number().int().nullable(), page: PageMetaSchema })) },
 });
 
 const activate = defineOp({
@@ -76,7 +77,8 @@ export function registerVersions(api: OpenAPIHono<AppEnv>) {
   api.openapi(list, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const rows = await c.get("db").select().from(versions).where(eq(versions.siteId, site.id)).orderBy(desc(versions.version));
-    return c.json({ versions: rows.map((v) => versionView(v, site.activeVersion)), activeVersion: site.activeVersion }, 200);
+    const { items, page } = pageOf(rows, c.req.valid("query"));
+    return c.json({ versions: items.map((v) => versionView(v, site.activeVersion)), activeVersion: site.activeVersion, page }, 200);
   });
 
   api.openapi(activate, async (c) => {

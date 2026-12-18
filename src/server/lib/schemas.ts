@@ -20,4 +20,20 @@ export const PageQuery = z.object({
 });
 
 export const pageMeta = (total: number, page: number, limit: number) => ({ total, page, limit, pages: Math.max(1, Math.ceil(total / limit)) });
+
+/**
+ * Paging for lists that used to return everything. With `page` or `limit` they page like every other list
+ * (limit 1 to 100, default 20); without either they still return the whole list, so older clients keep working.
+ */
+export const OptionalPageQuery = z.object({
+  page: z.coerce.number().int().min(1).optional().openapi({ example: 1, description: "Page number, from 1. Leave out page and limit to get the whole list." }),
+  limit: z.coerce.number().int().min(1).max(100).optional().openapi({ example: 20, description: "Items per page, 1 to 100 (default 20 when paging)." }),
+});
+
+export function pageOf<T>(rows: T[], q: { page?: number; limit?: number }) {
+  if (q.page === undefined && q.limit === undefined) return { items: rows, page: pageMeta(rows.length, 1, Math.max(rows.length, 1)) };
+  const page = q.page ?? 1;
+  const limit = q.limit ?? 20;
+  return { items: rows.slice((page - 1) * limit, page * limit), page: pageMeta(rows.length, page, limit) };
+}
 export const PageMetaSchema = z.object({ total: z.number().int(), page: z.number().int(), limit: z.number().int(), pages: z.number().int() }).openapi("Page");
