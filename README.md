@@ -1,35 +1,26 @@
-<p align="center">
-  <a href="https://agenticpages.dev">
-    <picture>
-      <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
-      <source media="(prefers-color-scheme: light)" srcset=".github/assets/banner-light.svg">
-      <img alt="AgenticPages: open-source agentic hosting on Cloudflare" src=".github/assets/banner-light.svg" width="100%">
-    </picture>
-  </a>
-</p>
+<a href="https://agenticpages.dev">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
+    <img alt="AgenticPages: agents, the CLI and the API publish through one versioned step to live sites" src=".github/assets/banner-light.svg" width="100%">
+  </picture>
+</a>
 
-<p align="center">
-  <b>Publish a static site from any AI agent, the CLI or the API, and serve it from Cloudflare's edge.</b>
-</p>
+# AgenticPages
 
-<p align="center">
-  <a href="LICENSE"><img alt="MIT licence" src="https://img.shields.io/badge/license-MIT-5227FF?style=flat-square"></a>
-  <a href="https://github.com/aa2kb/agenticpages/actions/workflows/ci.yml"><img alt="CI" src="https://img.shields.io/github/actions/workflow/status/aa2kb/agenticpages/ci.yml?branch=main&style=flat-square&label=CI"></a>
-  <a href="https://agenticpages.dev/docs"><img alt="Docs" src="https://img.shields.io/badge/docs-agenticpages.dev-0B0B10?style=flat-square"></a>
-  <a href="https://agenticpages.dev/docs/api-reference"><img alt="OpenAPI 3.1" src="https://img.shields.io/badge/API-OpenAPI%203.1-0B0B10?style=flat-square"></a>
-  <a href="https://agenticpages.dev/llms.txt"><img alt="MCP and llms.txt" src="https://img.shields.io/badge/agents-MCP%20%C2%B7%20llms.txt-0B0B10?style=flat-square"></a>
-</p>
+**Publish a static site from any AI agent, the CLI or the API, and serve it from Cloudflare's edge.** Every publish is a version you can share and roll back.
 
-<p align="center">
-  <a href="https://agenticpages.dev">Website</a> ·
-  <a href="https://agenticpages.dev/docs">Docs</a> ·
-  <a href="https://agenticpages.dev/docs/api-reference">API reference</a> ·
-  <a href="https://app.agenticpages.dev">Console</a>
-</p>
+[![MIT licence](.github/assets/badge-license.svg)](LICENSE)
+[![TypeScript](.github/assets/badge-typescript.svg)](src)
+[![API, CLI and MCP parity](.github/assets/badge-parity.svg)](https://agenticpages.dev/docs/cli)
+[![Runs on Cloudflare Workers](.github/assets/badge-cloudflare.svg)](https://agenticpages.dev/docs)
 
-<p align="center">
-  <img alt="Publishing a folder with the AgenticPages CLI, publishing an edit, listing versions and rolling back" src=".github/assets/demo.gif" width="760">
-</p>
+[Website](https://agenticpages.dev) · [Guides](https://agenticpages.dev/docs) · [API reference](https://agenticpages.dev/docs/api-reference) · [CLI commands](https://agenticpages.dev/docs/cli) · [Console](https://app.agenticpages.dev) · [Logo SVG](https://agenticpages.dev/brand/logo.svg)
+
+## Publish, edit, roll back
+
+<img alt="Publishing a folder with the AgenticPages CLI, publishing an edit, listing versions and rolling back" src=".github/assets/demo.gif" width="100%">
+
+Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`.github/vhs/demo.tape`](.github/vhs/demo.tape).
 
 ## Quick start
 

@@ -1,7 +1,7 @@
-// Writes the README hero banners: banner-light.svg and banner-dark.svg (same art, two palettes).
-// Self-contained SVG with SMIL animation only: no scripts, no external fonts or images, no foreignObject, so it
-// renders as an <img> on github.com. Run: node .github/assets/banner.mjs
-// Static renderers show the finished frame: every animated attribute's base value is its final state.
+// Writes the README header art: banner-light.svg and banner-dark.svg (same art, two palettes) and the badges.
+// Self-contained SVG: CSS animation only, no scripts, external fonts or images, so it renders as an <img> on github.com.
+// Motion runs only when the reader allows it (prefers-reduced-motion); static renderers show the finished frame.
+// Run: node .github/assets/banner.mjs
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -10,156 +10,151 @@ import { MARK_PATH, WORDMARK_PATH } from "../../src/brand-paths.ts";
 
 const palettes = {
   light: {
-    bg: "#FFFFFF", grid: "#0B0B10", gridOpacity: 0.07, ink: "#0B0B10", muted: "#6B6B78", line: "#D6D6DE",
-    card: "#FFFFFF", cardBorder: "#E3E3EA", bar: "#EDEDF2", accent: "#5227FF", accentSoft: "#7C6BFF", live: "#16A34A",
-    glowOpacity: 0.1, mark: "#FFFFFF", logo: "#0E1833",
+    bg: "#F6FAFD", mesh: "#9CC3DD", meshOpacity: 0.42, ink: "#0E1833", tag: "#18305C",
+    line: "#9CCFE3", packet: "#0B8FC0", card: "#F6FAFD", cardLine: "#9CCFE3", icon: "#0B8FC0",
+    tile: "#0E1833", tileInk: "#FFFFFF", ring: "#0B8FC0", live: "#05875F", text: "#18305C",
   },
   dark: {
-    bg: "#09090B", grid: "#FFFFFF", gridOpacity: 0.06, ink: "#FAFAFA", muted: "#A1A1AA", line: "#2E2E36",
-    card: "#111114", cardBorder: "#27272F", bar: "#1E1E25", accent: "#8B7BFF", accentSoft: "#B3A8FF", live: "#22C55E",
-    glowOpacity: 0.16, mark: "#09090B", logo: "#FFFFFF",
+    bg: "#0A1226", mesh: "#2A4570", meshOpacity: 0.5, ink: "#FFFFFF", tag: "#E8F1FF",
+    line: "#2D5C7C", packet: "#4CC6F2", card: "#0A1226", cardLine: "#2D5C7C", icon: "#4CC6F2",
+    tile: "#FFFFFF", tileInk: "#0E1833", ring: "#4CC6F2", live: "#34D399", text: "#C9D8F0",
   },
 };
 
-const sans = "ui-sans-serif, -apple-system, BlinkMacSystemFont, 'Segoe UI', Inter, Helvetica, Arial, sans-serif";
-const mono = "ui-monospace, SFMono-Regular, Menlo, Consolas, 'Liberation Mono', monospace";
+const W = 1120;
+const H = 330;
+const mono = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
-// Three ways in (left), one edge (middle), one live site (right).
-const sources = [
-  { y: 128, label: "AI agent · MCP" },
-  { y: 200, label: "CLI" },
-  { y: 272, label: "REST API" },
+// Three ways in (agent over MCP, CLI, REST API), one publish step in the middle, three live sites out.
+const rows = [65, 165, 265];
+const hub = { x: 785, y: 165 };
+const DUR = 3.6;
+
+const flowPath = (yIn, yOut) =>
+  `M610 ${yIn} H648 Q670 ${yIn} 699 ${(yIn + hub.y) / 2} T754 ${hub.y} H818 Q846 ${hub.y} 875 ${(hub.y + yOut) / 2} T932 ${yOut} H983`;
+
+// Small icons for the three inputs, drawn in a 48 x 44 card whose top-left is (x, y).
+const inputIcons = [
+  // Agent: a four-point sparkle.
+  (x, y, c) => `<path d="M${x + 24} ${y + 10}l3.2 8.6 8.6 3.4-8.6 3.4-3.2 8.6-3.2-8.6-8.6-3.4 8.6-3.4z" fill="${c.icon}"/>`,
+  // CLI: a prompt.
+  (x, y, c) => `<path d="M${x + 16} ${y + 16}l7 6-7 6m11 0h8" stroke="${c.icon}" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  // API: braces.
+  (x, y, c) =>
+    `<path d="M${x + 19} ${y + 12}c-4 0-5 2-5 5v2c0 2-1 3-3 3 2 0 3 1 3 3v2c0 3 1 5 5 5M${x + 29} ${y + 12}c4 0 5 2 5 5v2c0 2 1 3 3 3-2 0-3 1-3 3v2c0 3-1 5-5 5" stroke="${c.icon}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
 ];
-const hub = { x: 870, y: 200 };
-const flow = (y) => `M780 ${y} C 826 ${y}, 820 ${hub.y}, ${hub.x - 30} ${hub.y}`;
 
-function packets(c) {
-  const out = [];
-  sources.forEach((s, i) => {
-    for (let k = 0; k < 2; k++) {
-      const begin = (i * 0.9 + k * 1.35 + 0.6).toFixed(2);
-      out.push(`
-    <rect width="9" height="11" rx="2" fill="${c.accent}" x="-4.5" y="-5.5" opacity="0">
-      <animateMotion dur="2.7s" begin="${begin}s" repeatCount="indefinite" keyPoints="0;1" keyTimes="0;1" calcMode="spline" keySplines="0.4 0 0.2 1"><mpath href="#flow${i}"/></animateMotion>
-      <animate attributeName="opacity" values="0;1;1;0" keyTimes="0;0.15;0.8;1" dur="2.7s" begin="${begin}s" repeatCount="indefinite"/>
-    </rect>`);
-    }
-  });
-  for (let k = 0; k < 3; k++) {
-    const begin = (1.1 + k * 0.9).toFixed(2);
-    out.push(`
-    <circle r="3.5" fill="${c.accentSoft}" opacity="0">
-      <animateMotion dur="0.9s" begin="${begin}s" repeatCount="indefinite" path="M${hub.x + 30} ${hub.y} L 968 ${hub.y}"/>
-      <animate attributeName="opacity" values="0;1;0" dur="0.9s" begin="${begin}s" repeatCount="indefinite"/>
-    </circle>`);
-  }
-  return out.join("");
-}
-
-// Skeleton lines of the published page: they fill in as files arrive, hold, then loop.
-function pageLines(c) {
-  const rows = [
-    { y: 178, w: 150, h: 14, fill: c.ink, o: 0.85 },
-    { y: 204, w: 192, h: 8, fill: c.bar, o: 1 },
-    { y: 220, w: 168, h: 8, fill: c.bar, o: 1 },
-    { y: 236, w: 182, h: 8, fill: c.bar, o: 1 },
-  ];
+function flows(c) {
   return rows
-    .map((r, i) => {
-      const t = 0.08 + i * 0.06;
+    .map((y, i) => {
+      const yOut = rows[(i + 1) % 3];
+      const d = flowPath(y, yOut);
+      const delay = (-(i * DUR) / 3).toFixed(2);
       return `
-    <rect x="1000" y="${r.y}" width="${r.w}" height="${r.h}" rx="${r.h / 2}" fill="${r.fill}" fill-opacity="${r.o}">
-      <animate attributeName="width" values="0;0;${r.w};${r.w}" keyTimes="0;${t.toFixed(2)};${(t + 0.14).toFixed(2)};1" dur="5.4s" repeatCount="indefinite"/>
-    </rect>`;
+  <path d="${d}" stroke="${c.line}" stroke-width="3" fill="none"/>
+  <path class="packet" d="${d}" pathLength="100" stroke="${c.packet}" stroke-width="7" stroke-linecap="round" stroke-dasharray="4 96" fill="none" style="animation-delay:${delay}s"/>`;
     })
     .join("");
 }
 
+function inputs(c) {
+  return rows
+    .map((y, i) => `
+  <rect x="562" y="${y - 22}" width="48" height="44" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
+  ${inputIcons[i](562, y - 22, c)}`)
+    .join("");
+}
+
+// Live sites: a small browser window with a live dot that lights up as each publish lands.
+function sites(c) {
+  return rows
+    .map((y, i) => {
+      // The packet that reaches this row started on the row above it.
+      const delay = (-(((i + 2) % 3) * DUR) / 3).toFixed(2);
+      const x = 983;
+      return `
+  <g>
+    <rect x="${x}" y="${y - 26}" width="92" height="52" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
+    <path d="M${x} ${y - 12}H${x + 92}" stroke="${c.cardLine}" stroke-width="2"/>
+    <circle cx="${x + 11}" cy="${y - 19}" r="2.6" fill="${c.cardLine}"/><circle cx="${x + 20}" cy="${y - 19}" r="2.6" fill="${c.cardLine}"/><circle cx="${x + 29}" cy="${y - 19}" r="2.6" fill="${c.cardLine}"/>
+    <circle class="live" cx="${x + 15}" cy="${y + 6}" r="5" fill="${c.live}" style="animation-delay:${delay}s"/>
+    <path d="M${x + 28} ${y + 1}h46m-46 11h30" stroke="${c.text}" opacity=".6" stroke-width="4" stroke-linecap="round"/>
+  </g>`;
+    })
+    .join("");
+}
+
+// The publish step: a dark tile with two stacked pages (as in the mark), circled by an orbit with a travelling node.
+function hubArt(c) {
+  const { x, y } = hub;
+  return `
+  <circle cx="${x}" cy="${y}" r="77" fill="${c.bg}" stroke="${c.ring}" stroke-width="2" opacity=".3"/>
+  <g class="orbit"><circle cx="${x}" cy="${y}" r="77" fill="none" stroke="${c.ring}" stroke-width="2" stroke-dasharray="2 10" opacity=".55"/><circle cx="${x}" cy="${y - 77}" r="7" fill="${c.bg}" stroke="${c.ring}" stroke-width="3"/></g>
+  <path d="M${x - 34} ${y - 46}H${x + 34}L${x + 46} ${y - 34}V${y + 46}H${x - 34}L${x - 46} ${y + 34}V${y - 46}Z" fill="${c.tile}"/>
+  <g class="stack">
+    <rect x="${x - 17}" y="${y - 30}" width="40" height="32" rx="5" fill="none" stroke="${c.tileInk}" stroke-width="4" opacity=".55"/>
+  </g>
+  <rect x="${x - 25}" y="${y - 20}" width="44" height="44" rx="6" fill="${c.tile}" stroke="${c.tileInk}" stroke-width="4"/>
+  <path d="M${x - 25} ${y - 7}H${x + 19}" stroke="${c.tileInk}" stroke-width="4"/>
+  <circle cx="${x - 17}" cy="${y - 13.5}" r="2.2" fill="${c.tileInk}"/><circle cx="${x - 10}" cy="${y - 13.5}" r="2.2" fill="${c.tileInk}"/><circle cx="${x - 3}" cy="${y - 13.5}" r="2.2" fill="${c.tileInk}"/>
+  <path d="M${x - 16} ${y + 3}h26m-26 10h17" stroke="${c.tileInk}" stroke-width="4" stroke-linecap="round"/>`;
+}
+
 function svg(theme) {
   const c = palettes[theme];
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="400" viewBox="0 0 1280 400" role="img" aria-labelledby="t d">
-  <title id="t">AgenticPages</title>
-  <desc id="d">Open-source agentic hosting on Cloudflare. Agents, the CLI and the API publish files to the edge, which serves them as a live site.</desc>
-  <defs>
-    <pattern id="grid" width="32" height="32" patternUnits="userSpaceOnUse">
-      <path d="M32 0H0V32" fill="none" stroke="${c.grid}" stroke-opacity="${c.gridOpacity}" stroke-width="1"/>
-      <animateTransform attributeName="patternTransform" type="translate" from="0 0" to="32 32" dur="14s" repeatCount="indefinite"/>
-    </pattern>
-    <radialGradient id="fade" cx="50%" cy="50%" r="62%">
-      <stop offset="0" stop-color="#fff"/>
-      <stop offset="0.7" stop-color="#fff" stop-opacity="0.55"/>
-      <stop offset="1" stop-color="#fff" stop-opacity="0"/>
-    </radialGradient>
-    <mask id="gridMask"><rect width="1280" height="400" fill="url(#fade)"/></mask>
-    <radialGradient id="glow" cx="50%" cy="50%" r="50%">
-      <stop offset="0" stop-color="${c.accent}" stop-opacity="${c.glowOpacity * 2.2}"/>
-      <stop offset="1" stop-color="${c.accent}" stop-opacity="0"/>
-    </radialGradient>
-${sources.map((s, i) => `    <path id="flow${i}" d="${flow(s.y)}"/>`).join("\n")}
-  </defs>
-
-  <rect width="1280" height="400" fill="${c.bg}"/>
-  <rect width="1280" height="400" fill="url(#grid)" mask="url(#gridMask)"/>
-  <ellipse cx="${hub.x}" cy="${hub.y}" rx="260" ry="170" fill="url(#glow)"/>
-
-  <!-- Logo and wordmark: revealed once. -->
-  <g>
-    <animate attributeName="opacity" values="0;1" dur="0.8s" begin="0s" fill="freeze"/>
-    <animateTransform attributeName="transform" type="translate" values="0 10;0 0" dur="0.8s" begin="0s" fill="freeze" calcMode="spline" keyTimes="0;1" keySplines="0.22 1 0.36 1"/>
-    <path transform="translate(96 104) scale(0.10909) translate(-24 -28)" fill="${c.logo}" fill-rule="evenodd" d="${MARK_PATH}"/>
-    <g opacity="1">
-      <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.4;1" dur="1s" begin="0s" fill="freeze"/>
-      <path transform="translate(196 131) scale(0.19459) translate(-36 -38)" fill="${c.logo}" fill-rule="evenodd" d="${WORDMARK_PATH}"/>
-    </g>
-  </g>
-  <g>
-    <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.45;1" dur="1.3s" fill="freeze"/>
-    <text x="98" y="234" font-family="${sans}" font-size="21" fill="${c.muted}">Open-source agentic hosting on Cloudflare.</text>
-    <text x="98" y="264" font-family="${sans}" font-size="21" fill="${c.muted}">Publish a site from any agent, CLI or API.</text>
-    <rect x="97" y="292" width="226" height="38" rx="19" fill="${c.card}" stroke="${c.cardBorder}"/>
-    <circle cx="119" cy="311" r="4.5" fill="${c.live}">
-      <animate attributeName="fill-opacity" values="1;0.35;1" dur="2s" repeatCount="indefinite"/>
-    </circle>
-    <text x="133" y="316.5" font-family="${mono}" font-size="15" fill="${c.ink}">agenticpages.dev</text>
-  </g>
-
-  <!-- Flow: agent, CLI and API send files to the edge, which serves the live site. -->
-  <g>
-    <animate attributeName="opacity" values="0;0;1" keyTimes="0;0.5;1" dur="1.4s" fill="freeze"/>
-${sources
-  .map(
-    (s, i) => `    <use href="#flow${i}" fill="none" stroke="${c.line}" stroke-width="1.5"/>
-    <rect x="636" y="${s.y - 19}" width="144" height="38" rx="10" fill="${c.card}" stroke="${c.cardBorder}"/>
-    <text x="708" y="${s.y + 5}" text-anchor="middle" font-family="${mono}" font-size="14" fill="${c.ink}">${s.label}</text>`,
-  )
-  .join("\n")}
-    <path d="M${hub.x + 30} ${hub.y} L 968 ${hub.y}" stroke="${c.line}" stroke-width="1.5"/>
-    <circle cx="${hub.x}" cy="${hub.y}" r="30" fill="none" stroke="${c.accent}" stroke-opacity="0.5">
-      <animate attributeName="r" values="30;46" dur="2.7s" repeatCount="indefinite"/>
-      <animate attributeName="stroke-opacity" values="0.5;0" dur="2.7s" repeatCount="indefinite"/>
-    </circle>
-    <circle cx="${hub.x}" cy="${hub.y}" r="30" fill="${c.card}" stroke="${c.accent}" stroke-width="1.6"/>
-    <path d="M${hub.x - 4} ${hub.y - 13} l-8 15 h10 l-3 11 l13 -17 h-10 l4 -9z" fill="${c.accent}"/>
-    <text x="${hub.x}" y="${hub.y + 52}" text-anchor="middle" font-family="${mono}" font-size="12" fill="${c.muted}">edge</text>
-
-    <rect x="968" y="112" width="232" height="176" rx="14" fill="${c.card}" stroke="${c.cardBorder}"/>
-    <path d="M968 146 H1200" stroke="${c.cardBorder}"/>
-    <circle cx="986" cy="129" r="4" fill="${c.line}"/>
-    <circle cx="999" cy="129" r="4" fill="${c.line}"/>
-    <circle cx="1012" cy="129" r="4" fill="${c.line}"/>
-    <text x="1026" y="133" font-family="${mono}" font-size="10.5" fill="${c.muted}">my-site.agenticpages.dev</text>${pageLines(c)}
-    <rect x="1000" y="256" width="50" height="20" rx="10" fill="${c.live}" fill-opacity="0.14"/>
-    <circle cx="1012" cy="266" r="3.5" fill="${c.live}">
-      <animate attributeName="fill-opacity" values="1;0.3;1" dur="1.6s" repeatCount="indefinite"/>
-    </circle>
-    <text x="1020" y="270" font-family="${mono}" font-size="11" fill="${c.live}">live</text>
-  </g>
-  <g>${packets(c)}
-  </g>
+  // Mark 124 units tall at (52, 66); wordmark 46 units tall beside it.
+  const wordH = 46;
+  const wordW = Math.round((1234 / 185) * wordH);
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-labelledby="title desc">
+<title id="title">AgenticPages</title><desc id="desc">Agents, the CLI and the API publish files through AgenticPages, which turns each publish into a live site.</desc>
+<defs>
+ <pattern id="mesh" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" stroke="${c.mesh}" stroke-width="1.2" fill="none"/></pattern>
+ <linearGradient id="wash"><stop stop-color="${c.bg}"/><stop offset="1" stop-color="${c.bg}" stop-opacity=".15"/></linearGradient>
+ <clipPath id="frame"><path d="M40 0H${W}V${H - 40}L${W - 40} ${H}H0V40Z"/></clipPath>
+</defs>
+<style>
+@keyframes flow{to{stroke-dashoffset:-100}}
+@keyframes slide{to{transform:translate(32px,32px)}}
+@keyframes rise{from{transform:translateY(10px);opacity:0}to{transform:translateY(0);opacity:1}}
+@keyframes fade{from{opacity:0}to{opacity:1}}
+@keyframes spin{to{transform:rotate(360deg)}}
+@keyframes lift{0%,60%,100%{transform:translate(0,0)}75%,90%{transform:translate(5px,-5px)}}
+@keyframes live{0%{opacity:1}45%,100%{opacity:.35}}
+.orbit{transform-origin:${hub.x}px ${hub.y}px}
+@media (prefers-reduced-motion:no-preference){
+.mesh{animation:slide 12s linear infinite}
+.mark{animation:rise .7s cubic-bezier(.22,1,.36,1) both}
+.word{animation:rise .7s .15s cubic-bezier(.22,1,.36,1) both}
+.tag{animation:fade .6s .45s ease-out both}
+.packet{animation:flow ${DUR}s linear infinite}
+.orbit{animation:spin 14s linear infinite}
+.stack{animation:lift ${(DUR / 3).toFixed(2)}s ease-in-out infinite}
+.live{animation:live ${DUR}s linear infinite}
+}
+</style>
+<g clip-path="url(#frame)">
+<rect width="${W}" height="${H}" fill="${c.bg}"/><rect class="mesh" x="-64" y="-64" width="${W + 96}" height="${H + 96}" fill="url(#mesh)" opacity="${c.meshOpacity}"/><rect width="${W}" height="${H}" fill="url(#wash)"/>
+<g class="mark"><svg x="52" y="66" width="124" height="124" viewBox="24 28 770 770"><path fill="${c.ink}" fill-rule="evenodd" d="${MARK_PATH}"/></svg></g>
+<g class="word"><svg x="194" y="${128 - wordH / 2 + 4}" width="${wordW}" height="${wordH}" viewBox="36 38 1234 185"><path fill="${c.ink}" fill-rule="evenodd" d="${WORDMARK_PATH}"/></svg></g>
+<text class="tag" x="58" y="250" font-family="${mono}" font-size="22" letter-spacing="3" fill="${c.tag}">PUBLISH / VERSION / SHARE</text>
+${flows(c)}
+${inputs(c)}
+${sites(c)}
+${hubArt(c)}
+</g>
 </svg>
 `;
 }
 
-for (const theme of Object.keys(palettes)) {
-  writeFileSync(join(import.meta.dirname, `banner-${theme}.svg`), svg(theme));
+// Badges: kept in the repo, no badge service.
+function badge(label, dot) {
+  const w = Math.round(label.length * 8.6 + 44);
+  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="30" viewBox="0 0 ${w} 30" role="img" aria-label="${label}"><rect width="${w}" height="30" rx="8" fill="#0E1833"/><circle cx="16" cy="15" r="4" fill="${dot}"/><text x="30" y="20" fill="#FFFFFF" font-family="${mono}" font-size="14">${label}</text></svg>\n`;
 }
+
+const out = (name, content) => writeFileSync(join(import.meta.dirname, name), content);
+for (const theme of Object.keys(palettes)) out(`banner-${theme}.svg`, svg(theme));
+out("badge-license.svg", badge("MIT", "#4CC6F2"));
+out("badge-typescript.svg", badge("TypeScript", "#4CC6F2"));
+out("badge-parity.svg", badge("API · CLI · MCP", "#34D399"));
+out("badge-cloudflare.svg", badge("Cloudflare Workers", "#F6821F"));
