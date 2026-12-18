@@ -269,8 +269,10 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
   const headers = new Headers({ ...BASE_HEADERS, "content-type": type, "accept-ranges": injecting ? "none" : "bytes" });
   headers.set("etag", injecting ? `"${file.hash}.${(await sha256Hex(`${head}\0${body}`)).slice(0, 12)}"` : `"${file.hash}"`);
   // HTML is always revalidated, so a new version or a rollback shows at once. Other files may be reused for a minute.
+  // "no-cache" (not "max-age=0"): it also keeps the host app's page cache, which serves prerendered paths such as "/",
+  // from storing a site's page and serving it after a publish or rollback.
   // Non-public sites are never stored by shared caches: that would hand their files to people who didn't sign in.
-  headers.set("cache-control", !isPublic ? "private, no-cache" : html ? "public, max-age=0, must-revalidate" : "public, max-age=60, must-revalidate");
+  headers.set("cache-control", !isPublic ? "private, no-cache" : html ? "public, no-cache" : "public, max-age=60, must-revalidate");
   if (/\.pdf$/i.test(file.path)) headers.set("content-disposition", "inline");
   if (opt.attachment) headers.set("content-disposition", "inline");
   if (site.sandbox) headers.set("content-security-policy", SANDBOX);

@@ -87,7 +87,7 @@ describe("caching, conditional and range requests", () => {
     const first = await fetchHost(h, HOST, "/");
     const etag = first.headers.get("etag")!;
     expect(etag).toMatch(/^"[0-9a-f]{64}"$/);
-    expect(first.headers.get("cache-control")).toBe("public, max-age=0, must-revalidate");
+    expect(first.headers.get("cache-control")).toBe("public, no-cache");
     const again = await fetchHost(h, HOST, "/", { headers: { "if-none-match": etag } });
     expect(again.status).toBe(304);
     expect(again.text).toBe("");
