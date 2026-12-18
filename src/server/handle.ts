@@ -1,4 +1,5 @@
 import { createApi, FALLTHROUGH_HEADER } from "./app";
+import { handleConsoleRequest } from "./console";
 import { classifyHost, hostnameOf } from "./lib/hosts";
 import { handleSiteRequest } from "./serve/site";
 import type { Bindings } from "./types";
@@ -24,5 +25,7 @@ export async function handleRequest(request: globalThis.Request, env: unknown, c
   }
   // Every other host is a user host (<site>.<base domain> or a custom domain): the site server always answers.
   if (host.kind === "site" || host.kind === "custom") return handleSiteRequest(request, e, ctx, host);
+  // The app host's other pages are the console SPA (falls through to Void when it was not built).
+  if (host.kind === "app" && (request.method === "GET" || request.method === "HEAD")) return handleConsoleRequest(request, e);
   return null;
 }
