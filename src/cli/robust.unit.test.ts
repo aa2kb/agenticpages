@@ -87,7 +87,7 @@ describe("retries", () => {
 
   it("retries 5xx and network errors only when sending twice is safe", async () => {
     const post = fake([503]);
-    await expect(post.api.request("POST", "/api/sites", { json: {} })).rejects.toMatchObject({ status: 503, exit: 1 });
+    await expect(post.api.request("POST", "/api/sites/st_1/shares", { json: {} })).rejects.toMatchObject({ status: 503, exit: 1 });
     expect(post.calls).toHaveLength(1);
 
     const marked = fake([503, 200]);
@@ -249,5 +249,33 @@ describe("shell completion", () => {
   it.skipIf(!has("fish"))("is valid fish", () => {
     const res = spawnSync("fish", ["--no-execute"], { input: script("fish") });
     expect(res.status).toBe(0);
+  });
+});
+
+describe("idempotent creates", () => {
+  it("matches exactly the server's Idempotency-Key operations", async () => {
+    const { IDEMPOTENT_CREATES } = await import("./client");
+    const { IDEMPOTENT_OPERATIONS } = await import("../server/middleware/idempotency");
+    expect(IDEMPOTENT_CREATES.map(String).sort()).toEqual(IDEMPOTENT_OPERATIONS.map((o) => String(o.pattern)).sort());
+  });
+
+  it("retries a create after a 503 with the same Idempotency-Key", async () => {
+    const { createApi } = await import("./client");
+    const seen: Array<string | null> = [];
+    let n = 0;
+    const io = {
+      fetch: async (_u: string | URL | Request, init?: RequestInit) => {
+        seen.push(new Headers(init?.headers).get("idempotency-key"));
+        return ++n === 1 ? new Response("{}", { status: 503 }) : new Response(JSON.stringify({ site: { id: "st_1" } }), { status: 201 });
+      },
+      sleep: async () => {},
+      now: () => 0,
+    };
+    const api = createApi(io as never, "https://example.test", "ap_x");
+    const out = await api.request<{ site: { id: string } }>("POST", "/api/sites", { json: { name: "a" } });
+    expect(out.site.id).toBe("st_1");
+    expect(seen).toHaveLength(2);
+    expect(seen[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(seen[1]).toBe(seen[0]);
   });
 });

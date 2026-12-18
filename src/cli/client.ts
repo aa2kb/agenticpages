@@ -1,4 +1,8 @@
+import { randomUUID } from "node:crypto";
 import { CliError, type Api, type Io, type RequestOptions } from "./types";
+
+/** API creates that accept Idempotency-Key (mirrors IDEMPOTENT_OPERATIONS in server/middleware/idempotency.ts). */
+export const IDEMPOTENT_CREATES = [/^\/api\/sites$/, /^\/api\/sites\/[^/]+\/versions$/, /^\/api\/api-keys$/, /^\/api\/sites\/[^/]+\/domains$/, /^\/api\/apps$/];
 
 /** Retries after the first attempt. With backoff 0.5, 1, 2, 4 s (plus jitter) a request gives up after about 8 s of waiting. */
 export const MAX_RETRIES = 4;
@@ -111,7 +115,13 @@ export function createApi(io: Pick<Io, "fetch" | "sleep" | "now">, apiUrl: strin
         headers.set("content-type", "application/json");
         body = JSON.stringify(opts.json);
       }
-      const res = await send(url.toString(), { method, headers, body }, opts.idempotent);
+      // Creates carry an Idempotency-Key (same key on every retry), so a lost response can be retried without a duplicate.
+      let idempotent = opts.idempotent ?? false;
+      if (method.toUpperCase() === "POST" && IDEMPOTENT_CREATES.some((p) => p.test(url.pathname))) {
+        if (!headers.has("idempotency-key")) headers.set("idempotency-key", randomUUID());
+        idempotent = true;
+      }
+      const res = await send(url.toString(), { method, headers, body }, idempotent);
       if (!res.ok) throw await errorFromResponse(res);
       const text = await res.text();
       if (!text) return {} as T;
