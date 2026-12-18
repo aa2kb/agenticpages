@@ -107,7 +107,7 @@ function indexPage(page: Page): string {
     "- `--json` on any command prints the API's JSON on stdout. Errors are JSON too: `{\"error\":{\"code\",\"message\",\"status\"}}`.",
     "- `--quiet` (`-q`) prints only the one value a script needs: the id for creates, one id, path or address per line for lists, the URL for `publish`, the secret for `keys create`. Plain actions print nothing.",
     "- The CLI never asks a question when stdin is not a terminal. Commands that delete or reset then need `--yes`.",
-    "- Requests that hit a rate limit (429) are retried after the time in `Retry-After` (up to a minute). Server errors (5xx) and network errors are retried with backoff (0.5, 1, 2, 4 s) only when sending twice is safe: reads, uploads to signed links and other repeatable calls, never a create.",
+    "- Requests that hit a rate limit (429) are retried after the time in `Retry-After` (up to a minute). Server errors (5xx) and network errors are retried with backoff (0.5, 1, 2, 4 s) only when sending twice is safe: reads, uploads to signed links, other repeatable calls, and creates, which carry an `Idempotency-Key` so a retry never makes a second site, version, key, domain or app.",
     "",
     "## Exit codes",
     "",
