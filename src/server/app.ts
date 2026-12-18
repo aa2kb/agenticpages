@@ -37,7 +37,7 @@ export const apiError = (code: string, message: string, extra: { details?: Error
 function allowedMethods(path: string): string[] {
   const methods = new Set<string>();
   for (const op of [...OPERATIONS, { method: "get", path: "/api/openapi.json" }]) {
-    const re = new RegExp(`^${op.path.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{[^}]+\\?\}/g, "[^/]+")}$`);
+    const re = new RegExp(`^${op.path.replace(/[.*+?^$()|[\]\\]/g, "\\$&").replace(/\\?\{path\\?\}$/, ".+").replace(/\\?\{[^}]+\\?\}/g, "[^/]+")}$`);
     if (re.test(path)) methods.add(op.method.toUpperCase());
   }
   if (methods.has("GET")) methods.add("HEAD");
@@ -120,6 +120,17 @@ export function createApi() {
     },
   });
   api.use("/api/*", (c, next) => (UPLOAD_PATHS.some((re) => re.test(c.req.path)) ? next() : limitBody(c, next)));
+  // Unknown endpoints answer 404 (and known paths with the wrong method 405) before any key check, so callers learn
+  // that a path does not exist rather than being told to sign in. The OpenAPI document is public anyway.
+  api.use("/api/*", async (c, next) => {
+    if (c.req.method === "OPTIONS") return next();
+    const allow = allowedMethods(c.req.path);
+    if (!allow.length) return c.json(apiError("not_found", "No such endpoint"), 404);
+    if (!allow.includes(c.req.method)) {
+      return c.json(apiError("method_not_allowed", `${c.req.method} is not allowed here. Use ${allow.join(", ")}`), 405, { Allow: allow.join(", ") });
+    }
+    return next();
+  });
   api.use("/api/*", authenticate);
   api.use("/api/*", requireUser);
   // A generous limit per API key or console session, across every endpoint.

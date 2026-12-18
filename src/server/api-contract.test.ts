@@ -561,3 +561,17 @@ describe("OpenAPI document", () => {
     expect(curl).toMatch(/-d '\{.*"name":"My portfolio".*\}'/);
   });
 });
+
+describe("unknown endpoints without a key", () => {
+  it("answer 404 and 405 before the key check", async () => {
+    const h = makeHarness();
+    const missing = await h.call("GET", "/api/unknown");
+    expect(missing.status).toBe(404);
+    expect(missing.data.error.code).toBe("not_found");
+    const wrong = await h.call("PATCH", "/api/health");
+    expect(wrong.status).toBe(405);
+    expect(wrong.headers.get("allow")).toContain("GET");
+    const known = await h.call("GET", "/api/sites");
+    expect(known.status).toBe(401);
+  });
+});

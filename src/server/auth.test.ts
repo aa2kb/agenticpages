@@ -9,9 +9,10 @@ describe("auth", () => {
     expect(r.data).toEqual({ status: "ok", database: true, version: expect.any(String), apiVersion: "1.0.0" });
   });
 
-  it("every other /api path needs a user, unknown paths included", async () => {
+  it("every other /api path needs a user (unknown paths answer 404 instead)", async () => {
     const h = makeHarness();
-    for (const path of ["/api/me", "/api/api-keys", "/api/nope", "/api/sites"]) {
+    expect((await h.call("GET", "/api/nope")).status).toBe(404);
+    for (const path of ["/api/me", "/api/api-keys", "/api/sites"]) {
       const r = await h.call("GET", path);
       expect(r.status, path).toBe(401);
       expect(r.data.error.code).toBe("unauthorized");
