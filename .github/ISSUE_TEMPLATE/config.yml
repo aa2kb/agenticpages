@@ -1,0 +1,11 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Read the docs
+    url: https://agenticpages.dev/docs
+    about: Guides, setup and troubleshooting. Most answers are here.
+  - name: CLI and API reference
+    url: https://agenticpages.dev/docs/api-reference
+    about: Every endpoint and command, with examples.
+  - name: Report a security issue
+    url: https://github.com/aa2kb/agenticpages/security/advisories/new
+    about: Report vulnerabilities privately here, never in a public issue.

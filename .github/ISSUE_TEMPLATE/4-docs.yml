@@ -1,0 +1,33 @@
+name: Docs
+description: Something in the docs or README is wrong, unclear or missing.
+labels: ["docs"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page URL or file, and the section.
+      placeholder: https://agenticpages.dev/docs/...
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: Now
+      description: What it says or shows today.
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: Better
+      description: What it should say or show, in one or two sentences.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: How the change helps readers.
+    validations:
+      required: true
