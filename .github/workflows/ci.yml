@@ -22,8 +22,8 @@ jobs:
       - name: Standard root layout
         run: node scripts/check-root.ts
 
-      - name: Every job sets timeout-minutes of at most 5
-        run: node scripts/check-workflow-timeouts.ts
+      - name: Workflow rules (time limits, runners)
+        run: node scripts/check-workflows.ts --public
 
       - name: No paid UI source, source maps or secrets
         run: ./scripts/check-no-paid-ui.sh
