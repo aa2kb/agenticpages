@@ -1,0 +1,38 @@
+name: Polish
+description: A small improvement to how AgenticPages looks or feels.
+labels: ["polish"]
+body:
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page URL, and desktop, mobile or both.
+    validations:
+      required: true
+  - type: textarea
+    id: now
+    attributes:
+      label: Now
+      description: What it looks or feels like today.
+    validations:
+      required: true
+  - type: textarea
+    id: better
+    attributes:
+      label: Better
+      description: The change, in one or two sentences.
+    validations:
+      required: true
+  - type: input
+    id: stock-item
+    attributes:
+      label: Stock item
+      description: A React Bits, React Bits Pro or ReUI item that fits, as a link, or None.
+      placeholder: None
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: How it helps people using AgenticPages.
+    validations:
+      required: true

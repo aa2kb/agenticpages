@@ -1,0 +1,49 @@
+name: Content
+description: A blog post, page section or new page for agenticpages.dev.
+labels: ["content"]
+body:
+  - type: dropdown
+    id: type
+    attributes:
+      label: Type
+      options:
+        - Blog post
+        - Page section
+        - New page
+    validations:
+      required: true
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The URL and position on the page, or the new URL.
+    validations:
+      required: true
+  - type: textarea
+    id: content
+    attributes:
+      label: Content
+      description: The full text of the section, or a link to the post.
+    validations:
+      required: true
+  - type: input
+    id: stock-item
+    attributes:
+      label: Stock item
+      description: The React Bits or React Bits Pro item, as a link.
+    validations:
+      required: true
+  - type: input
+    id: keyword
+    attributes:
+      label: Keyword
+      description: The search phrase it targets.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: Who searches for it and how it helps them.
+    validations:
+      required: true
