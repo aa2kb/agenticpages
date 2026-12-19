@@ -1,4 +1,4 @@
-// Writes the README header art: banner-light.svg and banner-dark.svg (same art, two palettes) and the badges.
+// Writes the README header art: banner-light.svg and banner-dark.svg (same art, two palettes). The tags come from the house badges.mjs.
 // Self-contained SVG: CSS animation only, no scripts, external fonts or images, so it renders as an <img> on github.com.
 // Motion runs only when the reader allows it (prefers-reduced-motion); static renderers show the finished frame.
 // Run: node .github/assets/banner.mjs
@@ -146,15 +146,5 @@ ${hubArt(c)}
 `;
 }
 
-// Badges: kept in the repo, no badge service.
-function badge(label, dot) {
-  const w = Math.round(label.length * 8.6 + 44);
-  return `<svg xmlns="http://www.w3.org/2000/svg" width="${w}" height="30" viewBox="0 0 ${w} 30" role="img" aria-label="${label}"><rect width="${w}" height="30" rx="8" fill="#0E1833"/><circle cx="16" cy="15" r="4" fill="${dot}"/><text x="30" y="20" fill="#FFFFFF" font-family="${mono}" font-size="14">${label}</text></svg>\n`;
-}
-
 const out = (name, content) => writeFileSync(join(import.meta.dirname, name), content);
 for (const theme of Object.keys(palettes)) out(`banner-${theme}.svg`, svg(theme));
-out("badge-license.svg", badge("MIT", "#4CC6F2"));
-out("badge-typescript.svg", badge("TypeScript", "#4CC6F2"));
-out("badge-parity.svg", badge("API · CLI parity", "#34D399"));
-out("badge-cloudflare.svg", badge("Cloudflare Workers", "#F6821F"));
