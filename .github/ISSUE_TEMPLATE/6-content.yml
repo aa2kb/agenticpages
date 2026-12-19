@@ -30,7 +30,7 @@ body:
     id: stock-item
     attributes:
       label: Stock item
-      description: The React Bits or React Bits Pro item, as a link.
+      description: A stock interface item that fits, as a link.
     validations:
       required: true
   - type: input
