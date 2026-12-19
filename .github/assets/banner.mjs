@@ -6,7 +6,7 @@ import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
 // The traced logo (see docs/brand.md in the main repo): mark viewBox 24 28 770 770, wordmark viewBox 36 38 1234 185.
-import { MARK_PATH, WORDMARK_PATH } from "../../src/brand-paths.ts";
+import { MARK_PATH, WORDMARK_PATH } from "../../backend/lib/brand/brand-paths.ts";
 
 const palettes = {
   light: {

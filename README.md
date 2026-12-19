@@ -10,7 +10,7 @@
 **Publish a static site from any AI agent, the CLI or the API, and serve it from Cloudflare's edge.** Every publish is a version you can share and roll back.
 
 [![MIT license](.github/assets/badge-license.svg)](LICENSE)
-[![TypeScript](.github/assets/badge-typescript.svg)](src)
+[![TypeScript](.github/assets/badge-typescript.svg)](backend)
 [![API reference](.github/assets/badge-api.svg)](https://agenticpages.dev/docs/api-reference)
 [![CLI reference](.github/assets/badge-cli.svg)](https://agenticpages.dev/docs/cli)
 [![MCP server](.github/assets/badge-mcp.svg)](https://agenticpages.dev/docs/agents)
@@ -25,7 +25,7 @@
   <img alt="Terminal recording: publish a folder with the AgenticPages CLI, publish an edit, list the versions and roll back." src=".github/assets/demo.gif" width="100%">
 </picture>
 
-Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`.github/vhs/demo.tape`](.github/vhs/demo.tape).
+Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`scripts/vhs/demo.tape`](scripts/vhs/demo.tape).
 
 ## Features
 
@@ -119,7 +119,7 @@ AgenticPages runs on Cloudflare. A deployment needs:
 | Email Service | One-time codes for gated and private sites |
 | Cloudflare for SaaS (optional) | Customer domains with automatic HTTPS |
 
-The compiled console is in [`console/`](console/), published by every production release: serve those files as they are. Follow the [self-hosting guide](https://agenticpages.dev/docs/self-hosting) for bindings, secrets and domains. This repository doesn't ship a ready-made deploy configuration yet.
+The compiled console is in [`frontend/`](frontend/), published by every production release: serve those files as they are. Follow the [self-hosting guide](https://agenticpages.dev/docs/self-hosting) for bindings, secrets and domains. This repository doesn't ship a ready-made deploy configuration yet.
 
 ## Documentation
 
@@ -131,7 +131,7 @@ The compiled console is in [`console/`](console/), published by every production
 
 ## Contributing
 
-Bug reports, ideas and fixes are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, and follow our [Code of Conduct](CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](SUPPORT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
+Bug reports, ideas and fixes are welcome. Read [CONTRIBUTING.md](.github/CONTRIBUTING.md) to get set up, and follow our [Code of Conduct](.github/CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](.github/SUPPORT.md). Report vulnerabilities privately as described in [SECURITY.md](.github/SECURITY.md).
 
 ## License
 

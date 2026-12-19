@@ -1,0 +1,47 @@
+---
+title: "Install and sign in"
+description: "Install the AgenticPages CLI without sudo and sign in with a device code or an API key."
+---
+
+## Install the CLI
+
+```sh
+curl -fsSL https://agenticpages.dev/install.sh | sh
+```
+
+- Needs Node 20 or newer.
+- Installs to `~/.agenticpages/bin`, so it does not need sudo.
+- Adds two commands: `agenticpages` and the short form `ap`.
+
+## Sign in
+
+```sh
+agenticpages login
+```
+
+`login` starts a device flow. It prints a short code and a link to `https://app.agenticpages.dev/connect/device`. Open the link, check the code and approve it. The key is then saved on this machine.
+
+Already have a key? Use one of these instead:
+
+```sh
+agenticpages login --key ap_...
+export AGENTICPAGES_API_KEY=ap_...
+```
+
+Check who you are signed in as:
+
+```sh
+agenticpages whoami
+```
+
+## API keys
+
+Keys start with `ap_`. Each key has a name and can be revoked on its own. Creating or approving a new key never changes your other keys.
+
+```sh
+agenticpages keys create "my laptop"
+agenticpages keys list
+agenticpages keys revoke <key-id>
+```
+
+You can also create keys in the console at [app.agenticpages.dev/keys](https://app.agenticpages.dev/keys). Never commit a key, print it in logs or put it in a page you publish.

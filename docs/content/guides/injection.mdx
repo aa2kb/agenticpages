@@ -1,0 +1,25 @@
+---
+title: "Snippet injection"
+description: "Add analytics, tracking or other snippets to the head or body of every page of a site without changing its files."
+---
+
+Snippet injection adds HTML to every page of a site when it is served, for example an analytics tag. Your published files stay as they are.
+
+## Check, then set
+
+```sh
+agenticpages injection validate my-site --head head.html --body body.html
+agenticpages injection set my-site --head head.html --head-on
+agenticpages injection get my-site
+```
+
+`validate` checks the snippets for HTML mistakes before you save them.
+
+## See where they apply
+
+```sh
+agenticpages injection apply my-site
+agenticpages injection apply my-site --file index.html
+```
+
+The first lists the pages the snippets apply to. The second checks one page.

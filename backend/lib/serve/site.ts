@@ -1,0 +1,313 @@
+/**
+ * Answers every request for a user host: `<site>.agenticpages.dev`, an alias on the platform domain, or a customer
+ * domain. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
+ */
+import { and, eq, inArray } from "drizzle-orm";
+import { domains, files, sites, versions, type FileRow, type Site, type Version } from "../../db/schema";
+import { createDb, type Db } from "../helpers/db";
+import { HttpError } from "../helpers/errors";
+import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
+import { randomSecret } from "../helpers/ids";
+import { contentTypeFor, isHtml } from "../helpers/mime";
+import { isHiddenEntry, normalizePath } from "../helpers/paths";
+import { isReservedLabel } from "../helpers/reserved";
+import type { HostKind } from "../helpers/hosts";
+import type { Bindings } from "../types";
+import { decide } from "./access";
+import { recordHit } from "./analytics";
+import { handleGate } from "./gate";
+import { injectSnippets } from "./inject";
+import { errorPage, errorStatus, gatePage, presentationPage, type ErrorKind } from "./templates";
+
+type Ctx = Pick<ExecutionContext, "waitUntil">;
+type UserHost = Extract<HostKind, { kind: "site" | "custom" }>;
+
+const MAX_INJECT_BYTES = 10 * 1024 * 1024;
+const MAX_CACHE_BYTES = 5 * 1024 * 1024;
+const FILE_TOKEN_MINUTES = 60;
+
+/** Headers on every response for user content. Never a Set-Cookie (only the gate endpoints set our own cookie). */
+const BASE_HEADERS = { "x-content-type-options": "nosniff", "referrer-policy": "strict-origin-when-cross-origin" } as const;
+const SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
+
+function plain(env: Bindings, kind: ErrorKind, extra: Record<string, string> = {}): Response {
+  return new Response(errorPage(kind, env.PUBLIC_URL), {
+    status: errorStatus(kind),
+    headers: { ...BASE_HEADERS, "content-type": "text/html; charset=utf-8", "cache-control": "no-store", ...extra },
+  });
+}
+
+/** The site this host belongs to, or null. */
+async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Site | null> {
+  if (host.kind === "site") {
+    if (isReservedLabel(host.label)) return null;
+    const [site] = await db.select().from(sites).where(and(eq(sites.subdomain, host.label), eq(sites.status, "active"))).limit(1);
+    if (site) return site;
+  }
+  const [row] = await db
+    .select({ site: sites })
+    .from(domains)
+    .innerJoin(sites, eq(sites.id, domains.siteId))
+    .where(
+      and(
+        eq(domains.hostname, hostname),
+        eq(domains.dnsStatus, "active"),
+        eq(domains.approvalStatus, "approved"),
+        eq(domains.deletedByUser, false),
+        eq(sites.status, "active"),
+      ),
+    )
+    .limit(1);
+  return row?.site ?? null;
+}
+
+export async function handleSiteRequest(request: globalThis.Request, env: Bindings, ctx: Ctx, host: UserHost): Promise<Response> {
+  const url = new URL(request.url);
+  const db = createDb(env.DB);
+  const site = await resolveSite(db, host, url.hostname.toLowerCase());
+  if (!site) return plain(env, "not_found");
+
+  try {
+    if (url.pathname.startsWith("/__ap/")) return await internal(request, env, db, site, url);
+    if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
+
+    const decision = await decide(env, db, request, site);
+    if (decision === "forbidden") return plain(env, "forbidden");
+    if (decision === "unavailable") return plain(env, "server_error");
+    if (decision === "sign_in") return signInResponse(request, env, site);
+
+    return await serveContent(request, env, ctx, db, site, url);
+  } catch (e) {
+    if (e instanceof HttpError) return plain(env, e.status === 400 ? "bad_request" : "server_error");
+    console.error("serve failed", e);
+    return plain(env, "server_error");
+  }
+}
+
+function signInResponse(request: Request, env: Bindings, site: Site): Response {
+  const wantsPage = request.method === "GET" && (request.headers.get("accept") ?? "").includes("text/html");
+  if (!wantsPage) {
+    return new Response(JSON.stringify({ error: { code: "sign_in_required", message: "This page needs a verified email" } }), {
+      status: 401,
+      headers: { ...BASE_HEADERS, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+    });
+  }
+  const nonce = randomSecret(16);
+  const html = gatePage({ siteName: site.name, accessLevel: site.accessLevel === "private" ? "private" : "gated", nonce, baseUrl: env.PUBLIC_URL });
+  return new Response(html, {
+    status: 401,
+    headers: {
+      ...BASE_HEADERS,
+      "content-type": "text/html; charset=utf-8",
+      "cache-control": "no-store",
+      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+    },
+  });
+}
+
+async function internal(request: Request, env: Bindings, db: Db, site: Site, url: URL): Promise<Response> {
+  const rest = url.pathname.slice("/__ap/".length);
+  if (rest.startsWith("gate/")) return handleGate(rest.slice("gate/".length), { env, db, request, site });
+  if (rest === "file") return signedFile(request, env, db, site, url);
+  return plain(env, "not_found");
+}
+
+// ---------------------------------------------------------------- files
+
+const candidatesFor = (trimmed: string, trailingSlash: boolean) => (trailingSlash ? [`${trimmed}/index.html`] : [trimmed, `${trimmed}.html`, `${trimmed}/index.html`]);
+
+async function activeVersion(db: Db, site: Site): Promise<Version | null> {
+  if (site.activeVersion == null) return null;
+  const [v] = await db.select().from(versions).where(and(eq(versions.siteId, site.id), eq(versions.version, site.activeVersion))).limit(1);
+  return v ?? null;
+}
+
+async function findFiles(db: Db, versionId: string, paths: string[]): Promise<Map<string, FileRow>> {
+  if (!paths.length) return new Map();
+  const rows = await db.select().from(files).where(and(eq(files.versionId, versionId), inArray(files.path, paths)));
+  return new Map(rows.map((r) => [r.path, r]));
+}
+
+async function serveContent(request: Request, env: Bindings, ctx: Ctx, db: Db, site: Site, url: URL): Promise<Response> {
+  const version = await activeVersion(db, site);
+  if (!version) return plain(env, "empty");
+
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(url.pathname);
+  } catch {
+    return plain(env, "bad_request");
+  }
+  const trailing = decoded.endsWith("/");
+  const trimmed = decoded.replace(/^\/+|\/+$/g, "");
+
+  let file: FileRow | undefined;
+  if (!trimmed) {
+    const wanted = [version.defaultPage, "index.html"].filter((p): p is string => Boolean(p));
+    const found = await findFiles(db, version.id, wanted);
+    file = wanted.map((p) => found.get(p)).find(Boolean);
+    if (file && /\.pptx?$/i.test(file.path)) return presentation(env, site, version, file, url);
+  } else {
+    let path: string;
+    try {
+      path = normalizePath(trimmed);
+    } catch {
+      return notFoundPage(request, env, ctx, db, site, version);
+    }
+    // Dot-files never reach the bucket through an upload; refuse them here as well.
+    if (isHiddenEntry(path)) return notFoundPage(request, env, ctx, db, site, version);
+    const order = candidatesFor(path, trailing);
+    const found = await findFiles(db, version.id, order);
+    const hitPath = order.find((p) => found.has(p));
+    file = hitPath ? found.get(hitPath) : undefined;
+    // A folder asked for without the trailing slash: redirect, so relative links in its pages work.
+    if (hitPath && !trailing && hitPath === `${path}/index.html`) {
+      return new Response(null, { status: 301, headers: { ...BASE_HEADERS, location: `${url.pathname}/${url.search}`, "cache-control": "public, max-age=0, must-revalidate" } });
+    }
+  }
+  if (!file) return notFoundPage(request, env, ctx, db, site, version);
+  return respondWithFile(request, env, ctx, site, file, { path: decoded || "/" });
+}
+
+async function notFoundPage(request: Request, env: Bindings, ctx: Ctx, db: Db, site: Site, version: Version): Promise<Response> {
+  const found = await findFiles(db, version.id, ["404.html"]);
+  const custom = found.get("404.html");
+  if (custom) return respondWithFile(request, env, ctx, site, custom, { status: 404, path: "" });
+  return plain(env, "not_found");
+}
+
+function presentation(env: Bindings, site: Site, version: Version, file: FileRow, url: URL): Promise<Response> | Response {
+  if (!env.TOKEN_ENCRYPTION_KEY) return plain(env, "server_error");
+  return (async () => {
+    const token = await signToken(env.TOKEN_ENCRYPTION_KEY!, { t: "file", sid: site.id, v: version.version, p: file.path, exp: Date.now() + FILE_TOKEN_MINUTES * 60_000 });
+    const fileUrl = `${url.origin}/__ap/file?token=${token}`;
+    const html = presentationPage({ title: site.name, embedUrl: `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`, downloadUrl: fileUrl });
+    return new Response(html, {
+      headers: {
+        ...BASE_HEADERS,
+        "content-type": "text/html; charset=utf-8",
+        "cache-control": "private, no-store",
+        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-src https://view.officeapps.live.com; frame-ancestors 'none'",
+      },
+    });
+  })();
+}
+
+/** A short-lived link to one file (for the PowerPoint viewer). The signature is the permission. */
+async function signedFile(request: Request, env: Bindings, db: Db, site: Site, url: URL): Promise<Response> {
+  if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
+  const token = url.searchParams.get("token");
+  const claims = env.TOKEN_ENCRYPTION_KEY && token ? await verifyToken<{ t: string; sid: string; v: number; p: string; exp: number }>(env.TOKEN_ENCRYPTION_KEY, token) : null;
+  if (!claims || claims.t !== "file" || claims.sid !== site.id) return plain(env, "forbidden");
+  const [version] = await db.select().from(versions).where(and(eq(versions.siteId, site.id), eq(versions.version, claims.v))).limit(1);
+  const file = version ? (await findFiles(db, version.id, [claims.p])).get(claims.p) : undefined;
+  if (!file) return plain(env, "not_found");
+  return respondWithFile(request, env, { waitUntil: () => {} }, site, file, { path: "", attachment: true, forcePrivate: true });
+}
+
+// ---------------------------------------------------------------- responses
+
+type FileOptions = { status?: number; path: string; attachment?: boolean; forcePrivate?: boolean };
+
+const cacheStore = () => (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
+
+/** Bytes of a blob. The Cache API keeps small ones near the edge: blobs are named by their hash, so they never go stale. */
+async function blobBody(env: Bindings, ctx: Ctx, site: Site, file: FileRow): Promise<ReadableStream | null> {
+  const key = `s/${site.id}/${file.hash}`;
+  const cache = cacheStore();
+  const cacheKey = `https://blobs.internal/${site.id}/${file.hash}`;
+  if (cache) {
+    const hit = await cache.match(cacheKey);
+    if (hit?.body) return hit.body;
+  }
+  const obj = await env.SITES.get(key);
+  if (!obj) return null;
+  if (cache && file.size <= MAX_CACHE_BYTES) {
+    const [a, b] = obj.body.tee();
+    ctx.waitUntil(cache.put(cacheKey, new Response(b, { headers: { "cache-control": "public, max-age=31536000, immutable", "content-length": String(file.size) } })).catch(() => {}));
+    return a;
+  }
+  return obj.body;
+}
+
+type Range = { start: number; end: number } | "invalid" | null;
+
+function parseRange(header: string | null, size: number): Range {
+  if (!header) return null;
+  const m = /^bytes=(\d*)-(\d*)$/.exec(header.trim());
+  if (!m || (m[1] === "" && m[2] === "")) return null; // ignore forms we don't support (multi-range)
+  let start: number;
+  let end: number;
+  if (m[1] === "") {
+    const n = Number(m[2]);
+    if (n === 0) return "invalid";
+    start = Math.max(0, size - n);
+    end = size - 1;
+  } else {
+    start = Number(m[1]);
+    end = m[2] === "" ? size - 1 : Math.min(Number(m[2]), size - 1);
+  }
+  if (start >= size || start > end) return "invalid";
+  return { start, end };
+}
+
+function etagMatches(header: string | null, etag: string): boolean {
+  if (!header) return false;
+  if (header.trim() === "*") return true;
+  return header.split(",").some((t) => t.trim().replace(/^W\//, "") === etag);
+}
+
+async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: Site, file: FileRow, opt: FileOptions): Promise<Response> {
+  const status = opt.status ?? 200;
+  const type = file.contentType || contentTypeFor(file.path);
+  const html = isHtml(file.path) || type.startsWith("text/html");
+  const injecting = html && ((site.headEnabled && site.headContent) || (site.bodyEnabled && site.bodyContent)) && file.size <= MAX_INJECT_BYTES;
+  const head = injecting && site.headEnabled ? site.headContent : "";
+  const body = injecting && site.bodyEnabled ? site.bodyContent : "";
+  const isPublic = site.accessLevel === "public" && !opt.forcePrivate;
+
+  const headers = new Headers({ ...BASE_HEADERS, "content-type": type, "accept-ranges": injecting ? "none" : "bytes" });
+  headers.set("etag", injecting ? `"${file.hash}.${(await sha256Hex(`${head}\0${body}`)).slice(0, 12)}"` : `"${file.hash}"`);
+  // HTML is always revalidated, so a new version or a rollback shows at once. Other files may be reused for a minute.
+  // "no-cache" (not "max-age=0"): it also keeps the host app's page cache, which serves prerendered paths such as "/",
+  // from storing a site's page and serving it after a publish or rollback.
+  // Non-public sites are never stored by shared caches: that would hand their files to people who didn't sign in.
+  headers.set("cache-control", !isPublic ? "private, no-cache" : html ? "public, no-cache" : "public, max-age=60, must-revalidate");
+  if (/\.pdf$/i.test(file.path)) headers.set("content-disposition", "inline");
+  if (opt.attachment) headers.set("content-disposition", "inline");
+  if (site.sandbox) headers.set("content-security-policy", SANDBOX);
+
+  if (status === 200 && etagMatches(request.headers.get("if-none-match"), headers.get("etag")!)) {
+    return new Response(null, { status: 304, headers });
+  }
+
+  if (status === 200 && html && opt.path && site.analyticsEnabled && request.method === "GET") recordHit(env, ctx, request, site.id, opt.path);
+
+  if (injecting) {
+    const stream = await blobBody(env, ctx, site, file);
+    if (!stream) return plain(env, "server_error");
+    const text = injectSnippets(await new Response(stream).text(), head, body);
+    if (request.method === "HEAD") return new Response(null, { status, headers });
+    return new Response(text, { status, headers });
+  }
+
+  const range = status === 200 && request.headers.get("if-range") == null ? parseRange(request.headers.get("range"), file.size) : null;
+  if (range === "invalid") {
+    headers.set("content-range", `bytes */${file.size}`);
+    return new Response(null, { status: 416, headers });
+  }
+  if (range) {
+    headers.set("content-range", `bytes ${range.start}-${range.end}/${file.size}`);
+    headers.set("content-length", String(range.end - range.start + 1));
+    if (request.method === "HEAD") return new Response(null, { status: 206, headers });
+    const obj = await env.SITES.get(`s/${site.id}/${file.hash}`, { range: { offset: range.start, length: range.end - range.start + 1 } });
+    if (!obj) return plain(env, "server_error");
+    return new Response(obj.body, { status: 206, headers });
+  }
+  headers.set("content-length", String(file.size));
+  if (request.method === "HEAD") return new Response(null, { status, headers });
+  const stream = await blobBody(env, ctx, site, file);
+  if (!stream) return plain(env, "server_error");
+  return new Response(stream, { status, headers });
+}
+

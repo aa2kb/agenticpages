@@ -1,0 +1,32 @@
+---
+title: "Access"
+description: "Choose who can see each site: anyone with the link, anyone who proves their email, or only people you list."
+---
+
+Every site has one of three access levels:
+
+| Level | Who can see it |
+| --- | --- |
+| `public` | Anyone with the link. This is the default. |
+| `gated` | Anyone who proves their email address with a 6-digit code. |
+| `private` | Only the emails you list, checked with the same code. |
+
+```sh
+agenticpages sites access my-site public
+agenticpages sites access my-site gated
+agenticpages sites access my-site private
+```
+
+## Share a private site
+
+```sh
+agenticpages shares add my-site person@example.com
+agenticpages shares list my-site
+agenticpages shares remove my-site <share-id>
+```
+
+## See who opened your sites
+
+```sh
+agenticpages viewers list
+```

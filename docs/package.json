@@ -1,0 +1,18 @@
+{
+  "name": "@agenticpages/docs",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "gen": "node scripts/gen-cli-docs.ts",
+    "gen:check": "node scripts/gen-cli-docs.ts --check"
+  },
+  "engines": {
+    "node": "^24.22.0 || >=26.12.0"
+  },
+  "dependencies": {
+    "fumadocs-core": "^17.0.1",
+    "fumadocs-ui": "^17.0.1",
+    "react": "^19.3.1"
+  }
+}

@@ -1,0 +1,73 @@
+---
+title: "Self-hosting"
+description: "Run AgenticPages on your own Cloudflare account: the Cloudflare pieces, Worker bindings, settings, secrets and the compiled console."
+---
+
+AgenticPages runs entirely on Cloudflare. You deploy one Worker that serves the API, the MCP server and every site, and you serve the compiled console as static files.
+
+## What you need
+
+| Piece | Used for |
+| --- | --- |
+| Workers | The API, the MCP server and the site server (one Worker) |
+| D1 | Sites, versions, files, keys, domains and viewers |
+| R2 | The site files |
+| Workers Analytics Engine | Per-site visits |
+| Email Service | One-time codes for gated and private sites |
+| Cloudflare for SaaS (optional) | Customer domains with automatic HTTPS |
+
+Sign-in to the console uses [Clerk](https://clerk.com).
+
+## Get the code
+
+The source and the compiled console are in the [open-source repository](https://github.com/aa2kb/agenticpages). The compiled console is in `frontend/`, updated by every production release. Serve those files as they are: they are minified, carry no source maps and hold no secrets.
+
+The repository does not ship a ready-made deploy configuration yet, so you set up the Worker yourself with the bindings, settings and secrets below.
+
+## Bindings
+
+| Binding | Type | Used for |
+| --- | --- | --- |
+| `DB` | D1 database | All metadata |
+| `SITES` | R2 bucket | Site files, stored once per site by their SHA-256 hash |
+| `HITS` | Analytics Engine dataset | Per-site visits |
+| `EMAIL` | Send email | One-time codes |
+| `ASSETS` | Static files | The compiled console |
+
+## Settings
+
+| Name | What it holds |
+| --- | --- |
+| `BASE_DOMAIN` | The domain that sites live under, for example `example.com` |
+| `PUBLIC_URL` | The public address of the API and docs |
+| `APP_URL` | The address of the console |
+| `EMAIL_FROM` | The sender address for one-time codes |
+| `EMAIL_MONTHLY_CAP` | A monthly limit on emails sent |
+| `ADMIN_EMAILS` | Comma-separated emails of the people who become admins, and approve custom domains |
+| `CLERK_AUTHORIZED_PARTIES` | Comma-separated origins that Clerk sign-ins are accepted from |
+| `CLERK_PUBLISHABLE_KEY` | The public Clerk key. The console reads it from `/config.json` |
+| `CF_ACCOUNT_ID` | Your Cloudflare account, for analytics and custom domains |
+| `CF_ZONE_ID` | The zone of your base domain |
+| `SAAS_CNAME_TARGET` | The name that customer domains point to |
+
+## Secrets
+
+Set these as Worker secrets. Never commit them.
+
+| Name | What it holds |
+| --- | --- |
+| `TOKEN_ENCRYPTION_KEY` | 32 random bytes, base64 encoded |
+| `CLERK_SECRET_KEY` | Your Clerk secret key |
+| `CLERK_WEBHOOK_SIGNING_SECRET` | The signing secret of your Clerk webhook |
+| `SERVICE_ACCOUNT_API_TOKEN` | The bearer token that scheduled jobs and system endpoints use |
+| `CF_ANALYTICS_TOKEN` | A Cloudflare token that can query Analytics Engine, used with `CF_ACCOUNT_ID` (optional) |
+| `CF_SAAS_TOKEN` | A Cloudflare token that manages custom hostnames on your zone (optional) |
+
+## What works without the optional parts
+
+- Without the Cloudflare tokens the product still works. Custom domains and the nightly analytics job answer `503` with a clear error code.
+- Without `TOKEN_ENCRYPTION_KEY`, gated and private sites refuse to serve instead of opening up.
+
+## Check the setup
+
+After you deploy, open `/api/health` on your `PUBLIC_URL`, then sign in from the console and publish a small folder with the [CLI](/docs/install).

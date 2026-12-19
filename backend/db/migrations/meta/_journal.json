@@ -1,0 +1,20 @@
+{
+  "version": "7",
+  "dialect": "sqlite",
+  "entries": [
+    {
+      "idx": 0,
+      "version": "6",
+      "when": 1797602664529,
+      "tag": "20261218140424_kind_molly_hayes",
+      "breakpoints": true
+    },
+    {
+      "idx": 1,
+      "version": "6",
+      "when": 1797608371947,
+      "tag": "20261218153931_fixed_cloak",
+      "breakpoints": true
+    }
+  ]
+}

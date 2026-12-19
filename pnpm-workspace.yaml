@@ -1,0 +1,12 @@
+packages:
+  - backend
+  - cli
+  - docs
+allowBuilds:
+  better-sqlite3: false
+  esbuild: true
+  sharp: true
+  workerd: true
+  void: false
+  skills: false
+  vue-demi: false

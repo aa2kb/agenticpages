@@ -18,22 +18,20 @@ jobs:
         with:
           persist-credentials: false
 
+      - name: Standard root layout
+        run: node scripts/check-root.ts
+
       - name: No paid UI source, source maps or secrets
         run: ./scripts/check-no-paid-ui.sh
 
-      # The server and CLI are typechecked and tested in their build workspace today. These steps run once this
-      # repo has its own package.json.
-      - if: ${{ hashFiles('package.json') != '' }}
-        uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
-      - if: ${{ hashFiles('package.json') != '' }}
-        uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+      # The backend and CLI build and test on their own, without the private console repo.
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
         with:
           node-version: 24
           check-latest: true
           cache: pnpm
-      - if: ${{ hashFiles('package.json') != '' }}
-        run: pnpm install --frozen-lockfile
-      - if: ${{ hashFiles('package.json') != '' }}
-        run: pnpm exec tsc --noEmit
-      - if: ${{ hashFiles('package.json') != '' }}
-        run: pnpm exec vitest run
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm typecheck
+      - run: pnpm test
+      - run: pnpm gen:cli-docs --check # the CLI reference pages must match the CLI

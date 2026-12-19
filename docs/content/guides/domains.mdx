@@ -1,0 +1,25 @@
+---
+title: "Custom domains"
+description: "Serve a site from your own domain. Add the domain, create the DNS record, and verify."
+---
+
+A site can also be served from a domain you own, such as `www.example.com`.
+
+```sh
+agenticpages domains add my-site --fqdn www.example.com
+agenticpages domains list my-site
+agenticpages domains verify my-site
+```
+
+1. **Add the domain** to the site.
+2. **Create the DNS record** that `domains list` shows, at your DNS provider. AgenticPages cannot change your DNS for you.
+3. **Wait for approval.** Custom domains go through an admin approval step.
+4. **Verify.** `domains verify` checks the domain now. The certificate is issued once the record is in place.
+
+To remove a domain:
+
+```sh
+agenticpages domains remove my-site <domain-id>
+```
+
+`agenticpages domains available` lists the domains a site name can live under.

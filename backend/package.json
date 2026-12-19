@@ -1,0 +1,44 @@
+{
+  "name": "@agenticpages/backend",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "void build",
+    "typecheck": "void prepare && node ../scripts/typecheck.ts",
+    "test": "vitest run",
+    "test:watch": "vitest",
+    "db:generate": "void db generate && node scripts/db-diagram/generate.ts",
+    "postinstall": "void prepare"
+  },
+  "dependencies": {
+    "@clerk/backend": "3.36.2",
+    "@hono/zod-openapi": "^1.6.4",
+    "@scalar/hono-api-reference": "^0.12.33",
+    "@void/react": "1.18.0",
+    "drizzle-orm": "^0.45.4",
+    "fflate": "^0.8.4",
+    "hono": "^5.0.3",
+    "react": "^19.3.1",
+    "react-dom": "^19.3.1",
+    "zod": "^4.6.7"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261216.1",
+    "@tailwindcss/vite": "^4.3.5",
+    "@types/node": "^26.6.12",
+    "@types/react": "^19.3.4",
+    "@types/react-dom": "^19.3.0",
+    "drizzle-kit": "^0.31.11",
+    "fumadocs-mdx": "^16.1.4",
+    "tailwindcss": "^4.3.5",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.2",
+    "vitest": "^5.1.2",
+    "void": "^1.18.0"
+  },
+  "engines": {
+    "node": "^24.22.0 || >=26.12.0"
+  }
+}

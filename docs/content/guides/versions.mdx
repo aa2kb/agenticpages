@@ -1,0 +1,34 @@
+---
+title: "Versions and rollback"
+description: "Every publish creates a numbered version. Switch to any version or roll back instantly, and keep older versions."
+---
+
+Each publish creates a new numbered version. The site's address always shows the active version.
+
+## List versions
+
+```sh
+agenticpages versions list my-site
+```
+
+Versions are listed newest first.
+
+## Make a version live
+
+```sh
+agenticpages versions activate my-site 3
+```
+
+Switching is instant and keeps the other versions.
+
+## Roll back
+
+```sh
+agenticpages versions rollback my-site
+```
+
+This goes back to the previous version. It is the same as activating that version by number.
+
+## Publish first, go live later
+
+Run `agenticpages publish` without `--activate` to create a version without making it live. Check it, then run `agenticpages versions activate`.

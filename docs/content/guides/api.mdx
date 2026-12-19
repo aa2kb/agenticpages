@@ -1,0 +1,11 @@
+---
+title: "REST API"
+description: "Authentication, errors and rate limits for the AgenticPages REST API. The full reference lives in the API Reference."
+---
+
+Every operation is in the [API Reference](/docs/api-reference), generated from [`/api/openapi.json`](/api/openapi.json). Each operation there shows the matching CLI command.
+
+- **Base URL**: `https://agenticpages.dev/api`
+- **Auth**: an API key in `Authorization: Bearer ap_...` or `x-api-key: ap_...`.
+- **Errors**: `{"error":{"code":"...","message":"..."}}`. Read the message and fix the cause.
+- **Rate limits**: status `429`. Wait and try again later.

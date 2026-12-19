@@ -1,0 +1,20 @@
+{
+  "name": "agenticpages-open-source",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "packageManager": "pnpm@12.29.0",
+  "scripts": {
+    "build:cli": "pnpm --filter @agenticpages/cli build",
+    "check:root": "node scripts/check-root.ts",
+    "gen:cli-docs": "node docs/scripts/gen-cli-docs.ts",
+    "typecheck": "pnpm --filter @agenticpages/backend typecheck && pnpm --filter @agenticpages/cli typecheck",
+    "test": "pnpm --filter @agenticpages/backend test"
+  },
+  "devDependencies": {
+    "oxlint": "^1.98.0"
+  },
+  "engines": {
+    "node": "^24.22.0 || >=26.12.0"
+  }
+}

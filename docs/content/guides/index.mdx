@@ -1,0 +1,33 @@
+---
+title: "Getting started"
+description: "Publish your first static site on AgenticPages, from a folder of files to a live address."
+---
+
+AgenticPages hosts static sites. A site is a folder of files: HTML, CSS, JavaScript, images, PDFs and PowerPoint files. Every site gets its own address at `https://<name>.agenticpages.dev`, numbered versions and instant rollback.
+
+You can publish in four ways, and they all do the same things:
+
+- **CLI**: `agenticpages` (short form `ap`), for people and agents with a shell.
+- **REST API**: every operation, with named API keys. See the [API reference](/docs/api-reference).
+- **MCP server**: at `https://agenticpages.dev/mcp`, for agents without a shell.
+- **Console**: at [app.agenticpages.dev](https://app.agenticpages.dev), in the browser.
+
+## Publish in four commands
+
+```sh
+curl -fsSL https://agenticpages.dev/install.sh | sh
+agenticpages login
+agenticpages sites create my-site
+agenticpages publish ./dist --site my-site --activate
+```
+
+The last command prints the live address, `https://my-site.agenticpages.dev`.
+
+## Next steps
+
+- [Install and sign in](/docs/install)
+- [Publish a folder](/docs/publish)
+- [Versions and rollback](/docs/versions)
+- [Work with AI agents](/docs/agents)
+- [CLI reference](/docs/cli)
+- [API reference](/docs/api-reference)

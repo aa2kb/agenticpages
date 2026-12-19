@@ -1,0 +1,77 @@
+# Contributing to AgenticPages
+
+Thanks for helping make AgenticPages better. This page explains how to report problems, suggest changes and work on the code.
+
+## Ways to help
+
+| You want to | Do this |
+| --- | --- |
+| Report a bug | Open a [bug report](https://github.com/aa2kb/agenticpages/issues/new?template=1-bug.yml) |
+| Suggest a feature | Open a [feature request](https://github.com/aa2kb/agenticpages/issues/new?template=2-feature.yml) |
+| Ask a question | Read [SUPPORT.md](SUPPORT.md) first, then open a [question](https://github.com/aa2kb/agenticpages/issues/new?template=3-question.yml) |
+| Fix the docs | Open a [docs issue](https://github.com/aa2kb/agenticpages/issues/new?template=4-docs.yml) or a pull request |
+| Report a vulnerability | Follow [SECURITY.md](SECURITY.md), never a public issue |
+
+Search [existing issues](https://github.com/aa2kb/agenticpages/issues?q=is%3Aissue) first. If yours is already there, add your details to it.
+
+## How pull requests are handled
+
+We welcome pull requests and read every one. To keep the project's history under a single maintainer account, we do not merge outside pull requests directly. When a change fits, a maintainer carries it over in their own pull request, credits you by name in its description and links back to yours. Your work ships; your pull request closes with a thank-you.
+
+Before you start on something large, open an issue so we can agree on the approach.
+
+## Set up
+
+You need Git. Clone the repository:
+
+```sh
+git clone https://github.com/aa2kb/agenticpages.git
+cd agenticpages
+```
+
+This repository is a pnpm workspace with three packages: `backend`, `cli` and `docs`. Install once, then use the root scripts:
+
+```sh
+pnpm install
+pnpm typecheck
+pnpm test
+```
+
+## Repository layout
+
+| Path | What it holds |
+| --- | --- |
+| `backend/` | The Worker: the API (Hono with OpenAPI), the site server, viewer access, the MCP server and agent files (`lib/`, `routes/`, `middleware/`, `crons/`), the database schema and migrations (`db/`) and the tests, including the in-memory D1 harness (`tests/`) |
+| `cli/` | The `agenticpages` CLI: no dependencies, Node 20 or newer |
+| `docs/` | The docs content (guides and the generated CLI reference) |
+| `frontend/` | The compiled console, published by each production release |
+| `scripts/` | Repository checks and the terminal demo ([VHS](https://github.com/charmbracelet/vhs) tape and the script that renders it, in `scripts/vhs/`) |
+| `.github/` | Workflows, templates and the community files |
+
+Only these items may sit at the repository root; `scripts/check-root.ts` checks it in CI.
+
+## Project checks
+
+Run the repository check before you open a pull request:
+
+```sh
+./scripts/check-no-paid-ui.sh
+```
+
+It fails when a file looks like paid UI source, when the compiled console has a source map, or when a file holds something that looks like a secret. CI runs it on every pull request.
+
+CI also runs `pnpm typecheck`, `pnpm test`, `pnpm gen:cli-docs --check` and the root-layout check (`pnpm check:root`).
+
+## Pull request guidelines
+
+- One topic per pull request, with a title in the imperative: `Add a timeout flag to sites publish`.
+- Fill in the pull request template.
+- Add or update tests for behaviour changes.
+- Keep the API and the CLI in step: every operation and option exists in both.
+- Update the docs in the same pull request.
+- Use synthetic data only. Never commit keys, tokens or personal data.
+- Contribute only work you have the right to submit under the [MIT license](../LICENSE).
+
+## Code of conduct
+
+Everyone taking part follows our [Code of Conduct](CODE_OF_CONDUCT.md).

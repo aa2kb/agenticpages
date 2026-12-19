@@ -1,0 +1,16 @@
+{
+  "title": "CLI Reference",
+  "root": true,
+  "pages": [
+    "index",
+    "account",
+    "sites",
+    "publish",
+    "versions",
+    "access",
+    "domains",
+    "injection",
+    "analytics",
+    "admin"
+  ]
+}

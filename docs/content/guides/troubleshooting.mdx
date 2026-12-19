@@ -1,0 +1,36 @@
+---
+title: "Troubleshooting"
+description: "Fixes for common problems when installing the CLI, signing in, publishing and using custom domains."
+---
+
+## `agenticpages: command not found`
+
+The installer puts the CLI in `~/.agenticpages/bin`. Open a new terminal, or add that folder to your `PATH`. The CLI needs Node 20 or newer.
+
+## Signing in does not finish
+
+`agenticpages login` waits until the code is approved at `https://app.agenticpages.dev/connect/device`. Check that the code on the page matches the one in your terminal. On a machine without a browser, use `agenticpages login --key ap_...` or set `AGENTICPAGES_API_KEY`.
+
+## The site shows an old version
+
+Run `agenticpages versions list my-site` and check which version is active. A publish without `--activate` does not go live until you run `agenticpages versions activate`.
+
+## The wrong page opens at the root
+
+The root shows `index.html`. If there is none, the first HTML file, then the first PDF or PowerPoint file. Set it with `agenticpages versions default-page`.
+
+## A file is missing
+
+Files and folders whose names start with a dot are skipped on purpose.
+
+## A custom domain does not work
+
+Run `agenticpages domains list my-site` and check the DNS record at your provider. Custom domains also need an admin approval. Then run `agenticpages domains verify my-site`.
+
+## Status 429
+
+You hit a rate limit. Wait and try again. Do not retry in a tight loop.
+
+## Still stuck
+
+Open an issue on [GitHub](https://github.com/aa2kb/agenticpages/issues).

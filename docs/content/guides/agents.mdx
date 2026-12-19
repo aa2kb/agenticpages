@@ -1,0 +1,36 @@
+---
+title: "Work with AI agents"
+description: "How AI agents publish with AgenticPages: the CLI, the hosted MCP server, the agent skill and llms.txt."
+---
+
+AgenticPages is built so an AI agent can publish without a person clicking through a console.
+
+## Agents with a shell: the CLI
+
+Install, sign in once with a device code that a person approves, then publish:
+
+```sh
+curl -fsSL https://agenticpages.dev/install.sh | sh
+agenticpages login
+agenticpages publish ./dist --site my-site --activate
+```
+
+Give each agent its own named key, so you can revoke one without breaking the others.
+
+## Agents without a shell: MCP
+
+The hosted MCP server is at `https://agenticpages.dev/mcp`. It uses Streamable HTTP and is stateless.
+
+- Send `Authorization: Bearer ap_...`.
+- `initialize` and `tools/list` work without a key. `tools/call` needs one.
+- The `publish_site` tool takes a site name and a list of files. Each file has a `path`, its `content` and an `encoding` of `utf8` or `base64`. It creates the version and activates it.
+- The other tools are generated from the same operations as the [REST API](/docs/api-reference).
+
+## Instructions for agents
+
+| File | What it is |
+| --- | --- |
+| [`/skill.md`](/skill.md) | An agent skill with install, publish, versions, access and safety rules. Also at `/.well-known/skill.md`. |
+| [`/llms.txt`](/llms.txt) | A short guide for AI agents. |
+| [`/llms-full.txt`](/llms-full.txt) | Every operation with its CLI command. |
+| [`/api/openapi.json`](/api/openapi.json) | The machine-readable API description. |

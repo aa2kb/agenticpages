@@ -1,0 +1,45 @@
+---
+title: "Publish a folder"
+description: "Create a site and publish a folder of static files to its own address with one command."
+---
+
+## Create a site
+
+```sh
+agenticpages sites create my-site
+```
+
+The site lives at `https://my-site.agenticpages.dev`. Names use 3 to 63 lowercase letters, numbers and hyphens. Some names are reserved:
+
+```sh
+agenticpages domains reserved
+```
+
+## Publish
+
+```sh
+agenticpages publish ./dist --site my-site --activate
+```
+
+- Each publish creates a new numbered version. `--activate` makes it live straight away.
+- Files that did not change since the last version are not uploaded again.
+- Hidden files and folders (names starting with a dot) are skipped.
+- The command prints the live address when it finishes.
+
+## The default page
+
+The folder's `index.html` is the page shown at the site's root. If there is none, the first HTML file is used, then the first PDF or PowerPoint file. A PDF or PowerPoint file opens inline for visitors.
+
+To choose another page for a version:
+
+```sh
+agenticpages versions default-page <site> <version> about.html
+```
+
+## Files in a version
+
+```sh
+agenticpages files list <site> <version>
+agenticpages files upload <site> <version> ./index.html
+agenticpages files delete <site> <version> old/page.html
+```

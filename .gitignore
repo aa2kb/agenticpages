@@ -1,1 +1,15 @@
 node_modules/
+.void/
+.wrangler/
+.cloudflare/
+.void-wrangler.jsonc
+.env
+.env.*
+*.tsbuildinfo
+.DS_Store
+.dev-secrets
+coverage/
+dist/
+# Build output of the Worker project: the console build and the CLI bundle (the release job commits frontend/ instead).
+backend/public/_console/
+backend/public/_cli/

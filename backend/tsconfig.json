@@ -1,0 +1,37 @@
+{
+  "extends": [
+    "../tsconfig.base.json",
+    "./.void/tsconfig.json"
+  ],
+  "compilerOptions": {
+    "types": [
+      "void/env"
+    ],
+    "jsx": "react-jsx"
+  },
+  "include": [
+    "lib",
+    "routes",
+    "middleware",
+    "crons",
+    "queues",
+    "db",
+    "tests",
+    "env.ts",
+    "void.config.ts",
+    "vite.config.ts",
+    "vitest.config.ts",
+    "../cli/tests"
+  ],
+  "exclude": [
+    "tests/db-diagram",
+    "routes/sitemap.xml.ts",
+    "routes/robots.txt.ts",
+    "pages"
+  ],
+  "files": [
+    "./.void/db.d.ts",
+    "./.void/env.d.ts",
+    "./.void/bindings.d.ts"
+  ]
+}

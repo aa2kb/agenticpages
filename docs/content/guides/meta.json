@@ -1,0 +1,23 @@
+{
+  "title": "Guides",
+  "root": true,
+  "pages": [
+    "index",
+    "---Get started---",
+    "install",
+    "publish",
+    "versions",
+    "---Sites---",
+    "access",
+    "domains",
+    "injection",
+    "analytics",
+    "---Agents and API---",
+    "agents",
+    "api",
+    "---Run it yourself---",
+    "self-hosting",
+    "---Help---",
+    "troubleshooting"
+  ]
+}

@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # Guard for this public repository. Fails when:
 #   1. a file looks like paid UI source (ReUI premium, React Bits Pro, Pikaicons): UI component folders, JSX/TSX or
-#      CSS files, or their registry and package names. The console in this repo is compiled output only; its
+#      CSS files, or their registry and package names. The console in this repo (frontend/) is compiled output only; its
 #      source is private because those licences forbid publishing it.
-#   2. the compiled console (console/) has a source map or a sourceMappingURL comment.
+#   2. the compiled console (frontend/) has a source map or a sourceMappingURL comment.
 #   3. any file holds something that looks like a secret.
 # Usage: scripts/check-no-paid-ui.sh [repo-dir]   (default: this repo). Runs in CI with no secrets.
 set -euo pipefail
@@ -20,7 +20,8 @@ while IFS= read -r -d '' f; do files+=("${f#./}"); done < <(find . \( -name .git
 
 for f in "${files[@]}"; do
   case "$f" in
-    console/*) ;;  # compiled output: checked below
+    frontend/*) ;;  # compiled output: checked below
+    backend/pages/*.tsx) ;;  # thin page files: they import the landing, blog and docs views from the private console repo
     *.tsx | *.jsx | *.vue | *.svelte | *.css | *.scss)
       problem "$f" "UI source file in the public repo (paid UI source must stay in the private console repo)" ;;
   esac
@@ -33,14 +34,14 @@ done
 # Registry and package names of the paid UI kits, outside the compiled console and this script.
 paid='@reactbits-pro/|@reui/|@ui-sdk/|reui\.io/r/|registry\.reactbits|pikaicons|"registry"[[:space:]]*:[[:space:]]*"@(reui|reactbits)'
 for f in "${files[@]}"; do
-  case "$f" in console/* | "$self" | .github/workflows/*) continue ;; esac
+  case "$f" in frontend/* | "$self" | .github/workflows/*) continue ;; esac
   if grep -IqiE "$paid" "$f" 2>/dev/null; then problem "$f" "mentions a paid UI registry or package"; fi
 done
 
 # The compiled console: no source maps.
-if [ -d console ]; then
-  while IFS= read -r -d '' f; do problem "${f#./}" "source map in the compiled console"; done < <(find ./console -type f -name '*.map' -print0)
-  while IFS= read -r f; do problem "$f" "sourceMappingURL in the compiled console"; done < <(grep -rlI 'sourceMappingURL=' console 2>/dev/null || true)
+if [ -d frontend ]; then
+  while IFS= read -r -d '' f; do problem "${f#./}" "source map in the compiled console"; done < <(find ./frontend -type f -name '*.map' -print0)
+  while IFS= read -r f; do problem "$f" "sourceMappingURL in the compiled console"; done < <(grep -rlI 'sourceMappingURL=' frontend 2>/dev/null || true)
 fi
 
 # Secrets anywhere (patterns only; matches are never printed).
