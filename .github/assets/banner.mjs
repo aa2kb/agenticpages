@@ -156,5 +156,5 @@ const out = (name, content) => writeFileSync(join(import.meta.dirname, name), co
 for (const theme of Object.keys(palettes)) out(`banner-${theme}.svg`, svg(theme));
 out("badge-license.svg", badge("MIT", "#4CC6F2"));
 out("badge-typescript.svg", badge("TypeScript", "#4CC6F2"));
-out("badge-parity.svg", badge("API · CLI · MCP", "#34D399"));
+out("badge-parity.svg", badge("API · CLI parity", "#34D399"));
 out("badge-cloudflare.svg", badge("Cloudflare Workers", "#F6821F"));

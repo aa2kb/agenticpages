@@ -1,7 +1,7 @@
 <a href="https://agenticpages.dev">
   <picture>
     <source media="(prefers-color-scheme: dark)" srcset=".github/assets/banner-dark.svg">
-    <img alt="AgenticPages: agents, the CLI and the API publish through one versioned step to live sites" src=".github/assets/banner-light.svg" width="100%">
+    <img alt="Agents, the CLI and the API send files through AgenticPages, which turns each publish into a live site." src=".github/assets/banner-light.svg" width="100%">
   </picture>
 </a>
 
@@ -9,20 +9,25 @@
 
 **Publish a static site from any AI agent, the CLI or the API, and serve it from Cloudflare's edge.** Every publish is a version you can share and roll back.
 
-[![MIT licence](.github/assets/badge-license.svg)](LICENSE)
+[![MIT license](.github/assets/badge-license.svg)](LICENSE)
 [![TypeScript](.github/assets/badge-typescript.svg)](src)
-[![API, CLI and MCP parity](.github/assets/badge-parity.svg)](https://agenticpages.dev/docs/cli)
+[![API and CLI parity](.github/assets/badge-parity.svg)](https://agenticpages.dev/docs/cli)
 [![Runs on Cloudflare Workers](.github/assets/badge-cloudflare.svg)](https://agenticpages.dev/docs)
 
-[Website](https://agenticpages.dev) · [Guides](https://agenticpages.dev/docs) · [API reference](https://agenticpages.dev/docs/api-reference) · [CLI commands](https://agenticpages.dev/docs/cli) · [Console](https://app.agenticpages.dev) · [Logo SVG](https://agenticpages.dev/brand/logo.svg)
+[Website](https://agenticpages.dev) · [Docs](https://agenticpages.dev/docs) · [CLI reference](https://agenticpages.dev/docs/cli) · [API reference](https://agenticpages.dev/docs/api-reference) · [Console](https://app.agenticpages.dev)
 
-## Publish, edit, roll back
+## Demo
 
-<img alt="Publishing a folder with the AgenticPages CLI, publishing an edit, listing versions and rolling back" src=".github/assets/demo.gif" width="100%">
+<picture>
+  <source media="(prefers-reduced-motion: reduce)" srcset=".github/assets/demo.png">
+  <img alt="Terminal recording: publish a folder with the AgenticPages CLI, publish an edit, list the versions and roll back." src=".github/assets/demo.gif" width="100%">
+</picture>
 
 Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`.github/vhs/demo.tape`](.github/vhs/demo.tape).
 
 ## Quick start
+
+You need Node 20 or newer and an account at [app.agenticpages.dev](https://app.agenticpages.dev).
 
 ### CLI
 
@@ -32,7 +37,9 @@ agenticpages login                                     # approve the device code
 agenticpages publish ./dist --site my-site             # live at https://my-site.agenticpages.dev
 ```
 
-The installer needs Node 20 or newer, installs into `~/.agenticpages/bin`, never uses `sudo` and doesn't edit your shell profile. Run the same `publish` again to ship a new version: files the site already has are not uploaded twice. `ap versions rollback my-site` goes back one version.
+The installer never uses `sudo` and doesn't edit your shell profile. Run the same `publish` again to ship a new version: files the site already has are not uploaded twice. `ap versions rollback my-site` goes back one version.
+
+Coding agents with a shell can learn the whole workflow from one file: run `agenticpages skill`, or read [`/skill.md`](https://agenticpages.dev/skill.md). [`/llms.txt`](https://agenticpages.dev/llms.txt) and [`/llms-full.txt`](https://agenticpages.dev/llms-full.txt) describe every operation for models.
 
 ### API
 
@@ -66,22 +73,61 @@ Point any MCP client that speaks Streamable HTTP at `https://agenticpages.dev/mc
 
 `publish_site` takes a site name and a list of files and makes them live in one call. `rollback_site`, `set_site_access`, `add_domain` and one tool per API operation come with it.
 
-### Agent skill
+## Key features
 
-Coding agents with a shell can learn the whole workflow from one file: `agenticpages skill`, or [`/skill.md`](https://agenticpages.dev/skill.md). [`/llms.txt`](https://agenticpages.dev/llms.txt) and [`/llms-full.txt`](https://agenticpages.dev/llms-full.txt) describe every operation for models.
+### One-command publishing
 
-## Features
+`agenticpages publish <dir>` hashes every file, uploads only what the site doesn't already store, and makes the version live.
 
-- **One-command publishing.** `agenticpages publish <dir>` hashes every file, uploads only what the site doesn't already store (straight to presigned URLs, six at a time with retries) and makes the version live.
-- **Atomic versions and instant rollback.** Each publish is a new numbered version. Nothing changes for visitors until a version is activated, and activating an older one is the rollback.
-- **Your own address.** Every site lives at `<name>.agenticpages.dev`. Add more names on the platform domain, or your own domain with automatic HTTPS through Cloudflare for SaaS (up to 5 per site, approved by an admin).
-- **Access control.** Public, gated (anyone who proves an email with a one-time code) or private (only the emails you share with). Changing access signs every viewer out at once.
-- **Agent-first access.** Named, revocable API keys, many per account. `agenticpages login` uses a device code the person approves in the console. Apps get keys through a connect flow, and connecting a new tool never revokes the keys you already have.
-- **Full parity.** The REST API, the CLI and the MCP server cover the same operations with the same permissions and errors. A test fails the build when an API operation has no CLI command.
-- **Snippet injection.** Add a snippet to the `<head>` or `<body>` of every page of a site, such as an analytics tag, without republishing.
-- **Analytics.** Per-site visits recorded with Workers Analytics Engine, rolled up nightly into weekly visits, sessions and bounce rate in the API and CLI.
-- **Careful serving.** Correct content types, ETags and `304`s, byte ranges, clean URLs, your site's own `404.html` or a branded one, and an optional CSP sandbox per site.
-- **Safe user content.** Sites run on their own hosts. They never receive or set a platform cookie, and they can't call the API as the signed-in user.
+[Guide](https://agenticpages.dev/docs/publish) · [CLI](https://agenticpages.dev/docs/cli/publish) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Versions and instant rollback
+
+Each publish is a new numbered version. Nothing changes for visitors until a version is activated, and activating an older one is the rollback.
+
+[Guide](https://agenticpages.dev/docs/versions) · [CLI](https://agenticpages.dev/docs/cli/versions) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Your own address
+
+Every site lives at `<name>.agenticpages.dev`. Add more names on the platform domain, or your own domain with automatic HTTPS (up to 5 per site, approved by an admin).
+
+[Guide](https://agenticpages.dev/docs/domains) · [CLI](https://agenticpages.dev/docs/cli/domains) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Access control
+
+Make a site public, gated (anyone who proves an email with a one-time code) or private (only the emails you share with). Changing access signs every viewer out at once.
+
+[Guide](https://agenticpages.dev/docs/access) · [CLI](https://agenticpages.dev/docs/cli/access) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Agent-first access
+
+Create named, revocable API keys, as many as you need. `agenticpages login` uses a device code you approve in the console, and connecting a new tool never revokes the keys you already have.
+
+[Guide](https://agenticpages.dev/docs/agents) · [CLI](https://agenticpages.dev/docs/cli) · [API](https://agenticpages.dev/docs/api-reference)
+
+### API, CLI and MCP parity
+
+The REST API, the CLI and the MCP server cover the same operations with the same permissions and errors. A test fails the build when an API operation has no CLI command.
+
+[CLI](https://agenticpages.dev/docs/cli) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Snippet injection
+
+Add a snippet to the `<head>` or `<body>` of every page of a site, such as an analytics tag, without republishing.
+
+[Guide](https://agenticpages.dev/docs/injection) · [CLI](https://agenticpages.dev/docs/cli/injection) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Analytics
+
+See weekly visits, sessions and bounce rate for each site in the API and the CLI. Visits are recorded with Workers Analytics Engine and rolled up nightly.
+
+[Guide](https://agenticpages.dev/docs/analytics) · [CLI](https://agenticpages.dev/docs/cli/analytics) · [API](https://agenticpages.dev/docs/api-reference)
+
+### Careful, safe serving
+
+Sites get correct content types, ETags, byte ranges, clean URLs and their own `404.html`, with an optional CSP sandbox. They run on their own hosts, never receive a platform cookie and can't call the API as the signed-in user.
+
+[Guide](https://agenticpages.dev/docs/publish)
 
 ## How it works
 
@@ -98,43 +144,34 @@ flowchart LR
   site -->|visits| ae[("Analytics Engine")]
 ```
 
-One Cloudflare Worker answers every host. The apex and `app.` serve the API, docs and console. Every other host is a user site, found by its exact hostname. Files are stored once per site by their SHA-256 hash, so a new version only uploads what changed.
+One Cloudflare Worker answers every host. The apex and `app.` serve the API, docs and console. Every other host is a user site, found by its exact hostname.
 
 ## Self-hosting
 
-AgenticPages runs entirely on Cloudflare. A deployment needs:
+AgenticPages runs on Cloudflare. A deployment needs:
 
 | Piece | Used for |
 | --- | --- |
-| Workers | the API, the MCP server and the site server (one Worker) |
-| D1 | sites, versions, files, keys, domains, viewers |
-| R2 | the site files |
-| Workers Analytics Engine | per-site visits |
-| Email Service | one-time codes for gated and private sites |
-| Cloudflare for SaaS (optional) | customer domains with automatic HTTPS |
+| Workers | The API, the MCP server and the site server (one Worker) |
+| D1 | Sites, versions, files, keys, domains and viewers |
+| R2 | The site files |
+| Workers Analytics Engine | Per-site visits |
+| Email Service | One-time codes for gated and private sites |
+| Cloudflare for SaaS (optional) | Customer domains with automatic HTTPS |
 
-Sign-in to the console uses [Clerk](https://clerk.com). The pre-built console is in [`console/`](console/), updated on every production release: serve those files as they are.
+The compiled console is in [`console/`](console/), published by every production release: serve those files as they are. Follow the [self-hosting guide](https://agenticpages.dev/docs/self-hosting) for bindings, secrets and domains. This repository doesn't ship a ready-made deploy configuration yet.
 
-This repository holds the source and the compiled console. It doesn't ship a ready-made deploy configuration yet, so you wire the Worker yourself with these bindings and settings:
+## Documentation
 
-| Kind | Names |
+| Guide | What you find |
 | --- | --- |
-| Bindings | `DB` (D1), `SITES` (R2), `HITS` (Analytics Engine), `EMAIL` (send email), `ASSETS` (static files) |
-| Settings | `BASE_DOMAIN`, `PUBLIC_URL`, `APP_URL`, `EMAIL_FROM`, `EMAIL_MONTHLY_CAP`, `ADMIN_EMAILS`, `CLERK_AUTHORIZED_PARTIES`, `CF_ACCOUNT_ID`, `CF_ZONE_ID`, `SAAS_CNAME_TARGET` |
-| Secrets | `TOKEN_ENCRYPTION_KEY` (32 random bytes, base64), `CLERK_SECRET_KEY`, `CLERK_WEBHOOK_SIGNING_SECRET`, `SERVICE_ACCOUNT_API_TOKEN`, `CF_ANALYTICS_TOKEN`, `CF_SAAS_TOKEN` |
+| [Docs](https://agenticpages.dev/docs) | Getting started, setup, guides and troubleshooting |
+| [CLI reference](https://agenticpages.dev/docs/cli) | Every command and flag, with examples |
+| [API reference](https://agenticpages.dev/docs/api-reference) | Every endpoint, with a matching CLI example |
 
-Without the optional Cloudflare tokens the product still works: custom domains and the analytics job answer `503` with a clear error code. Without `TOKEN_ENCRYPTION_KEY`, gated and private sites refuse to serve rather than open up.
+## Contributing
 
-## Repository
-
-| Path | What it holds |
-| --- | --- |
-| [`src/server`](src/server) | The Worker: the API (Hono with OpenAPI), the site server, viewer access, the MCP server and agent files |
-| [`src/cli`](src/cli) | The `agenticpages` CLI: no dependencies, Node 20 or newer |
-| [`src/db`](src/db) | The database schema |
-| [`src/test`](src/test) | The test harness: in-memory D1 with the real migrations, R2 and email fakes |
-| [`console/`](console/) | The compiled console, published by each release |
-| [`.github/vhs`](.github/vhs) | The terminal demo above ([VHS](https://github.com/charmbracelet/vhs) tape and the script that renders it) |
+Bug reports, ideas and fixes are welcome. Read [CONTRIBUTING.md](CONTRIBUTING.md) to get set up, and follow our [Code of Conduct](CODE_OF_CONDUCT.md). For help, see [SUPPORT.md](SUPPORT.md). Report vulnerabilities privately as described in [SECURITY.md](SECURITY.md).
 
 ## License
 

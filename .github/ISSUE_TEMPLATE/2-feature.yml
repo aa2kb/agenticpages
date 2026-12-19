@@ -1,0 +1,32 @@
+name: Feature
+description: Suggest something AgenticPages should do.
+labels: ["feature"]
+body:
+  - type: markdown
+    attributes:
+      value: Thanks for the idea. Tell us what you want to do and why; we will work out how.
+  - type: textarea
+    id: what
+    attributes:
+      label: What
+      description: In one or two sentences, what you would be able to do.
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why
+      description: The problem it solves for you, with links if you have them.
+    validations:
+      required: true
+  - type: dropdown
+    id: priority
+    attributes:
+      label: Priority
+      description: How much it matters to you.
+      options:
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true

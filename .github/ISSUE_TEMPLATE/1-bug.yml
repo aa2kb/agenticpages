@@ -1,0 +1,53 @@
+name: Bug
+description: Something in AgenticPages does not work as expected.
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report this. Please use synthetic data only: never paste keys, tokens, emails or customer data.
+        Security issue? [Report it privately](https://github.com/aa2kb/agenticpages/security/advisories/new) instead.
+  - type: input
+    id: where
+    attributes:
+      label: Where
+      description: The page URL, CLI command or API endpoint, and your version (`agenticpages --version`) or commit.
+      placeholder: "`agenticpages keys list`, version 1.4.0"
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps
+      description: One action per line, starting from a clear state.
+      value: |
+        1.
+        2.
+        3.
+    validations:
+      required: true
+  - type: textarea
+    id: expected
+    attributes:
+      label: Expected
+      description: What should happen.
+    validations:
+      required: true
+  - type: textarea
+    id: actual
+    attributes:
+      label: Actual
+      description: What happened. Paste the exact error text, and add a screenshot if it helps.
+    validations:
+      required: true
+  - type: dropdown
+    id: severity
+    attributes:
+      label: Severity
+      description: High means it blocks you from using AgenticPages.
+      options:
+        - High
+        - Medium
+        - Low
+    validations:
+      required: true

@@ -1,0 +1,21 @@
+name: Question
+description: Ask how to do something with AgenticPages.
+labels: ["question"]
+body:
+  - type: markdown
+    attributes:
+      value: Many answers are already in the [docs](https://agenticpages.dev/docs). If they don't cover it, ask away.
+  - type: textarea
+    id: question
+    attributes:
+      label: Question
+      description: What you want to know, in full.
+    validations:
+      required: true
+  - type: textarea
+    id: tried
+    attributes:
+      label: Tried
+      description: The docs pages you read or the commands you ran.
+    validations:
+      required: true
