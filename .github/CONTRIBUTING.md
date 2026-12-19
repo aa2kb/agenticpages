@@ -60,7 +60,7 @@ Run the repository check before you open a pull request:
 
 It fails when a file looks like paid UI source, when the compiled console has a source map, or when a file holds something that looks like a secret. CI runs it on every pull request.
 
-CI also runs `pnpm typecheck`, `pnpm test`, `pnpm gen:cli-docs --check` and the root-layout check (`pnpm check:root`).
+CI also runs `pnpm typecheck`, `pnpm test`, `pnpm gen:cli-docs --check`, the root-layout check (`pnpm check:root`) and the job time-limit check (`pnpm check:workflows`: every job sets `timeout-minutes`).
 
 ## Pull request guidelines
 

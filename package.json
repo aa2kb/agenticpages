@@ -7,6 +7,7 @@
   "scripts": {
     "build:cli": "pnpm --filter @agenticpages/cli build",
     "check:root": "node scripts/check-root.ts",
+    "check:workflows": "node scripts/check-workflow-timeouts.ts",
     "gen:cli-docs": "node docs/scripts/gen-cli-docs.ts",
     "typecheck": "pnpm --filter @agenticpages/backend typecheck && pnpm --filter @agenticpages/cli typecheck",
     "test": "pnpm --filter @agenticpages/backend test"
