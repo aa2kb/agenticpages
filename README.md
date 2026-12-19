@@ -11,8 +11,10 @@
 
 [![MIT license](.github/assets/badge-license.svg)](LICENSE)
 [![TypeScript](.github/assets/badge-typescript.svg)](src)
-[![API and CLI parity](.github/assets/badge-parity.svg)](https://agenticpages.dev/docs/cli)
-[![Runs on Cloudflare Workers](.github/assets/badge-cloudflare.svg)](https://agenticpages.dev/docs)
+[![API reference](.github/assets/badge-api.svg)](https://agenticpages.dev/docs/api-reference)
+[![CLI reference](.github/assets/badge-cli.svg)](https://agenticpages.dev/docs/cli)
+[![MCP server](.github/assets/badge-mcp.svg)](https://agenticpages.dev/docs/agents)
+[![Runs on Cloudflare](.github/assets/badge-cloudflare.svg)](https://agenticpages.dev/docs/self-hosting)
 
 [Website](https://agenticpages.dev) · [Docs](https://agenticpages.dev/docs) · [CLI reference](https://agenticpages.dev/docs/cli) · [API reference](https://agenticpages.dev/docs/api-reference) · [Console](https://app.agenticpages.dev)
 
@@ -25,7 +27,19 @@
 
 Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`.github/vhs/demo.tape`](.github/vhs/demo.tape).
 
-## Quick start
+## Features
+
+- **One-command publishing.** `agenticpages publish <dir>` hashes every file, uploads only what the site doesn't already store, and makes the version live. [Guide](https://agenticpages.dev/docs/publish)
+- **Versions and instant rollback.** Each publish is a new numbered version. Nothing changes for visitors until a version is activated, and activating an older one is the rollback. [Guide](https://agenticpages.dev/docs/versions)
+- **Your own address.** Every site lives at `<name>.agenticpages.dev`. Add more names on the platform domain, or your own domain with automatic HTTPS (up to 5 per site, approved by an admin). [Guide](https://agenticpages.dev/docs/domains)
+- **Access control.** Make a site public, gated (anyone who proves an email with a one-time code) or private (only the emails you share with). Changing access signs every viewer out at once. [Guide](https://agenticpages.dev/docs/access)
+- **Agent-first access.** Create named, revocable API keys, as many as you need. `agenticpages login` uses a device code you approve in the console, and connecting a new tool never revokes the keys you already have. [Guide](https://agenticpages.dev/docs/agents)
+- **API, CLI and MCP parity.** The REST API, the CLI and the MCP server cover the same operations with the same permissions and errors. A test fails the build when an API operation has no CLI command. [CLI reference](https://agenticpages.dev/docs/cli)
+- **Snippet injection.** Add a snippet to the `<head>` or `<body>` of every page of a site, such as an analytics tag, without republishing. [Guide](https://agenticpages.dev/docs/injection)
+- **Analytics.** See weekly visits, sessions and bounce rate for each site in the API and the CLI. Visits are recorded with Workers Analytics Engine and rolled up nightly. [Guide](https://agenticpages.dev/docs/analytics)
+- **Careful, safe serving.** Sites get correct content types, ETags, byte ranges, clean URLs and their own `404.html`, with an optional CSP sandbox. They run on their own hosts, never receive a platform cookie and can't call the API as the signed-in user. [Guide](https://agenticpages.dev/docs/publish)
+
+## Get started
 
 You need Node 20 or newer and an account at [app.agenticpages.dev](https://app.agenticpages.dev).
 
@@ -38,8 +52,6 @@ agenticpages publish ./dist --site my-site             # live at https://my-site
 ```
 
 The installer never uses `sudo` and doesn't edit your shell profile. Run the same `publish` again to ship a new version: files the site already has are not uploaded twice. `ap versions rollback my-site` goes back one version.
-
-Coding agents with a shell can learn the whole workflow from one file: run `agenticpages skill`, or read [`/skill.md`](https://agenticpages.dev/skill.md). [`/llms.txt`](https://agenticpages.dev/llms.txt) and [`/llms-full.txt`](https://agenticpages.dev/llms-full.txt) describe every operation for models.
 
 ### API
 
@@ -73,61 +85,9 @@ Point any MCP client that speaks Streamable HTTP at `https://agenticpages.dev/mc
 
 `publish_site` takes a site name and a list of files and makes them live in one call. `rollback_site`, `set_site_access`, `add_domain` and one tool per API operation come with it.
 
-## Key features
+### Agent skill
 
-### One-command publishing
-
-`agenticpages publish <dir>` hashes every file, uploads only what the site doesn't already store, and makes the version live.
-
-[Guide](https://agenticpages.dev/docs/publish) · [CLI](https://agenticpages.dev/docs/cli/publish) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Versions and instant rollback
-
-Each publish is a new numbered version. Nothing changes for visitors until a version is activated, and activating an older one is the rollback.
-
-[Guide](https://agenticpages.dev/docs/versions) · [CLI](https://agenticpages.dev/docs/cli/versions) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Your own address
-
-Every site lives at `<name>.agenticpages.dev`. Add more names on the platform domain, or your own domain with automatic HTTPS (up to 5 per site, approved by an admin).
-
-[Guide](https://agenticpages.dev/docs/domains) · [CLI](https://agenticpages.dev/docs/cli/domains) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Access control
-
-Make a site public, gated (anyone who proves an email with a one-time code) or private (only the emails you share with). Changing access signs every viewer out at once.
-
-[Guide](https://agenticpages.dev/docs/access) · [CLI](https://agenticpages.dev/docs/cli/access) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Agent-first access
-
-Create named, revocable API keys, as many as you need. `agenticpages login` uses a device code you approve in the console, and connecting a new tool never revokes the keys you already have.
-
-[Guide](https://agenticpages.dev/docs/agents) · [CLI](https://agenticpages.dev/docs/cli) · [API](https://agenticpages.dev/docs/api-reference)
-
-### API, CLI and MCP parity
-
-The REST API, the CLI and the MCP server cover the same operations with the same permissions and errors. A test fails the build when an API operation has no CLI command.
-
-[CLI](https://agenticpages.dev/docs/cli) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Snippet injection
-
-Add a snippet to the `<head>` or `<body>` of every page of a site, such as an analytics tag, without republishing.
-
-[Guide](https://agenticpages.dev/docs/injection) · [CLI](https://agenticpages.dev/docs/cli/injection) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Analytics
-
-See weekly visits, sessions and bounce rate for each site in the API and the CLI. Visits are recorded with Workers Analytics Engine and rolled up nightly.
-
-[Guide](https://agenticpages.dev/docs/analytics) · [CLI](https://agenticpages.dev/docs/cli/analytics) · [API](https://agenticpages.dev/docs/api-reference)
-
-### Careful, safe serving
-
-Sites get correct content types, ETags, byte ranges, clean URLs and their own `404.html`, with an optional CSP sandbox. They run on their own hosts, never receive a platform cookie and can't call the API as the signed-in user.
-
-[Guide](https://agenticpages.dev/docs/publish)
+Coding agents with a shell can learn the whole workflow from one file: run `agenticpages skill`, or read [`/skill.md`](https://agenticpages.dev/skill.md). [`/llms.txt`](https://agenticpages.dev/llms.txt) and [`/llms-full.txt`](https://agenticpages.dev/llms-full.txt) describe every operation for models.
 
 ## How it works
 
