@@ -22,7 +22,7 @@ Before you start on something large, open an issue so we can agree on the approa
 
 ## Set up
 
-You need Git. Clone the repository:
+You need Git, Node 24.22 or newer (or Node 26.12 or newer) and pnpm 12.29, the version in `packageManager`. Clone the repository:
 
 ```sh
 git clone https://github.com/aa2kb/agenticpages.git
@@ -32,7 +32,7 @@ cd agenticpages
 This repository is a pnpm workspace with three packages: `backend`, `cli` and `docs`. Install once, then use the root scripts:
 
 ```sh
-pnpm install
+pnpm install --frozen-lockfile
 pnpm typecheck
 pnpm test
 ```
@@ -42,9 +42,9 @@ pnpm test
 | Path | What it holds |
 | --- | --- |
 | `backend/` | The Worker: the API (Hono with OpenAPI), the site server, viewer access, the MCP server and agent files (`lib/`, `routes/`, `middleware/`, `crons/`), the database schema and migrations (`db/`) and the tests, including the in-memory D1 harness (`tests/`) |
+| `frontend/` | The compiled console, published by each production release |
 | `cli/` | The `agenticpages` CLI: no dependencies, Node 20 or newer |
 | `docs/` | The docs content (guides and the generated CLI reference) |
-| `frontend/` | The compiled console, published by each production release |
 | `scripts/` | Repository checks and the terminal demo ([VHS](https://github.com/charmbracelet/vhs) tape and the script that renders it, in `scripts/vhs/`) |
 | `.github/` | Workflows, templates and the community files |
 
@@ -66,7 +66,7 @@ CI also runs `pnpm typecheck`, `pnpm test`, `pnpm gen:cli-docs --check`, the roo
 
 - One topic per pull request, with a title in the imperative: `Add a timeout flag to sites publish`.
 - Fill in the pull request template.
-- Add or update tests for behaviour changes.
+- Add or update tests for behavior changes.
 - Keep the API and the CLI in step: every operation and option exists in both.
 - Update the docs in the same pull request.
 - Use synthetic data only. Never commit keys, tokens or personal data.
