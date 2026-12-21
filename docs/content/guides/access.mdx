@@ -11,22 +11,34 @@ Every site has one of three access levels:
 | `gated` | Anyone who proves their email address with a 6-digit code. |
 | `private` | Only the emails you list, checked with the same code. |
 
-```sh
+```sh title="Public"
 agenticpages sites access my-site public
+```
+
+```sh title="Gated"
 agenticpages sites access my-site gated
+```
+
+```sh title="Private"
 agenticpages sites access my-site private
 ```
 
 ## Share a private site
 
-```sh
+```sh title="Add"
 agenticpages shares add my-site person@example.com
+```
+
+```sh title="List"
 agenticpages shares list my-site
+```
+
+```sh title="Remove"
 agenticpages shares remove my-site <share-id>
 ```
 
 ## See who opened your sites
 
-```sh
+```sh title="Viewers"
 agenticpages viewers list
 ```
