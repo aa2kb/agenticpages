@@ -23,7 +23,7 @@ jobs:
         run: node scripts/check-root.ts
 
       - name: Workflow rules (time limits, runners)
-        run: node scripts/check-workflows.ts --public
+        run: node scripts/check-workflows.ts
 
       - name: No paid UI source, source maps or secrets
         run: ./scripts/check-no-paid-ui.sh
