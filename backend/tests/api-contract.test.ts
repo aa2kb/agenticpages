@@ -54,7 +54,7 @@ describe("error contract", () => {
     const h = makeHarness();
     const { key } = await h.user();
     const adminOps = API_OPS.filter((o) => o.access === "admin");
-    expect(adminOps.length).toBeGreaterThan(8);
+    expect(adminOps.length).toBeGreaterThan(5);
     for (const op of adminOps) {
       const r = await h.call(op.method.toUpperCase(), fill(op.path, { id: "us_aaaaaaaaaaaaaaaa" }), { key, json: op.method === "get" || op.method === "delete" ? undefined : {} });
       expect(r.status, op.operationId).toBe(403);
@@ -165,7 +165,7 @@ describe("authorization", () => {
     await h.call("POST", `/api/sites/${site.id}/shares`, { key: owner.key, json: { email: "friend@example.com" } });
     const doc = await getDoc(h);
     const siteOps = API_OPS.filter((o) => o.path.startsWith("/api/sites/{id}") && o.access === "user");
-    expect(siteOps.length).toBeGreaterThan(25);
+    expect(siteOps.length).toBeGreaterThan(20);
     const before = JSON.stringify(await h.db.select().from(sites).where(eq(sites.id, site.id)));
     for (const op of siteOps) {
       const path = fill(op.path, { id: site.id });
@@ -305,15 +305,6 @@ describe("input limits", () => {
     for (let i = 0; i < rows.length; i += 100) await h.db.insert(siteShares).values(rows.slice(i, i + 100));
     expectError(await h.call("POST", `/api/sites/${site.id}/shares`, { key, json: { email: "one-too-many@example.com" } }), 409, "too_many_shares");
   });
-
-  it("caps the HTML snippets", async () => {
-    const h = makeHarness();
-    const { key } = await h.user();
-    const site = (await h.call("POST", "/api/sites", { key, json: { name: "Snippets" } })).data.site;
-    const r = await h.call("PUT", `/api/sites/${site.id}/injection`, { key, json: { headContent: "<!-- x -->".repeat(30_000) } });
-    expect([400, 413]).toContain(r.status);
-    expect(r.data.error.code).toMatch(/^[a-z_]+$/);
-  });
 });
 
 describe("rate limits", () => {
@@ -433,11 +424,14 @@ describe("idempotency", () => {
 
 describe("paging", () => {
   const STATIC_LISTS = new Set(["listAvailableDomains", "listReservedSubdomains", "listCliFiles"]);
+  // Views, not tables: one person's workspaces, one folder's directory, one page's threads, the grouped comment inbox
+  // (newest 50 pages) and the visitor summary. docs/features/team-workspaces.md.
+  const VIEWS = new Set(["listWorkspaces", "listJoinableWorkspaces", "listPages", "listComments", "listWorkspaceComments", "listVisitors"]);
 
   it("accepts page and limit on every list and returns the same page object", async () => {
     const h = makeHarness();
     const doc = await getDoc(h);
-    const lists = API_OPS.filter((o) => o.method === "get" && o.operationId.startsWith("list") && !STATIC_LISTS.has(o.operationId));
+    const lists = API_OPS.filter((o) => o.method === "get" && o.operationId.startsWith("list") && !STATIC_LISTS.has(o.operationId) && !VIEWS.has(o.operationId));
     expect(lists.length).toBeGreaterThan(10);
     for (const o of lists) {
       const op = opDoc(doc, o.operationId);

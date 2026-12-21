@@ -31,11 +31,10 @@ Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`scripts/vhs/dem
 
 - **One-command publishing.** `agenticpages publish <dir>` hashes every file, uploads only what the site doesn't already store, and makes the version live. [Guide](https://agenticpages.dev/docs/publish)
 - **Versions and instant rollback.** Each publish is a new numbered version. Nothing changes for visitors until a version is activated, and activating an older one is the rollback. [Guide](https://agenticpages.dev/docs/versions)
-- **Your own address.** Every site lives at `<name>.agenticpages.dev`. Add more names on the platform domain, or your own domain with automatic HTTPS (up to 5 per site, approved by an admin). [Guide](https://agenticpages.dev/docs/domains)
+- **Your own address.** Every site lives at `<name>.agenticpages.dev`. Add more names on the platform domain, or your own domain with automatic HTTPS (up to 5 per site, live as soon as your DNS record is in place). [Guide](https://agenticpages.dev/docs/domains)
 - **Access control.** Make a site public, gated (anyone who proves an email with a one-time code) or private (only the emails you share with). Changing access signs every viewer out at once. [Guide](https://agenticpages.dev/docs/access)
 - **Agent-first access.** Create named, revocable API keys, as many as you need. `agenticpages login` uses a device code you approve in the console, and connecting a new tool never revokes the keys you already have. [Guide](https://agenticpages.dev/docs/agents)
 - **API, CLI and MCP parity.** The REST API, the CLI and the MCP server cover the same operations with the same permissions and errors. A test fails the build when an API operation has no CLI command. [CLI reference](https://agenticpages.dev/docs/cli)
-- **Snippet injection.** Add a snippet to the `<head>` or `<body>` of every page of a site, such as an analytics tag, without republishing. [Guide](https://agenticpages.dev/docs/injection)
 - **Analytics.** See weekly visits, sessions and bounce rate for each site in the API and the CLI. Visits are recorded with Workers Analytics Engine and rolled up nightly. [Guide](https://agenticpages.dev/docs/analytics)
 - **Careful, safe serving.** Sites get correct content types, ETags, byte ranges, clean URLs and their own `404.html`, with an optional CSP sandbox. They run on their own hosts, never receive a platform cookie and can't call the API as the signed-in user. [Guide](https://agenticpages.dev/docs/publish)
 

@@ -4,6 +4,12 @@ import type { Site, Version } from "../../db/schema";
 import { siteHost, siteUrl } from "./sites";
 import type { Bindings } from "../types";
 
+export const AccessLevelSchema = z.enum(["public", "gated", "private", "workspace", "domain"]).openapi("AccessLevel", {
+  description:
+    "public: anyone with the link. gated: anyone who verifies an email. private: only invited people and folder members. workspace: every workspace member. domain: everyone with a verified email at the workspace's domain.",
+});
+export const PageKindSchema = z.enum(["page", "presentation", "website", "app"]).openapi("PageKind", { description: "page: a single HTML page. app: a mini app." });
+
 export const VersionSchema = z
   .object({
     id: z.string().openapi({ example: "vr_a1b2c3d4e5f6g7h8" }),
@@ -28,7 +34,15 @@ export const SiteSchema = z
     host: z.string().openapi({ example: "my-portfolio.agenticpages.dev" }),
     url: z.string().url().openapi({ example: "https://my-portfolio.agenticpages.dev" }),
     status: z.enum(["active", "deleted"]),
-    accessLevel: z.enum(["public", "gated", "private"]),
+    accessLevel: AccessLevelSchema,
+    audienceRole: z.enum(["view", "comment"]).openapi({ description: "What the page's audience may do (everyone but invited people, who have their own role)." }),
+    commentVisibility: z.enum(["all", "own"]).nullable().openapi({ description: "Null follows the workspace setting." }),
+    workspaceId: z.string().nullable(),
+    folderId: z.string().nullable(),
+    kind: PageKindSchema,
+    source: z.string().nullable().openapi({ example: "claude", description: "Where the page was made (claude, chatgpt, html, cli...)." }),
+    viewerUrl: z.string().url().openapi({ example: "https://app.agenticpages.dev/p/my-portfolio", description: "Opens the page in the viewer with comments." }),
+    archivedAt: z.string().datetime().nullable(),
     activeVersion: z.number().int().nullable(),
     analyticsEnabled: z.boolean(),
     sandbox: z.boolean().openapi({ description: "Serve the site's pages with a sandboxed Content-Security-Policy." }),
@@ -60,7 +74,9 @@ export const versionView = (v: Version, activeVersion: number | null) => ({
   createdAt: v.createdAt.toISOString(),
 });
 
-export function siteView(env: Pick<Bindings, "BASE_DOMAIN">, site: Site, currentVersion?: Version | null) {
+export const viewerUrl = (env: Pick<Bindings, "APP_URL">, site: Pick<Site, "subdomain">) => `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}`;
+
+export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL">, site: Site, currentVersion?: Version | null) {
   return {
     id: site.id,
     ownerId: site.ownerId,
@@ -71,6 +87,14 @@ export function siteView(env: Pick<Bindings, "BASE_DOMAIN">, site: Site, current
     url: siteUrl(env, site),
     status: site.status,
     accessLevel: site.accessLevel,
+    audienceRole: site.audienceRole,
+    commentVisibility: site.commentVisibility,
+    workspaceId: site.workspaceId,
+    folderId: site.folderId,
+    kind: site.kind,
+    source: site.source,
+    viewerUrl: viewerUrl(env, site),
+    archivedAt: site.archivedAt?.toISOString() ?? null,
     activeVersion: site.activeVersion,
     analyticsEnabled: site.analyticsEnabled,
     sandbox: site.sandbox,

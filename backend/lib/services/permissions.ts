@@ -1,0 +1,144 @@
+/**
+ * Who may do what with a page (docs/features/team-workspaces.md). One place, used by the API, the viewer and the
+ * site host, so a page is never open in one and closed in another.
+ *
+ * Roles, weakest first: none < view < comment < edit < manage.
+ * - manage: the page's owner, workspace owners and admins, platform admins.
+ * - edit: folder or drive editors (and the folder's owner).
+ * - view: folder or drive viewers.
+ * - an invited email (site_shares): its own role, view or comment.
+ * - the page's audience (`accessLevel` other than private): `audienceRole`.
+ * Archived pages are closed to everyone but editors and managers.
+ */
+import { and, eq, inArray, sql } from "drizzle-orm";
+import { folderMembers, folders, siteShares, sites, users, workspaceMembers, workspaces, type Site, type Workspace } from "../../db/schema";
+import type { Db } from "../helpers/db";
+
+export type PageRole = "none" | "view" | "comment" | "edit" | "manage";
+export const ROLE_RANK: Record<PageRole, number> = { none: 0, view: 1, comment: 2, edit: 3, manage: 4 };
+export const atLeast = (role: PageRole, min: PageRole) => ROLE_RANK[role] >= ROLE_RANK[min];
+const max = (a: PageRole, b: PageRole): PageRole => (ROLE_RANK[a] >= ROLE_RANK[b] ? a : b);
+
+export type WsRole = "owner" | "admin" | "member";
+
+/** Who is asking. `email` alone (site host cookie, reader cookie) is enough: members are found by email. */
+export type Who = { userId?: string | null; email?: string | null; platformAdmin?: boolean };
+
+/** Everything needed to work out roles for the pages of one workspace, loaded once. */
+export type AccessCtx = {
+  userId: string | null;
+  email: string | null;
+  platformAdmin: boolean;
+  workspace: Workspace | null;
+  wsRole: WsRole | null;
+  /** folderId -> parentId */
+  folderParents: Map<string, string | null>;
+  /** folderId -> role from folder_members or ownership */
+  folderRoles: Map<string, "edit" | "view">;
+  /** siteId -> role from an invitation by email */
+  shareRoles: Map<string, "view" | "comment">;
+};
+
+export const emailDomain = (email: string | null | undefined) => (email ? email.toLowerCase().split("@")[1] ?? null : null);
+
+async function userIdForEmail(db: Db, email: string): Promise<string | null> {
+  const [u] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email.toLowerCase()), eq(users.deleted, false))).limit(1);
+  return u?.id ?? null;
+}
+
+export async function loadAccess(db: Db, workspace: Workspace | null, who: Who, siteIds?: string[]): Promise<AccessCtx> {
+  const email = who.email?.toLowerCase() ?? null;
+  const userId = who.userId ?? (email ? await userIdForEmail(db, email) : null);
+  const ctx: AccessCtx = { userId, email, platformAdmin: Boolean(who.platformAdmin), workspace, wsRole: null, folderParents: new Map(), folderRoles: new Map(), shareRoles: new Map() };
+  if (workspace && userId) {
+    const [m] = await db
+      .select({ role: workspaceMembers.role })
+      .from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, userId), eq(workspaceMembers.status, "active")))
+      .limit(1);
+    ctx.wsRole = m?.role ?? null;
+    const fl = await db.select({ id: folders.id, parentId: folders.parentId, ownerId: folders.ownerId }).from(folders).where(eq(folders.workspaceId, workspace.id));
+    for (const f of fl) {
+      ctx.folderParents.set(f.id, f.parentId);
+      if (f.ownerId === userId) ctx.folderRoles.set(f.id, "edit");
+    }
+    const fm = await db
+      .select({ folderId: folderMembers.folderId, role: folderMembers.role })
+      .from(folderMembers)
+      .innerJoin(folders, eq(folders.id, folderMembers.folderId))
+      .where(and(eq(folders.workspaceId, workspace.id), eq(folderMembers.userId, userId)));
+    for (const r of fm) if (ctx.folderRoles.get(r.folderId) !== "edit") ctx.folderRoles.set(r.folderId, r.role === "editor" ? "edit" : "view");
+  }
+  if (email) {
+    const where = siteIds
+      ? and(eq(siteShares.email, email), inArray(siteShares.siteId, siteIds.length ? siteIds : ["-"]))
+      : workspace
+        ? and(eq(siteShares.email, email), eq(sites.workspaceId, workspace.id))
+        : eq(siteShares.email, email);
+    const rows = await db.select({ siteId: siteShares.siteId, role: siteShares.role }).from(siteShares).innerJoin(sites, eq(sites.id, siteShares.siteId)).where(where);
+    for (const r of rows) ctx.shareRoles.set(r.siteId, r.role);
+  }
+  return ctx;
+}
+
+/** The folder's role for the caller: its own, or its drive's (subfolders inherit). */
+export function folderRole(ctx: AccessCtx, folderId: string | null): PageRole {
+  if (!folderId) return "none";
+  let role: PageRole = "none";
+  for (let id: string | null | undefined = folderId, depth = 0; id && depth < 3; id = ctx.folderParents.get(id), depth++) {
+    const r = ctx.folderRoles.get(id);
+    if (r) role = max(role, r);
+  }
+  return role;
+}
+
+/** The caller's role on one page, from a loaded context. */
+export function roleFor(ctx: AccessCtx, site: Pick<Site, "id" | "ownerId" | "status" | "accessLevel" | "audienceRole" | "folderId" | "archivedAt" | "workspaceId">): PageRole {
+  if (site.status !== "active") return "none";
+  if (ctx.platformAdmin || (ctx.userId && ctx.userId === site.ownerId)) return "manage";
+  if (ctx.wsRole === "owner" || ctx.wsRole === "admin") return "manage";
+  let role: PageRole = "none";
+  if (ctx.wsRole) role = max(role, folderRole(ctx, site.folderId));
+  if (site.archivedAt) return atLeast(role, "edit") ? role : "none";
+  const ws = ctx.workspace;
+  const sameDomain = Boolean(ws?.domainVerifiedAt && ws.domain && emailDomain(ctx.email) === ws.domain);
+  // Client access off: nobody outside the workspace and its domain gets in, whatever the page says.
+  if (ws && !ws.clientAccess && !ctx.wsRole && !sameDomain) return role;
+  const share = ctx.shareRoles.get(site.id);
+  if (share) role = max(role, share);
+  const audience: PageRole = site.audienceRole;
+  switch (site.accessLevel) {
+    case "public":
+      role = max(role, audience);
+      break;
+    case "gated":
+      if (ctx.email || ctx.userId) role = max(role, audience);
+      break;
+    case "workspace":
+      if (ctx.wsRole) role = max(role, audience);
+      break;
+    case "domain":
+      if (ctx.wsRole || (sameDomain && ws?.domainSharing)) role = max(role, audience);
+      break;
+    case "private":
+      break;
+  }
+  return role;
+}
+
+/** The caller's role on one page (loads what it needs). */
+export async function pageRole(db: Db, site: Site, who: Who): Promise<PageRole> {
+  let ws: Workspace | null = null;
+  if (site.workspaceId) [ws = null] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
+  return roleFor(await loadAccess(db, ws, who, [site.id]), site);
+}
+
+/** Pages the caller can open in a workspace, with their role. Admins see every page. */
+export async function visiblePages(db: Db, ctx: AccessCtx, extra?: ReturnType<typeof sql>) {
+  if (!ctx.workspace) return [];
+  const rows = await db
+    .select()
+    .from(sites)
+    .where(and(eq(sites.workspaceId, ctx.workspace.id), eq(sites.status, "active"), extra));
+  return rows.map((s) => ({ site: s, role: roleFor(ctx, s) })).filter((r) => r.role !== "none");
+}

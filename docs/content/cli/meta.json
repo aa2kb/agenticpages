@@ -4,13 +4,16 @@
   "pages": [
     "index",
     "account",
+    "workspaces",
     "sites",
+    "folders",
     "publish",
     "versions",
     "access",
+    "comments",
     "domains",
-    "injection",
     "analytics",
+    "visitors",
     "admin"
   ]
 }

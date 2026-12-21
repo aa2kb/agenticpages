@@ -17,7 +17,7 @@ describe("create site", () => {
     const { h, owner } = await setup();
     const res = await h.call("POST", "/api/sites", { key: owner.key, json: { name: "My Portfolio!" } });
     expect(res.status).toBe(201);
-    expect(res.data.site).toMatchObject({ name: "My Portfolio!", subdomain: "my-portfolio", host: "my-portfolio.agenticpages.test", accessLevel: "public", activeVersion: 0, ownerId: owner.user.id });
+    expect(res.data.site).toMatchObject({ name: "My Portfolio!", subdomain: "my-portfolio", host: "my-portfolio.agenticpages.test", accessLevel: "private", activeVersion: 0, ownerId: owner.user.id });
     expect(res.data.site.currentVersion).toMatchObject({ version: 0, fileCount: 0, active: true });
   });
 
@@ -162,9 +162,10 @@ describe("access level", () => {
     const site = await create(owner.key);
     const epoch = async () => (await db.select().from(sites).where(eq(sites.id, site.id)))[0]!.viewerEpoch;
     const before = await epoch();
-    expect((await h.call("PATCH", `/api/sites/${site.id}/access`, { key: owner.key, json: { accessLevel: "public" } })).data.site.accessLevel).toBe("public");
-    expect(await epoch()).toBe(before);
+    // New pages start private.
     expect((await h.call("PATCH", `/api/sites/${site.id}/access`, { key: owner.key, json: { accessLevel: "private" } })).data.site.accessLevel).toBe("private");
+    expect(await epoch()).toBe(before);
+    expect((await h.call("PATCH", `/api/sites/${site.id}/access`, { key: owner.key, json: { accessLevel: "public" } })).data.site.accessLevel).toBe("public");
     expect(await epoch()).toBe(before + 1);
     expect((await h.call("PATCH", `/api/sites/${site.id}/access`, { key: owner.key, json: { accessLevel: "secret" } })).status).toBe(400);
   });

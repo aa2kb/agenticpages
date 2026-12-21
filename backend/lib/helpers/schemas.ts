@@ -7,7 +7,8 @@ export const UserSchema = z
     firstName: z.string().nullable(),
     lastName: z.string().nullable(),
     profileImageUrl: z.string().nullable(),
-    isAdmin: z.boolean(),
+    isAdmin: z.boolean().openapi({ description: "Platform admin (runs the service). Workspace roles are separate." }),
+    currentWorkspaceId: z.string().nullable().openapi({ description: "The workspace used when a request names `current`." }),
     createdAt: z.string().datetime(),
   })
   .openapi("User");

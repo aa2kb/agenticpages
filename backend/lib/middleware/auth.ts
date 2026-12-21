@@ -32,6 +32,14 @@ const PUBLIC: Array<[method: string, pattern: RegExp]> = [
   ["POST", /^\/api\/connect\/device\/poll$/],
   ["POST", /^\/api\/webhooks\/clerk$/],
   ["GET", /^\/api\/connect\/authorize$/],
+  // The page viewer works for readers without an account; each handler checks who is reading (lib/routes/viewer.ts).
+  ["GET", /^\/api\/view\/[^/]+$/],
+  ["GET", /^\/api\/reader\/me$/],
+  ["POST", /^\/api\/reader\/(send-code|verify|logout)$/],
+  ["GET", /^\/api\/sites\/[^/]+\/comments$/],
+  ["POST", /^\/api\/sites\/[^/]+\/comments$/],
+  ["PATCH", /^\/api\/comments\/[^/]+$/],
+  ["DELETE", /^\/api\/comments\/[^/]+$/],
 ];
 /** Service endpoints (cron triggers) check their own token. */
 const SERVICE = /^\/api\/cron\//;
@@ -76,7 +84,7 @@ async function userFromSession(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Pro
 }
 
 /** Same-origin proof for cookie requests that change data: Origin (or Sec-Fetch-Site) plus a custom header. */
-function assertSameOrigin(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
+export function assertSameOrigin(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
   const origin = c.req.header("origin");
   const appOrigin = new URL(c.env.APP_URL).origin;
   const fetchSite = c.req.header("sec-fetch-site");

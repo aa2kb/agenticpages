@@ -217,7 +217,7 @@ describe("account", () => {
 describe("sites, versions and files", () => {
   it("runs the step-by-step flow and serves the result", async () => {
     const { key } = await h.user();
-    const created = await cli(["sites", "create", "Docs", "--subdomain", "handbook", "--json"], { key });
+    const created = await cli(["sites", "create", "Docs", "--subdomain", "handbook", "--access", "public", "--json"], { key });
     expect(created.code).toBe(0);
     const siteId = created.json().site.id;
 
@@ -252,7 +252,7 @@ describe("sites, versions and files", () => {
     for (let i = 0; i < 120; i++) files[`assets/file-${i}.txt`] = `file ${i}`;
     const dir = await folder(files);
 
-    const first = await cli(["publish", dir, "--subdomain", "launch", "--json"], { key });
+    const first = await cli(["publish", dir, "--subdomain", "launch", "--access", "public", "--json"], { key });
     expect(first.code).toBe(0);
     const r1 = first.json();
     expect(r1).toMatchObject({ created: true, version: { version: 1 }, files: 121, uploaded: 121, reused: 0, activated: true });
@@ -339,20 +339,15 @@ describe("sites, versions and files", () => {
   });
 });
 
-describe("domains, injection and analytics", () => {
-  it("manages injection and reads analytics", async () => {
+describe("domains and analytics", () => {
+  it("lists domains and reads analytics", async () => {
     const { key } = await h.user();
-    await cli(["sites", "create", "Inj", "--subdomain", "inj"], { key });
-    const dir = await folder({ "head.html": "<meta name=\"x\" content=\"y\">", "bad.html": "<script>1</script>" });
-    const set = await cli(["injection", "set", "inj", "--head", join(dir, "head.html"), "--head-on", "--json"], { key });
-    expect(set.code).toBe(0);
-    expect(JSON.stringify((await cli(["injection", "get", "inj", "--json"], { key })).json())).toContain("content=");
-    const piped = await cli(["injection", "validate", "inj", "--head", "-", "--json"], { key, io: { readStdin: async () => "<meta charset=utf-8>" } });
-    expect(piped.code).toBe(0);
-    expect((await cli(["injection", "validate", "inj", "--head", join(dir, "bad.html"), "--json"], { key })).code).toBe(0);
-    expect((await cli(["analytics", "weekly", "inj", "--json"], { key })).code).toBe(0);
+    await cli(["sites", "create", "Dom", "--subdomain", "dom"], { key });
+    expect((await cli(["analytics", "weekly", "dom", "--json"], { key })).code).toBe(0);
     expect((await cli(["domains", "available", "--json"], { key })).code).toBe(0);
-    expect((await cli(["domains", "list", "inj", "--json"], { key })).code).toBe(0);
+    expect((await cli(["domains", "list", "dom", "--json"], { key })).code).toBe(0);
+    expect((await cli(["injection", "get", "dom"], { key })).code).toBe(2);
+    expect((await cli(["approvals", "list"], { key })).code).toBe(2);
   });
 });
 
@@ -402,7 +397,7 @@ describe("scripting: --quiet, confirmations and exit codes", () => {
     expect((await cli(["sites", "list"])).code).toBe(3);
     expect((await cli(["sites", "get", "st_doesnotexist0000"], { key })).code).toBe(4);
     expect((await cli(["sites", "get", "no-such-site"], { key })).code).toBe(4);
-    expect((await cli(["approvals", "list"], { key })).code).toBe(3);
+    expect((await cli(["users", "list"], { key })).code).toBe(3);
     await cli(["sites", "create", "Dup", "--subdomain", "dup-name"], { key });
     expect((await cli(["sites", "create", "Dup", "--subdomain", "dup-name"], { key })).code).toBe(1);
     expect((await cli(["sites", "list"], { key })).code).toBe(0);
@@ -418,7 +413,7 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
     expect(planned.json()).toMatchObject({ dryRun: true, site: null, createSite: { name: "dry", subdomain: "dry" }, files: 2, upload: 2, unchanged: 0, defaultPage: "index.html", checkedWithServer: true });
     expect((await cli(["sites", "list", "--json"], { key })).json().sites).toHaveLength(0);
 
-    await cli(["publish", dir, "--site", "dry"], { key });
+    await cli(["publish", dir, "--site", "dry", "--access", "public"], { key });
     await writeFile(join(dir, "index.html"), "<p>2</p>");
     await writeFile(join(dir, "new.txt"), "new");
     const d = (await cli(["publish", dir, "--site", "dry", "--dry-run", "--json"], { key })).json();
@@ -450,7 +445,7 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
       "secret.txt": "s",
       "docs/secret.txt": "not anchored here",
     });
-    const r = (await cli(["publish", dir, "--site", "ignored", "--json"], { key })).json();
+    const r = (await cli(["publish", dir, "--site", "ignored", "--access", "public", "--json"], { key })).json();
     expect(r).toMatchObject({ files: 3, ignored: 3 });
     const paths = (await cli(["files", "list", "ignored", "1", "--json"], { key })).json().files.map((f: { path: string }) => f.path).sort();
     expect(paths).toEqual(["docs/secret.txt", "index.html", "keep.log"]);
@@ -486,7 +481,7 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
       }
       return serverFetch(input, init);
     }) as typeof fetch;
-    const first = await cli(["publish", dir, "--subdomain", "rerun"], { key, io: { fetch: flaky } });
+    const first = await cli(["publish", dir, "--subdomain", "rerun", "--access", "public"], { key, io: { fetch: flaky } });
     expect(first.code).toBe(1);
     expect(first.stderr).toContain("Uploading z-last.txt failed");
     expect(first.stderr).toMatch(/--site st_/);

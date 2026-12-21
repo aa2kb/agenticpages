@@ -6,7 +6,7 @@ export function randomId(length = 16): string {
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
 }
 
-export type IdPrefix = "us" | "st" | "vr" | "fl" | "ak" | "ap" | "cc" | "ds" | "sh" | "va" | "gc" | "dm";
+export type IdPrefix = "us" | "st" | "vr" | "fl" | "ak" | "ap" | "cc" | "ds" | "sh" | "va" | "gc" | "dm" | "ws" | "wm" | "fd" | "fm" | "cm" | "rc" | "ac";
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomId(16)}`;

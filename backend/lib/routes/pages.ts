@@ -1,0 +1,504 @@
+/**
+ * The Pages directory, folders and drives, stars and the dashboard (docs/features/team-workspaces.md).
+ * Folders and pages show together, folders first. A drive is a shared top-level folder that can hold folders.
+ */
+import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import type { Context } from "hono";
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { comments, folderMembers, folders, pageViewDays, pageVisits, siteShares, sites, stars, users, workspaceMembers, type Folder, type Site, type User } from "../../db/schema";
+import type { Db } from "../helpers/db";
+import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
+import { newId } from "../helpers/ids";
+import { OkSchema } from "../helpers/schemas";
+import { atLeast, folderRole, loadAccess, roleFor, type AccessCtx, type PageRole } from "../services/permissions";
+import { requirePage, siteHost } from "../services/sites";
+import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/siteviews";
+import { displayName, logActivity, resolveWorkspace, wsParam, type WsAccess } from "../services/workspaces";
+import type { AppEnv } from "../types";
+
+const Role = z.enum(["view", "comment", "edit", "manage"]);
+const Person = z.object({ id: z.string(), email: z.string(), name: z.string().nullable(), imageUrl: z.string().nullable() }).openapi("Person");
+
+export const PageItemSchema = z
+  .object({
+    id: z.string().openapi({ example: "st_a1b2c3d4e5f6g7h8" }),
+    name: z.string(),
+    subdomain: z.string(),
+    url: z.string().url(),
+    viewerUrl: z.string().url(),
+    kind: PageKindSchema,
+    source: z.string().nullable(),
+    folderId: z.string().nullable(),
+    folderName: z.string().nullable(),
+    owner: Person,
+    accessLevel: AccessLevelSchema,
+    audienceRole: z.enum(["view", "comment"]),
+    guestCount: z.number().int().openapi({ description: "Invited people." }),
+    commentCount: z.number().int().openapi({ description: "Comments and replies." }),
+    openComments: z.number().int().openapi({ description: "Unresolved threads." }),
+    starred: z.boolean(),
+    role: Role.openapi({ description: "What you can do with it." }),
+    activeVersion: z.number().int().nullable(),
+    archivedAt: z.string().datetime().nullable(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi("PageItem");
+
+export const FolderSchema = z
+  .object({
+    id: z.string().openapi({ example: "fd_a1b2c3d4e5f6g7h8" }),
+    name: z.string(),
+    kind: z.enum(["folder", "drive"]),
+    parentId: z.string().nullable(),
+    owner: Person,
+    role: Role,
+    memberCount: z.number().int(),
+    pageCount: z.number().int(),
+    starred: z.boolean(),
+    createdAt: z.string().datetime(),
+    updatedAt: z.string().datetime(),
+  })
+  .openapi("Folder");
+
+const FolderMemberSchema = z
+  .object({ id: z.string(), userId: z.string(), email: z.string(), name: z.string().nullable(), imageUrl: z.string().nullable(), role: z.enum(["editor", "viewer"]), createdAt: z.string().datetime() })
+  .openapi("FolderMember");
+
+const View = z.enum(["all", "starred", "archive", "shared", "shared-with-me", "shared-by-me"]);
+const ItemType = z.enum(["folder", "drive", "page", "presentation", "website", "app"]);
+
+const listPages = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/pages", operationId: "listPages", summary: "Browse pages and folders",
+  description:
+    "The directory: folders first, then pages. `view` picks the list (all, starred, archive, shared, shared-with-me, shared-by-me); in `all`, `folder` opens a folder " +
+    "(default: the top level). `q` searches every page and folder you can open.",
+  tags: ["Pages"], access: "user", cli: "pages list", cliExample: "agenticpages pages list --view starred --type presentation",
+  request: {
+    params: wsParam,
+    query: z.object({
+      view: View.optional(),
+      folder: z.string().max(64).optional().openapi({ description: "Folder or drive id." }),
+      mine: z.enum(["true", "false"]).optional().openapi({ description: "Only items you own." }),
+      type: ItemType.optional(),
+      q: z.string().trim().max(100).optional(),
+      sort: z.enum(["recent", "name"]).optional(),
+    }),
+  },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        folder: FolderSchema.nullable().openapi({ description: "The open folder, when `folder` is given." }),
+        breadcrumb: z.array(z.object({ id: z.string(), name: z.string(), kind: z.enum(["folder", "drive"]) })),
+        folders: z.array(FolderSchema),
+        pages: z.array(PageItemSchema),
+      }),
+    ),
+  },
+});
+
+const getDashboard = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/dashboard", operationId: "getDashboard", summary: "Your dashboard", description: "Your numbers, pages to continue, recent comments and what was shared with you.",
+  tags: ["Pages"], access: "user", cli: "dashboard", cliExample: "agenticpages dashboard", request: { params: wsParam },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        stats: z.object({ myPages: z.number().int(), views: z.number().int().openapi({ description: "Views of your pages in the last 30 days." }), openComments: z.number().int(), starred: z.number().int() }),
+        continue: z.array(PageItemSchema.extend({ lastOpenedAt: z.string().datetime() })),
+        recentComments: z.array(z.object({ id: z.string(), siteId: z.string(), pageName: z.string(), authorEmail: z.string(), authorName: z.string().nullable(), body: z.string(), createdAt: z.string().datetime() })),
+        shared: z.array(PageItemSchema),
+      }),
+    ),
+  },
+});
+
+const fdParam = z.object({ id: idParam("id", "fd_a1b2c3d4e5f6g7h8") });
+
+const createFolder = defineOp({
+  method: "post", path: "/api/workspaces/{ws}/folders", operationId: "createFolder", summary: "Create a folder or drive",
+  description: "A drive is a shared space at the top level that can hold folders. A folder sits at the top level or inside a drive.",
+  tags: ["Folders"], access: "user", cli: "folders create", cliExample: 'agenticpages folders create "Q3 reviews" --drive',
+  request: { params: wsParam, body: jsonBody(z.object({ name: z.string().trim().min(1).max(80), kind: z.enum(["folder", "drive"]).default("folder"), parentId: z.string().max(64).nullable().optional().openapi({ description: "Drive to put the folder in." }) })) },
+  responses: { 201: jsonResponse(z.object({ folder: FolderSchema }), "Created") },
+});
+const getFolder = defineOp({
+  method: "get", path: "/api/folders/{id}", operationId: "getFolder", summary: "Get a folder or drive with its members", tags: ["Folders"], access: "user",
+  cli: "folders get", request: { params: fdParam }, responses: { 200: jsonResponse(z.object({ folder: FolderSchema, members: z.array(FolderMemberSchema) })) },
+});
+const updateFolder = defineOp({
+  method: "patch", path: "/api/folders/{id}", operationId: "updateFolder", summary: "Rename a folder or drive", tags: ["Folders"], access: "user",
+  cli: "folders rename", cliExample: 'agenticpages folders rename fd_a1b2c3d4e5f6g7h8 "Q4 reviews"', request: { params: fdParam, body: jsonBody(z.object({ name: z.string().trim().min(1).max(80) })) },
+  responses: { 200: jsonResponse(z.object({ folder: FolderSchema })) },
+});
+const deleteFolder = defineOp({
+  method: "delete", path: "/api/folders/{id}", operationId: "deleteFolder", summary: "Delete a folder or drive",
+  description: "Its pages are kept and move up a level (to the drive, or the top level).", tags: ["Folders"], access: "user", cli: "folders delete",
+  request: { params: fdParam }, responses: { 200: jsonResponse(OkSchema) },
+});
+const addFolderMember = defineOp({
+  method: "post", path: "/api/folders/{id}/members", operationId: "addFolderMember", summary: "Share a folder or drive with a workspace member",
+  description: "Editors can add and change pages; viewers can open them. Folders in a drive follow the drive.", tags: ["Folders"], access: "user",
+  cli: "folders share", cliExample: "agenticpages folders share fd_a1b2c3d4e5f6g7h8 ana@acme.com --role editor",
+  request: { params: fdParam, body: jsonBody(z.object({ email: z.string().trim().toLowerCase().email().max(254), role: z.enum(["editor", "viewer"]).default("viewer") })) },
+  responses: { 201: jsonResponse(z.object({ member: FolderMemberSchema }), "Added") },
+});
+const updateFolderMember = defineOp({
+  method: "patch", path: "/api/folders/{id}/members/{memberId}", operationId: "updateFolderMember", summary: "Change a folder member's role", tags: ["Folders"], access: "user",
+  cli: "folders role", request: { params: fdParam.extend({ memberId: idParam("memberId", "fm_abc123") }), body: jsonBody(z.object({ role: z.enum(["editor", "viewer"]) })) },
+  responses: { 200: jsonResponse(z.object({ member: FolderMemberSchema })) },
+});
+const removeFolderMember = defineOp({
+  method: "delete", path: "/api/folders/{id}/members/{memberId}", operationId: "removeFolderMember", summary: "Stop sharing a folder with someone", tags: ["Folders"], access: "user",
+  cli: "folders unshare", request: { params: fdParam.extend({ memberId: idParam("memberId", "fm_abc123") }) }, responses: { 200: jsonResponse(OkSchema) },
+});
+
+const StarBody = z.object({ type: z.enum(["page", "folder"]), id: z.string().max(64) });
+const addStar = defineOp({
+  method: "put", path: "/api/stars", operationId: "addStar", summary: "Star a page or folder", tags: ["Pages"], access: "user", cli: "stars add",
+  cliExample: "agenticpages stars add st_a1b2c3d4e5f6g7h8", request: { body: jsonBody(StarBody) }, responses: { 200: jsonResponse(OkSchema) },
+});
+const removeStar = defineOp({
+  method: "delete", path: "/api/stars/{type}/{id}", operationId: "removeStar", summary: "Unstar a page or folder", tags: ["Pages"], access: "user", cli: "stars remove",
+  request: { params: z.object({ type: z.enum(["page", "folder"]).openapi({ param: { name: "type", in: "path" } }), id: idParam("id") }) }, responses: { 200: jsonResponse(OkSchema) },
+});
+
+// ---------------------------------------------------------------- helpers
+
+const person = (u: Pick<User, "id" | "email" | "firstName" | "lastName" | "profileImageUrl"> | undefined, fallbackId: string) =>
+  u ? { id: u.id, email: u.email, name: displayName(u), imageUrl: u.profileImageUrl } : { id: fallbackId, email: "", name: null, imageUrl: null };
+
+/** The caller's role on a folder: owners and workspace admins manage; members get their folder role. */
+export function roleOnFolder(ctx: AccessCtx, f: Folder): PageRole {
+  if (ctx.wsRole === "owner" || ctx.wsRole === "admin" || f.ownerId === ctx.userId) return "manage";
+  return folderRole(ctx, f.id);
+}
+
+async function usersById(db: Db, ids: string[]) {
+  const uniq = [...new Set(ids)];
+  if (!uniq.length) return new Map<string, User>();
+  const rows = await db.select().from(users).where(inArray(users.id, uniq));
+  return new Map(rows.map((u) => [u.id, u]));
+}
+
+/** Builds directory rows for pages: owners, folder names, counts and stars in a few queries. */
+export async function pageItems(c: Context<AppEnv>, rows: Array<{ site: Site; role: PageRole }>) {
+  const db = c.get("db");
+  const ids = rows.map((r) => r.site.id);
+  if (!ids.length) return [];
+  const owners = await usersById(db, rows.map((r) => r.site.ownerId));
+  const folderIds = [...new Set(rows.map((r) => r.site.folderId).filter(Boolean))] as string[];
+  const fl = folderIds.length ? await db.select({ id: folders.id, name: folders.name }).from(folders).where(inArray(folders.id, folderIds)) : [];
+  const folderName = new Map(fl.map((f) => [f.id, f.name]));
+  const shareCounts = await db.select({ id: siteShares.siteId, n: count() }).from(siteShares).where(inArray(siteShares.siteId, ids)).groupBy(siteShares.siteId);
+  const guests = new Map(shareCounts.map((r) => [r.id, r.n]));
+  const cc = await db
+    .select({ id: comments.siteId, n: count(), open: sql<number>`sum(case when ${comments.parentId} is null and ${comments.resolvedAt} is null then 1 else 0 end)` })
+    .from(comments)
+    .where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt)))
+    .groupBy(comments.siteId);
+  const counts = new Map(cc.map((r) => [r.id, r]));
+  const st = await db.select({ id: stars.itemId }).from(stars).where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, "page"), inArray(stars.itemId, ids)));
+  const starred = new Set(st.map((s) => s.id));
+  return rows.map(({ site: s, role }) => ({
+    id: s.id,
+    name: s.name,
+    subdomain: s.subdomain,
+    url: `https://${siteHost(c.env, s)}`,
+    viewerUrl: viewerUrl(c.env, s),
+    kind: s.kind,
+    source: s.source,
+    folderId: s.folderId,
+    folderName: s.folderId ? folderName.get(s.folderId) ?? null : null,
+    owner: person(owners.get(s.ownerId), s.ownerId),
+    accessLevel: s.accessLevel,
+    audienceRole: s.audienceRole,
+    guestCount: guests.get(s.id) ?? 0,
+    commentCount: Number(counts.get(s.id)?.n ?? 0),
+    openComments: Number(counts.get(s.id)?.open ?? 0),
+    starred: starred.has(s.id),
+    role: role as Exclude<PageRole, "none">,
+    activeVersion: s.activeVersion,
+    archivedAt: s.archivedAt?.toISOString() ?? null,
+    createdAt: s.createdAt.toISOString(),
+    updatedAt: s.updatedAt.toISOString(),
+  }));
+}
+
+async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
+  const db = c.get("db");
+  const ids = rows.map((f) => f.id);
+  if (!ids.length) return [];
+  const owners = await usersById(db, rows.map((f) => f.ownerId));
+  const mc = await db.select({ id: folderMembers.folderId, n: count() }).from(folderMembers).where(inArray(folderMembers.folderId, ids)).groupBy(folderMembers.folderId);
+  const members = new Map(mc.map((r) => [r.id, r.n]));
+  const pc = await db.select({ id: sites.folderId, n: count() }).from(sites).where(and(inArray(sites.folderId, ids), eq(sites.status, "active"), isNull(sites.archivedAt))).groupBy(sites.folderId);
+  const pages = new Map(pc.map((r) => [r.id!, r.n]));
+  const st = await db.select({ id: stars.itemId }).from(stars).where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, "folder"), inArray(stars.itemId, ids)));
+  const starred = new Set(st.map((s) => s.id));
+  return rows.map((f) => ({
+    id: f.id,
+    name: f.name,
+    kind: f.kind,
+    parentId: f.parentId,
+    owner: person(owners.get(f.ownerId), f.ownerId),
+    role: roleOnFolder(ctx, f) as Exclude<PageRole, "none">,
+    memberCount: members.get(f.id) ?? 0,
+    pageCount: pages.get(f.id) ?? 0,
+    starred: starred.has(f.id),
+    createdAt: f.createdAt.toISOString(),
+    updatedAt: f.updatedAt.toISOString(),
+  }));
+}
+
+async function accessFor(c: Context<AppEnv>, ws: WsAccess) {
+  const user = c.get("user");
+  return loadAccess(c.get("db"), ws.workspace, { userId: user.id, email: user.email });
+}
+
+async function loadFolder(c: Context<AppEnv>, id: string, min: PageRole) {
+  const db = c.get("db");
+  const [f] = await db.select().from(folders).where(eq(folders.id, id)).limit(1);
+  if (!f) throw notFound("No such folder");
+  const ws = await resolveWorkspace(c, f.workspaceId).catch(() => {
+    throw notFound("No such folder");
+  });
+  const ctx = await accessFor(c, ws);
+  const role = roleOnFolder(ctx, f);
+  if (role === "none") throw notFound("No such folder");
+  if (!atLeast(role, min)) throw forbidden(min === "manage" ? "Only the folder's owner and workspace admins can do this" : "You can only view this folder");
+  return { folder: f, ws, ctx, role };
+}
+
+async function folderMemberRows(db: Db, folderId: string) {
+  const rows = await db.select({ m: folderMembers, u: users }).from(folderMembers).innerJoin(users, eq(users.id, folderMembers.userId)).where(eq(folderMembers.folderId, folderId));
+  return rows.map(({ m, u }) => ({ id: m.id, userId: u.id, email: u.email, name: displayName(u), imageUrl: u.profileImageUrl, role: m.role, createdAt: m.createdAt.toISOString() }));
+}
+
+const pageKinds = new Set(["page", "presentation", "website", "app"]);
+const byName = <T extends { name: string }>(a: T, b: T) => a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
+const byRecent = <T extends { updatedAt: string }>(a: T, b: T) => b.updatedAt.localeCompare(a.updatedAt);
+
+// ---------------------------------------------------------------- routes
+
+export function registerPages(api: OpenAPIHono<AppEnv>) {
+  api.openapi(listPages, async (c) => {
+    const q = c.req.valid("query");
+    const ws = await resolveWorkspace(c, c.req.valid("param").ws);
+    const ctx = await accessFor(c, ws);
+    const db = c.get("db");
+    const user = c.get("user");
+    const view = q.view ?? "all";
+
+    const allFolders = await db.select().from(folders).where(eq(folders.workspaceId, ws.workspace.id));
+    const visibleFolders = allFolders.filter((f) => roleOnFolder(ctx, f) !== "none");
+    const allPages = (await db.select().from(sites).where(and(eq(sites.workspaceId, ws.workspace.id), eq(sites.status, "active"))))
+      .map((s) => ({ site: s, role: roleFor(ctx, s) }))
+      .filter((r) => r.role !== "none");
+
+    let open: Folder | null = null;
+    if (q.folder) {
+      open = visibleFolders.find((f) => f.id === q.folder) ?? null;
+      if (!open) throw notFound("No such folder");
+    }
+
+    const starredRows = await db.select().from(stars).where(eq(stars.userId, user.id));
+    const starredIds = new Set(starredRows.map((s) => `${s.itemType}:${s.itemId}`));
+    const sharedToMe = (s: Site) => s.ownerId !== user.id && (ctx.shareRoles.has(s.id) || (s.folderId ? folderRole(ctx, s.folderId) !== "none" && !allFolders.find((f) => f.id === s.folderId && f.ownerId === user.id) : false));
+    const myShareCount = new Set((await db.select({ id: siteShares.siteId }).from(siteShares).innerJoin(sites, eq(sites.id, siteShares.siteId)).where(and(eq(sites.workspaceId, ws.workspace.id), eq(sites.ownerId, user.id)))).map((r) => r.id));
+    const folderHasMembers = new Set((await db.select({ id: folderMembers.folderId }).from(folderMembers).innerJoin(folders, eq(folders.id, folderMembers.folderId)).where(eq(folders.workspaceId, ws.workspace.id))).map((r) => r.id));
+
+    let fRows: Folder[] = [];
+    let pRows = allPages.filter((r) => !r.site.archivedAt);
+    const search = q.q?.toLowerCase();
+    if (view === "archive") {
+      pRows = allPages.filter((r) => r.site.archivedAt && atLeast(r.role, "edit"));
+    } else if (search) {
+      fRows = visibleFolders.filter((f) => f.name.toLowerCase().includes(search));
+      pRows = pRows.filter((r) => r.site.name.toLowerCase().includes(search) || r.site.subdomain.includes(search));
+    } else if (view === "starred") {
+      fRows = visibleFolders.filter((f) => starredIds.has(`folder:${f.id}`));
+      pRows = pRows.filter((r) => starredIds.has(`page:${r.site.id}`));
+    } else if (view === "all") {
+      fRows = visibleFolders.filter((f) => (open ? f.parentId === open.id : !f.parentId || !visibleFolders.some((p) => p.id === f.parentId)));
+      pRows = pRows.filter((r) => (open ? r.site.folderId === open.id : !r.site.folderId || !visibleFolders.some((f) => f.id === r.site.folderId)));
+    } else {
+      const withMe = view === "shared" || view === "shared-with-me";
+      const byMe = view === "shared" || view === "shared-by-me";
+      fRows = visibleFolders.filter((f) => (withMe && f.ownerId !== user.id && folderRole(ctx, f.id) !== "none" && !(f.parentId && visibleFolders.some((p) => p.id === f.parentId && p.ownerId !== user.id))) || (byMe && f.ownerId === user.id && folderHasMembers.has(f.id)));
+      pRows = pRows.filter((r) => (withMe && sharedToMe(r.site) && !(r.site.folderId && fRows.some((f) => f.id === r.site.folderId))) || (byMe && r.site.ownerId === user.id && (myShareCount.has(r.site.id) || r.site.accessLevel !== "private")));
+    }
+
+    if (q.mine === "true") {
+      fRows = fRows.filter((f) => f.ownerId === user.id);
+      pRows = pRows.filter((r) => r.site.ownerId === user.id);
+    }
+    if (q.type) {
+      if (q.type === "folder" || q.type === "drive") {
+        fRows = fRows.filter((f) => f.kind === q.type);
+        pRows = [];
+      } else if (pageKinds.has(q.type)) {
+        fRows = [];
+        pRows = pRows.filter((r) => r.site.kind === q.type);
+      }
+    }
+
+    const sort = q.sort === "name" ? byName : byRecent;
+    const outFolders = (await folderItems(c, ctx, fRows)).sort(sort);
+    const outPages = (await pageItems(c, pRows)).sort(sort);
+    const breadcrumb: Array<{ id: string; name: string; kind: "folder" | "drive" }> = [];
+    for (let f: Folder | undefined = open ?? undefined; f; f = f.parentId ? visibleFolders.find((p) => p.id === f!.parentId) : undefined) breadcrumb.unshift({ id: f.id, name: f.name, kind: f.kind });
+    const folder = open ? (await folderItems(c, ctx, [open]))[0]! : null;
+    return c.json({ folder, breadcrumb, folders: outFolders, pages: outPages }, 200);
+  });
+
+  api.openapi(getDashboard, async (c) => {
+    const ws = await resolveWorkspace(c, c.req.valid("param").ws);
+    const ctx = await accessFor(c, ws);
+    const db = c.get("db");
+    const user = c.get("user");
+    const all = (await db.select().from(sites).where(and(eq(sites.workspaceId, ws.workspace.id), eq(sites.status, "active"), isNull(sites.archivedAt))))
+      .map((s) => ({ site: s, role: roleFor(ctx, s) }))
+      .filter((r) => r.role !== "none");
+    const mine = all.filter((r) => r.site.ownerId === user.id);
+    const mineIds = mine.map((r) => r.site.id);
+    const since = new Date(Date.now() - 30 * 86_400_000).toISOString().slice(0, 10);
+    const [views] = mineIds.length
+      ? await db.select({ n: sql<number>`coalesce(sum(${pageViewDays.views}), 0)` }).from(pageViewDays).where(and(inArray(pageViewDays.siteId, mineIds), sql`${pageViewDays.day} >= ${since}`))
+      : [{ n: 0 }];
+    const editable = all.filter((r) => atLeast(r.role, "edit")).map((r) => r.site.id);
+    const [open] = editable.length
+      ? await db.select({ n: count() }).from(comments).where(and(inArray(comments.siteId, editable), isNull(comments.parentId), isNull(comments.resolvedAt), isNull(comments.deletedAt)))
+      : [{ n: 0 }];
+    const [starredN] = await db.select({ n: count() }).from(stars).where(eq(stars.userId, user.id));
+
+    const byId = new Map(all.map((r) => [r.site.id, r]));
+    const visits = await db.select().from(pageVisits).where(eq(pageVisits.email, user.email.toLowerCase())).orderBy(desc(pageVisits.lastAt)).limit(30);
+    const recentVisits = visits.filter((v) => byId.has(v.siteId)).slice(0, 3);
+    const cont = (await pageItems(c, recentVisits.map((v) => byId.get(v.siteId)!))).map((p, i) => ({ ...p, lastOpenedAt: recentVisits[i]!.lastAt.toISOString() }));
+
+    const recent = editable.length
+      ? await db
+          .select({ c: comments, name: sites.name })
+          .from(comments)
+          .innerJoin(sites, eq(sites.id, comments.siteId))
+          .where(and(inArray(comments.siteId, editable), isNull(comments.deletedAt), sql`${comments.authorEmail} <> ${user.email.toLowerCase()}`))
+          .orderBy(desc(comments.createdAt))
+          .limit(3)
+      : [];
+    const shared = all
+      .filter((r) => r.site.ownerId !== user.id && (ctx.shareRoles.has(r.site.id) || (r.site.folderId && folderRole(ctx, r.site.folderId) !== "none")))
+      .sort((a, b) => b.site.updatedAt.getTime() - a.site.updatedAt.getTime())
+      .slice(0, 4);
+    return c.json(
+      {
+        stats: { myPages: mine.length, views: Number(views?.n ?? 0), openComments: Number(open?.n ?? 0), starred: Number(starredN?.n ?? 0) },
+        continue: cont,
+        recentComments: recent.map(({ c: m, name }) => ({ id: m.id, siteId: m.siteId, pageName: name, authorEmail: m.authorEmail, authorName: m.authorName, body: m.body, createdAt: m.createdAt.toISOString() })),
+        shared: await pageItems(c, shared),
+      },
+      200,
+    );
+  });
+
+  api.openapi(createFolder, async (c) => {
+    const ws = await resolveWorkspace(c, c.req.valid("param").ws);
+    const body = c.req.valid("json");
+    const db = c.get("db");
+    const user = c.get("user");
+    let parentId: string | null = null;
+    if (body.parentId) {
+      if (body.kind === "drive") throw badRequest("A drive sits at the top level", "drive_at_top");
+      const parent = await loadFolder(c, body.parentId, "edit");
+      if (parent.folder.workspaceId !== ws.workspace.id) throw notFound("No such folder");
+      if (parent.folder.kind !== "drive") throw badRequest("Folders can be made inside drives only", "nested_folder");
+      parentId = parent.folder.id;
+    }
+    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(folders).where(eq(folders.workspaceId, ws.workspace.id));
+    if (n >= 2000) throw conflict("A workspace can have up to 2,000 folders", "too_many_folders");
+    const [f] = await db.insert(folders).values({ id: newId("fd"), workspaceId: ws.workspace.id, parentId, name: body.name, kind: body.kind, ownerId: user.id }).returning();
+    await logActivity(db, ws.workspace.id, user.email, `created a ${body.kind}`, body.kind, f!.id, f!.name);
+    const ctx = await accessFor(c, ws);
+    return c.json({ folder: (await folderItems(c, ctx, [f!]))[0]! }, 201);
+  });
+
+  api.openapi(getFolder, async (c) => {
+    const { folder, ctx } = await loadFolder(c, c.req.valid("param").id, "view");
+    return c.json({ folder: (await folderItems(c, ctx, [folder]))[0]!, members: await folderMemberRows(c.get("db"), folder.id) }, 200);
+  });
+
+  api.openapi(updateFolder, async (c) => {
+    const { folder, ctx } = await loadFolder(c, c.req.valid("param").id, "edit");
+    const [f] = await c.get("db").update(folders).set({ name: c.req.valid("json").name }).where(eq(folders.id, folder.id)).returning();
+    return c.json({ folder: (await folderItems(c, ctx, [f!]))[0]! }, 200);
+  });
+
+  api.openapi(deleteFolder, async (c) => {
+    const id = c.req.valid("param").id;
+    const { folder, role } = await loadFolder(c, id, "edit");
+    // Top-level folders and drives: owner or workspace admin. Folders inside a drive: the drive's editors.
+    if (!folder.parentId && role !== "manage") throw forbidden("Only the owner and workspace admins can delete this");
+    const db = c.get("db");
+    const children = await db.select({ id: folders.id }).from(folders).where(eq(folders.parentId, folder.id));
+    const ids = [folder.id, ...children.map((f) => f.id)];
+    // Pages are never lost: they move up to the drive (for a folder in a drive) or the top level.
+    await db.update(sites).set({ folderId: folder.parentId }).where(inArray(sites.folderId, ids));
+    await db.delete(folders).where(inArray(folders.id, ids));
+    await logActivity(db, folder.workspaceId, c.get("user").email, `deleted a ${folder.kind}`, folder.kind, folder.id, folder.name);
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.openapi(addFolderMember, async (c) => {
+    const { folder } = await loadFolder(c, c.req.valid("param").id, "edit");
+    const { email, role } = c.req.valid("json");
+    const db = c.get("db");
+    const [m] = await db
+      .select({ userId: workspaceMembers.userId })
+      .from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, folder.workspaceId), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active")))
+      .limit(1);
+    if (!m?.userId) throw badRequest(`${email} isn't a member of this workspace. Invite them to the workspace first, or share single pages with them.`, "not_a_member");
+    if (m.userId === folder.ownerId) throw conflict(`${email} owns this ${folder.kind}`, "already_member");
+    const [dup] = await db.select({ id: folderMembers.id }).from(folderMembers).where(and(eq(folderMembers.folderId, folder.id), eq(folderMembers.userId, m.userId))).limit(1);
+    if (dup) throw conflict(`${email} already has access`, "already_member");
+    const [row] = await db.insert(folderMembers).values({ id: newId("fm"), folderId: folder.id, userId: m.userId, role, addedBy: c.get("user").email }).returning();
+    await logActivity(db, folder.workspaceId, c.get("user").email, `shared a ${folder.kind} with ${email} (${role})`, folder.kind, folder.id, folder.name);
+    const members = await folderMemberRows(db, folder.id);
+    return c.json({ member: members.find((x) => x.id === row!.id)! }, 201);
+  });
+
+  api.openapi(updateFolderMember, async (c) => {
+    const { id, memberId } = c.req.valid("param");
+    const { folder } = await loadFolder(c, id, "edit");
+    const db = c.get("db");
+    const updated = await db.update(folderMembers).set({ role: c.req.valid("json").role }).where(and(eq(folderMembers.id, memberId), eq(folderMembers.folderId, folder.id))).returning();
+    if (!updated.length) throw notFound("No such member");
+    return c.json({ member: (await folderMemberRows(db, folder.id)).find((x) => x.id === memberId)! }, 200);
+  });
+
+  api.openapi(removeFolderMember, async (c) => {
+    const { id, memberId } = c.req.valid("param");
+    const { folder } = await loadFolder(c, id, "edit");
+    const db = c.get("db");
+    const removed = await db.delete(folderMembers).where(and(eq(folderMembers.id, memberId), eq(folderMembers.folderId, folder.id))).returning({ id: folderMembers.id });
+    if (!removed.length) throw notFound("No such member");
+    await db.update(sites).set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` }).where(eq(sites.folderId, folder.id));
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.openapi(addStar, async (c) => {
+    const { type, id } = c.req.valid("json");
+    const db = c.get("db");
+    const user = c.get("user");
+    if (type === "folder") await loadFolder(c, id, "view");
+    else await requirePage(c, id, "view");
+    await db.insert(stars).values({ userId: user.id, itemType: type, itemId: id }).onConflictDoNothing();
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.openapi(removeStar, async (c) => {
+    const { type, id } = c.req.valid("param");
+    await c.get("db").delete(stars).where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, type), eq(stars.itemId, id)));
+    return c.json({ ok: true as const }, 200);
+  });
+}

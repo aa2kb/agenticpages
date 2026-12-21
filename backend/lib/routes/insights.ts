@@ -1,0 +1,397 @@
+/**
+ * Workspace insights for admins: Visitors (people outside the team who were invited to, opened or commented on
+ * pages) and Analytics (views, readers, people and comments). Plus one page's numbers for its editors.
+ * Views come from the page viewer (lib/routes/viewer.ts). See docs/features/team-workspaces.md.
+ */
+import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { comments, pageViewDays, pageVisits, readers, siteShares, sites, users, workspaceMembers, type Site } from "../../db/schema";
+import type { Db } from "../helpers/db";
+import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
+import { notFound } from "../helpers/errors";
+import { requirePage } from "../services/sites";
+import { viewerUrl } from "../services/siteviews";
+import { displayName, requireWsAdmin, wsParam } from "../services/workspaces";
+import type { AppEnv } from "../types";
+
+const PageRef = z.object({ id: z.string(), name: z.string(), subdomain: z.string(), viewerUrl: z.string().url() }).openapi("PageRef");
+const Days = z.enum(["7", "30", "90"]);
+
+const VisitorSchema = z
+  .object({
+    email: z.string(),
+    name: z.string().nullable(),
+    status: z.enum(["invited", "active"]).openapi({ description: "`invited`: has an invitation but never opened a page." }),
+    source: z.object({ type: z.enum(["invited", "verified", "comment"]), by: z.string().nullable().openapi({ description: "Who invited them." }) }),
+    lastPage: PageRef.nullable(),
+    pages: z.number().int().openapi({ description: "Pages opened." }),
+    views: z.number().int(),
+    comments: z.number().int(),
+    lastSeenAt: z.string().datetime().nullable(),
+    firstSeenAt: z.string().datetime().nullable(),
+  })
+  .openapi("Visitor");
+
+const listVisitors = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/visitors", operationId: "listVisitors", summary: "People outside the team who read your pages",
+  description: "Everyone outside the workspace who was invited to a page, verified their email to open one, or commented. Admins only.",
+  tags: ["Insights"], access: "user", cli: "visitors list", cliExample: "agenticpages visitors list --status active",
+  request: { params: wsParam, query: z.object({ status: z.enum(["invited", "active", "all"]).optional(), q: z.string().trim().max(100).optional() }) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        stats: z.object({ active: z.number().int(), invited: z.number().int(), pagesViewed: z.number().int(), views: z.number().int() }),
+        visitors: z.array(VisitorSchema),
+      }),
+    ),
+  },
+});
+
+const getVisitor = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/visitors/{email}", operationId: "getVisitor", summary: "One visitor's pages and comments", tags: ["Insights"], access: "user",
+  cli: "visitors get", cliExample: "agenticpages visitors get ana@client.com",
+  request: { params: wsParam.extend({ email: z.string().min(3).max(320).openapi({ param: { name: "email", in: "path" }, example: "ana@client.com" }) }) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        visitor: VisitorSchema,
+        pages: z.array(z.object({ page: PageRef, views: z.number().int(), lastAt: z.string().datetime().nullable(), comments: z.number().int(), invited: z.boolean() })),
+        recentComments: z.array(z.object({ id: z.string(), page: PageRef, body: z.string(), createdAt: z.string().datetime() })),
+      }),
+    ),
+  },
+});
+
+const Series = z.array(z.object({ day: z.string().openapi({ example: "2026-12-22" }), views: z.number().int(), visitors: z.number().int() }));
+
+const getWorkspaceAnalytics = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/analytics", operationId: "getWorkspaceAnalytics", summary: "Workspace analytics",
+  description: "Views and readers by day, top pages, the team's publishing, who reads (team, guests, anonymous) and comments by page. Admins only.",
+  tags: ["Insights"], access: "user", cli: "analytics workspace", cliExample: "agenticpages analytics workspace --days 30",
+  request: { params: wsParam, query: z.object({ days: Days.optional(), folder: z.string().max(64).optional() }) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        days: z.number().int(),
+        totals: z.object({ views: z.number().int(), visitors: z.number().int(), pages: z.number().int(), published: z.number().int().openapi({ description: "Pages created in the period." }), comments: z.number().int(), members: z.number().int(), activeMembers: z.number().int() }),
+        daily: Series,
+        topPages: z.array(z.object({ page: PageRef, views: z.number().int(), visitors: z.number().int(), comments: z.number().int() })),
+        people: z.array(z.object({ email: z.string(), name: z.string().nullable(), pages: z.number().int(), published: z.number().int(), views: z.number().int(), comments: z.number().int() })),
+        readerMix: z.object({ team: z.number().int(), guests: z.number().int(), anonymous: z.number().int() }),
+        commentsByPage: z.array(z.object({ page: PageRef, open: z.number().int(), resolved: z.number().int() })),
+      }),
+    ),
+  },
+});
+
+const getPageStats = defineOp({
+  method: "get", path: "/api/sites/{id}/stats", operationId: "getPageStats", summary: "A page's views, readers and comments", tags: ["Insights"], access: "user",
+  cli: "sites stats", cliExample: "agenticpages sites stats q3-review --days 30",
+  request: { params: z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") }), query: z.object({ days: Days.optional() }) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        days: z.number().int(),
+        totals: z.object({ views: z.number().int(), visitors: z.number().int(), comments: z.number().int(), openComments: z.number().int() }),
+        daily: Series,
+        readers: z.array(z.object({ email: z.string(), name: z.string().nullable(), team: z.boolean(), views: z.number().int(), lastAt: z.string().datetime() })),
+      }),
+    ),
+  },
+});
+
+// ---------------------------------------------------------------- helpers
+
+const dayOf = (d: Date) => d.toISOString().slice(0, 10);
+const since = (days: number) => dayOf(new Date(Date.now() - (days - 1) * 86_400_000));
+const pageRef = (env: AppEnv["Bindings"], s: Site) => ({ id: s.id, name: s.name, subdomain: s.subdomain, viewerUrl: viewerUrl(env, s) });
+
+function fillDays(days: number, rows: Array<{ day: string; views: number; visitors: number }>) {
+  const by = new Map(rows.map((r) => [r.day, r]));
+  return Array.from({ length: days }, (_, i) => {
+    const d = dayOf(new Date(Date.now() - (days - 1 - i) * 86_400_000));
+    const r = by.get(d);
+    return { day: d, views: Number(r?.views ?? 0), visitors: Number(r?.visitors ?? 0) };
+  });
+}
+
+async function wsSites(db: Db, workspaceId: string, folder?: string) {
+  const rows = await db.select().from(sites).where(and(eq(sites.workspaceId, workspaceId), eq(sites.status, "active")));
+  return folder ? rows.filter((s) => s.folderId === folder) : rows;
+}
+
+async function teamEmails(db: Db, workspaceId: string) {
+  const rows = await db
+    .select({ member: workspaceMembers, user: users })
+    .from(workspaceMembers)
+    .leftJoin(users, eq(users.id, workspaceMembers.userId))
+    .where(eq(workspaceMembers.workspaceId, workspaceId));
+  return rows;
+}
+
+/** Everyone outside the team with an invitation, a view or a comment on the workspace's pages. */
+async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string) {
+  const pages = await wsSites(db, workspaceId);
+  const ids = pages.map((p) => p.id);
+  const byId = new Map(pages.map((p) => [p.id, p]));
+  const team = new Set((await teamEmails(db, workspaceId)).map((r) => r.member.email.toLowerCase()));
+  const shares = ids.length ? await db.select().from(siteShares).where(inArray(siteShares.siteId, ids)) : [];
+  const visits = ids.length ? await db.select().from(pageVisits).where(inArray(pageVisits.siteId, ids)) : [];
+  const cms = ids.length
+    ? await db
+        .select({ email: sql<string>`lower(${comments.authorEmail})`, siteId: comments.siteId, createdAt: comments.createdAt })
+        .from(comments)
+        .where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt)))
+    : [];
+  type Acc = { email: string; invitedBy: string | null; invited: boolean; pages: Set<string>; views: number; comments: number; last: Date | null; first: Date | null; lastSite: string | null; commented: boolean };
+  const acc = new Map<string, Acc>();
+  const get = (email: string) => {
+    const e = email.toLowerCase();
+    let a = acc.get(e);
+    if (!a) acc.set(e, (a = { email: e, invitedBy: null, invited: false, pages: new Set(), views: 0, comments: 0, last: null, first: null, lastSite: null, commented: false }));
+    return a;
+  };
+  for (const s of shares) {
+    if (team.has(s.email.toLowerCase())) continue;
+    const a = get(s.email);
+    a.invited = true;
+    a.invitedBy ??= s.invitedBy;
+  }
+  for (const v of visits) {
+    if (team.has(v.email.toLowerCase())) continue;
+    const a = get(v.email);
+    a.pages.add(v.siteId);
+    a.views += v.views;
+    if (!a.last || v.lastAt > a.last) {
+      a.last = v.lastAt;
+      a.lastSite = v.siteId;
+    }
+    if (!a.first || v.firstAt < a.first) a.first = v.firstAt;
+  }
+  for (const cm of cms) {
+    if (team.has(cm.email)) continue;
+    const a = get(cm.email);
+    a.comments++;
+    a.commented = true;
+    if (!a.last || cm.createdAt > a.last) a.last = cm.createdAt;
+  }
+  const emails = [...acc.keys()];
+  const names = new Map<string, string | null>();
+  if (emails.length) {
+    for (const r of await db.select({ email: readers.email, name: readers.name }).from(readers).where(inArray(readers.email, emails))) names.set(r.email, r.name);
+    for (const u of await db.select().from(users).where(inArray(users.email, emails))) names.set(u.email.toLowerCase(), displayName(u) ?? names.get(u.email.toLowerCase()) ?? null);
+  }
+  const inviterIds = [...new Set([...acc.values()].map((a) => a.invitedBy).filter(Boolean))] as string[];
+  const inviters = new Map<string, string>();
+  if (inviterIds.length) for (const u of await db.select().from(users).where(inArray(users.id, inviterIds))) inviters.set(u.id, displayName(u) ?? u.email);
+  return [...acc.values()].map((a) => {
+    const lastSite = a.lastSite ? byId.get(a.lastSite) : undefined;
+    return {
+      email: a.email,
+      name: names.get(a.email) ?? null,
+      status: (a.views > 0 || a.commented ? "active" : "invited") as "active" | "invited",
+      source: a.invited ? { type: "invited" as const, by: a.invitedBy ? inviters.get(a.invitedBy) ?? null : null } : a.commented ? { type: "comment" as const, by: null } : { type: "verified" as const, by: null },
+      lastPage: lastSite ? pageRef(env, lastSite) : null,
+      pages: a.pages.size,
+      views: a.views,
+      comments: a.comments,
+      lastSeenAt: a.last?.toISOString() ?? null,
+      firstSeenAt: a.first?.toISOString() ?? null,
+    };
+  });
+}
+
+// ---------------------------------------------------------------- routes
+
+export function registerInsights(api: OpenAPIHono<AppEnv>) {
+  api.openapi(listVisitors, async (c) => {
+    const { ws: ref } = c.req.valid("param");
+    const { status = "all", q } = c.req.valid("query");
+    const { workspace } = await requireWsAdmin(c, ref);
+    const all = await visitorRows(c.get("db"), c.env, workspace.id);
+    const stats = {
+      active: all.filter((v) => v.status === "active").length,
+      invited: all.filter((v) => v.status === "invited").length,
+      pagesViewed: new Set(all.flatMap((v) => (v.lastPage ? [v.lastPage.id] : []))).size,
+      views: all.reduce((n, v) => n + v.views, 0),
+    };
+    const needle = q?.toLowerCase();
+    const visitors = all
+      .filter((v) => status === "all" || v.status === status)
+      .filter((v) => !needle || v.email.includes(needle) || (v.name ?? "").toLowerCase().includes(needle))
+      .sort((a, b) => (b.lastSeenAt ?? "").localeCompare(a.lastSeenAt ?? "") || a.email.localeCompare(b.email));
+    return c.json({ stats, visitors }, 200);
+  });
+
+  api.openapi(getVisitor, async (c) => {
+    const { ws: ref, email: raw } = c.req.valid("param");
+    const email = decodeURIComponent(raw).toLowerCase();
+    const db = c.get("db");
+    const { workspace } = await requireWsAdmin(c, ref);
+    const visitor = (await visitorRows(db, c.env, workspace.id)).find((v) => v.email === email);
+    if (!visitor) throw notFound("No such visitor");
+    const pages = await wsSites(db, workspace.id);
+    const byId = new Map(pages.map((p) => [p.id, p]));
+    const ids = pages.map((p) => p.id);
+    const visits = await db.select().from(pageVisits).where(and(eq(pageVisits.email, email), inArray(pageVisits.siteId, ids.length ? ids : ["-"])));
+    const shares = await db.select({ siteId: siteShares.siteId }).from(siteShares).where(and(eq(sql`lower(${siteShares.email})`, email), inArray(siteShares.siteId, ids.length ? ids : ["-"])));
+    const cms = await db
+      .select()
+      .from(comments)
+      .where(and(eq(sql`lower(${comments.authorEmail})`, email), inArray(comments.siteId, ids.length ? ids : ["-"]), isNull(comments.deletedAt)))
+      .orderBy(sql`${comments.createdAt} desc`);
+    const siteIds = new Set([...visits.map((v) => v.siteId), ...shares.map((s) => s.siteId), ...cms.map((m) => m.siteId)]);
+    const invited = new Set(shares.map((s) => s.siteId));
+    const out = [...siteIds]
+      .map((id) => {
+        const v = visits.find((x) => x.siteId === id);
+        return { page: pageRef(c.env, byId.get(id)!), views: v?.views ?? 0, lastAt: v?.lastAt.toISOString() ?? null, comments: cms.filter((m) => m.siteId === id).length, invited: invited.has(id) };
+      })
+      .sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
+    const recentComments = cms.slice(0, 10).map((m) => ({ id: m.id, page: pageRef(c.env, byId.get(m.siteId)!), body: m.body, createdAt: m.createdAt.toISOString() }));
+    return c.json({ visitor, pages: out, recentComments }, 200);
+  });
+
+  api.openapi(getWorkspaceAnalytics, async (c) => {
+    const { ws: ref } = c.req.valid("param");
+    const q = c.req.valid("query");
+    const days = Number(q.days ?? "30");
+    const db = c.get("db");
+    const { workspace } = await requireWsAdmin(c, ref);
+    const pages = await wsSites(db, workspace.id, q.folder);
+    const ids = pages.length ? pages.map((p) => p.id) : ["-"];
+    const byId = new Map(pages.map((p) => [p.id, p]));
+    const from = since(days);
+    const fromDate = new Date(`${from}T00:00:00Z`);
+    const viewRows = await db.select().from(pageViewDays).where(and(inArray(pageViewDays.siteId, ids), gte(pageViewDays.day, from)));
+    const team = await teamEmails(db, workspace.id);
+    const teamSet = new Set(team.map((r) => r.member.email.toLowerCase()));
+
+    const dayAgg = new Map<string, { views: number; visitors: Set<string> }>();
+    const pageAgg = new Map<string, { views: number; visitors: Set<string> }>();
+    const mix = { team: new Set<string>(), guests: new Set<string>(), anonymous: new Set<string>() };
+    const allVisitors = new Set<string>();
+    for (const r of viewRows) {
+      const d = dayAgg.get(r.day) ?? { views: 0, visitors: new Set() };
+      d.views += r.views;
+      d.visitors.add(r.visitor);
+      dayAgg.set(r.day, d);
+      const p = pageAgg.get(r.siteId) ?? { views: 0, visitors: new Set() };
+      p.views += r.views;
+      p.visitors.add(r.visitor);
+      pageAgg.set(r.siteId, p);
+      allVisitors.add(r.visitor);
+      (!r.known ? mix.anonymous : teamSet.has(r.visitor) ? mix.team : mix.guests).add(r.visitor);
+    }
+    const cms = await db.select().from(comments).where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt)));
+    const recentCms = cms.filter((m) => m.createdAt >= fromDate);
+    const cmByPage = new Map<string, number>();
+    for (const m of recentCms) cmByPage.set(m.siteId, (cmByPage.get(m.siteId) ?? 0) + 1);
+
+    const topPages = [...pageAgg.entries()]
+      .map(([id, a]) => ({ page: pageRef(c.env, byId.get(id)!), views: a.views, visitors: a.visitors.size, comments: cmByPage.get(id) ?? 0 }))
+      .sort((a, b) => b.views - a.views)
+      .slice(0, 10);
+
+    // The team: what each member published and how much their pages were read.
+    const people = team
+      .filter((r) => r.member.status === "active")
+      .map((r) => {
+        const own = pages.filter((p) => p.ownerId === r.member.userId);
+        return {
+          email: r.member.email,
+          name: displayName(r.user),
+          pages: own.length,
+          published: own.filter((p) => p.createdAt >= fromDate).length,
+          views: own.reduce((n, p) => n + (pageAgg.get(p.id)?.views ?? 0), 0),
+          comments: recentCms.filter((m) => m.authorEmail.toLowerCase() === r.member.email.toLowerCase()).length,
+        };
+      })
+      .sort((a, b) => b.views - a.views || b.pages - a.pages);
+
+    const roots = cms.filter((m) => !m.parentId);
+    const cbp = new Map<string, { open: number; resolved: number }>();
+    for (const m of roots) {
+      const e = cbp.get(m.siteId) ?? { open: 0, resolved: 0 };
+      if (m.resolvedAt) e.resolved++;
+      else e.open++;
+      cbp.set(m.siteId, e);
+    }
+    const commentsByPage = [...cbp.entries()]
+      .map(([id, e]) => ({ page: pageRef(c.env, byId.get(id)!), ...e }))
+      .sort((a, b) => b.open + b.resolved - (a.open + a.resolved))
+      .slice(0, 10);
+
+    const activeSince = await db
+      .select({ email: pageVisits.email })
+      .from(pageVisits)
+      .where(and(inArray(pageVisits.siteId, ids), gte(pageVisits.lastAt, fromDate)));
+    const activeMembers = new Set(activeSince.map((r) => r.email.toLowerCase()).filter((e) => teamSet.has(e)));
+    for (const p of pages) if (p.createdAt >= fromDate) {
+      const owner = team.find((r) => r.member.userId === p.ownerId);
+      if (owner) activeMembers.add(owner.member.email.toLowerCase());
+    }
+
+    return c.json(
+      {
+        days,
+        totals: {
+          views: viewRows.reduce((n, r) => n + r.views, 0),
+          visitors: allVisitors.size,
+          pages: pages.filter((p) => !p.archivedAt).length,
+          published: pages.filter((p) => p.createdAt >= fromDate).length,
+          comments: recentCms.length,
+          members: team.filter((r) => r.member.status === "active").length,
+          activeMembers: activeMembers.size,
+        },
+        daily: fillDays(days, [...dayAgg.entries()].map(([day, a]) => ({ day, views: a.views, visitors: a.visitors.size }))),
+        topPages,
+        people,
+        readerMix: { team: mix.team.size, guests: mix.guests.size, anonymous: mix.anonymous.size },
+        commentsByPage,
+      },
+      200,
+    );
+  });
+
+  api.openapi(getPageStats, async (c) => {
+    const { id } = c.req.valid("param");
+    const days = Number(c.req.valid("query").days ?? "30");
+    const db = c.get("db");
+    const { site } = await requirePage(c, id, "edit");
+    const from = since(days);
+    const rows = await db.select().from(pageViewDays).where(and(eq(pageViewDays.siteId, site.id), gte(pageViewDays.day, from)));
+    const dayAgg = new Map<string, { views: number; visitors: Set<string> }>();
+    const visitors = new Set<string>();
+    for (const r of rows) {
+      const d = dayAgg.get(r.day) ?? { views: 0, visitors: new Set() };
+      d.views += r.views;
+      d.visitors.add(r.visitor);
+      dayAgg.set(r.day, d);
+      visitors.add(r.visitor);
+    }
+    const cms = await db.select().from(comments).where(and(eq(comments.siteId, site.id), isNull(comments.deletedAt)));
+    const team = site.workspaceId ? new Set((await teamEmails(db, site.workspaceId)).map((r) => r.member.email.toLowerCase())) : new Set<string>();
+    const visits = await db.select().from(pageVisits).where(eq(pageVisits.siteId, site.id)).orderBy(sql`${pageVisits.lastAt} desc`).limit(50);
+    const emails = visits.map((v) => v.email);
+    const names = new Map<string, string | null>();
+    if (emails.length) {
+      for (const r of await db.select({ email: readers.email, name: readers.name }).from(readers).where(inArray(readers.email, emails))) names.set(r.email, r.name);
+      for (const u of await db.select().from(users).where(inArray(users.email, emails))) names.set(u.email.toLowerCase(), displayName(u));
+    }
+    return c.json(
+      {
+        days,
+        totals: {
+          views: rows.reduce((n, r) => n + r.views, 0),
+          visitors: visitors.size,
+          comments: cms.length,
+          openComments: cms.filter((m) => !m.parentId && !m.resolvedAt).length,
+        },
+        daily: fillDays(days, [...dayAgg.entries()].map(([day, a]) => ({ day, views: a.views, visitors: a.visitors.size }))),
+        readers: visits.map((v) => ({ email: v.email, name: names.get(v.email.toLowerCase()) ?? null, team: team.has(v.email.toLowerCase()), views: v.views, lastAt: v.lastAt.toISOString() })),
+      },
+      200,
+    );
+  });
+}

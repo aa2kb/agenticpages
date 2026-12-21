@@ -168,34 +168,58 @@ describe("hosts", () => {
   });
 });
 
-describe("injection", () => {
-  it("adds the head and body snippets only to HTML and only when enabled", async () => {
+describe("viewer frame", () => {
+  const nav = { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" };
+  const framed = { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate" };
+
+  it("sends a browser that opens a page directly to the viewer, keeping the path and query", async () => {
     const h = makeServeHarness();
-    await seedSite(h, { head: "<script>HEAD()</script>", body: "<div>BODY</div>", files: { "index.html": page("x"), "a.txt": "</body>" } });
-    const r = await fetchHost(h, HOST, "/");
-    expect(r.text.indexOf("HEAD()")).toBeLessThan(r.text.indexOf("</head>"));
-    expect(r.text.indexOf("BODY</div>")).toBeLessThan(r.text.indexOf("</body>"));
-    expect((await fetchHost(h, HOST, "/a.txt")).text).toBe("</body>");
-    expect(r.headers.get("etag")).toMatch(/^"[0-9a-f]{64}\.[0-9a-f]{12}"$/);
+    await seedSite(h, { files: { "index.html": page(), "deck.pdf": "x" } });
+    const r = await fetchHost(h, HOST, "/slides/2?x=1", { headers: nav });
+    expect(r.status).toBe(302);
+    expect(r.headers.get("location")).toBe("https://app.agenticpages.test/p/acme/slides/2?x=1");
+    // Files, scripts and the raw escape hatch are served as they are.
+    expect((await fetchHost(h, HOST, "/deck.pdf", { headers: nav })).status).toBe(200);
+    expect((await fetchHost(h, HOST, "/?ap_raw=1", { headers: nav })).status).toBe(200);
+    expect((await fetchHost(h, HOST, "/")).status).toBe(200);
   });
 
-  it("changes the ETag when the snippet changes and leaves the page alone when disabled", async () => {
-    const off = makeServeHarness();
-    const { site } = await seedSite(off, { head: "<b>x</b>" });
-    const a = await fetchHost(off, HOST, "/");
-    const { sites } = await import("../../db/schema");
-    const { eq } = await import("drizzle-orm");
-    await off.db.update(sites).set({ headContent: "<b>y</b>" }).where(eq(sites.id, site.id));
-    expect((await fetchHost(off, HOST, "/")).headers.get("etag")).not.toBe(a.headers.get("etag"));
-    await off.db.update(sites).set({ headEnabled: false }).where(eq(sites.id, site.id));
-    expect((await fetchHost(off, HOST, "/")).text).not.toContain("<b>");
+  it("adds the frame script only to HTML loaded in a frame, with its own ETag", async () => {
+    const h = makeServeHarness();
+    await seedSite(h, { files: { "index.html": page("x"), "a.txt": "</body>" } });
+    const plain = await fetchHost(h, HOST, "/");
+    expect(plain.text).not.toContain("/__ap/frame.js");
+    const inFrame = await fetchHost(h, HOST, "/", { headers: framed });
+    expect(inFrame.status).toBe(200);
+    expect(inFrame.text.indexOf("/__ap/frame.js")).toBeLessThan(inFrame.text.indexOf("</body>"));
+    expect(inFrame.headers.get("etag")).not.toBe(plain.headers.get("etag"));
+    expect(inFrame.headers.get("vary")).toContain("sec-fetch-dest");
+    expect((await fetchHost(h, HOST, "/a.txt", { headers: framed })).text).toBe("</body>");
   });
 
-  it("does not inject into a </body> inside a script", async () => {
+  it("serves the frame script, which only talks to the app", async () => {
     const h = makeServeHarness();
-    await seedSite(h, { body: "<i>B</i>", files: { "index.html": `<html><body><script>var s="</body>";</script></body></html>` } });
+    await seedSite(h);
+    const r = await fetchHost(h, HOST, "/__ap/frame.js");
+    expect(r.status).toBe(200);
+    expect(r.headers.get("content-type")).toContain("javascript");
+    expect(r.text).toContain('"https://app.agenticpages.test"');
+  });
+
+  it("no longer adds the old head and body snippets", async () => {
+    const h = makeServeHarness();
+    await seedSite(h, { head: "<script>HEAD()</script>", body: "<div>BODY</div>" });
     const r = await fetchHost(h, HOST, "/");
-    expect(r.text).toBe(`<html><body><script>var s="</body>";</script><i>B</i></body></html>`);
+    expect(r.text).not.toContain("HEAD()");
+    expect(r.text).not.toContain("BODY</div>");
+  });
+
+  it("lets only the app frame a private page", async () => {
+    const h = makeServeHarness();
+    await seedSite(h, { access: "private" });
+    const r = await fetchHost(h, HOST, "/", { headers: { accept: "text/html" } });
+    expect(r.status).toBe(401);
+    expect(r.headers.get("content-security-policy")).toContain("frame-ancestors 'self' https://app.agenticpages.test");
   });
 });
 

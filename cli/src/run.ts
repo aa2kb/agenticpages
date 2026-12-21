@@ -12,8 +12,10 @@ export const BIN = "agenticpages";
 const GROUP_TITLES: Record<string, string> = {
   login: "Account", logout: "Account", whoami: "Account", status: "Account", skill: "Account", keys: "Account", connect: "Account",
   doctor: "Account", completion: "Account",
-  publish: "Publish", sites: "Sites", shares: "Sites", viewers: "Sites", versions: "Versions and files", files: "Versions and files",
-  domains: "Domains", injection: "Snippets and analytics", analytics: "Snippets and analytics", approvals: "Admin", apps: "Admin", users: "Admin",
+  workspaces: "Workspaces", members: "Workspaces", activity: "Workspaces",
+  pages: "Browse and folders", dashboard: "Browse and folders", folders: "Browse and folders", stars: "Browse and folders",
+  publish: "Publish", sites: "Pages", shares: "Pages", viewers: "Pages", versions: "Versions and files", files: "Versions and files",
+  comments: "Comments", domains: "Domains", analytics: "Analytics", visitors: "Visitors", apps: "Admin", users: "Admin",
 };
 
 export function usageLine(cmd: Command): string {
@@ -46,7 +48,7 @@ export function mainHelp(style: Style, only?: string): string {
     groups.set(title, [...(groups.get(title) ?? []), c]);
   }
   const parts = [
-    only ? `${BIN} ${only}: commands` : `AgenticPages CLI ${VERSION}. Publish and manage static sites. Alias: ap.`,
+    only ? `${BIN} ${only}: commands` : `AgenticPages CLI ${VERSION}. Publish and share AI-made pages with your team. Alias: ap.`,
     "",
     `${style.dim("Usage:")} ${BIN} <command> [arguments] [options]`,
   ];

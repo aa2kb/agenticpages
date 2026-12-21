@@ -1,17 +1,20 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { domains, sites, versions, type Site } from "../../db/schema";
+import { domains, folders, sites, versions, workspaces, type Site } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { badRequest, conflict, forbidden } from "../helpers/errors";
+import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
 import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/reserved";
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
-import { requireSiteAccess, siteHost } from "../services/sites";
-import { SiteSchema, siteView } from "../services/siteviews";
+import { requirePage, requireSiteAccess, siteHost } from "../services/sites";
+import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView } from "../services/siteviews";
+import { atLeast, folderRole, loadAccess } from "../services/permissions";
+import { logActivity, resolveWorkspace } from "../services/workspaces";
+import type { Context } from "hono";
 import type { Db } from "../helpers/db";
 import type { AppEnv } from "../types";
 
-const AccessLevel = z.enum(["public", "gated", "private"]).openapi("AccessLevel", { description: "public: anyone. gated: any email that verifies a code. private: only listed emails." });
+const AccessLevel = AccessLevelSchema;
 const siteId = z.object({ id: idParam("id") });
 
 const slugify = (text: string) =>
@@ -45,6 +48,11 @@ const createSite = defineOp({
         subdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ example: "my-portfolio", description: "The address label. 3 to 63 letters, numbers or hyphens." }),
         description: z.string().trim().max(500).optional(),
         analyticsEnabled: z.boolean().optional().openapi({ description: "Default true." }),
+        workspaceId: z.string().max(64).optional().openapi({ description: "Workspace id or `current` (default)." }),
+        folderId: z.string().max(64).nullable().optional().openapi({ description: "Folder or drive to put it in. You need to be able to edit there." }),
+        kind: PageKindSchema.optional().openapi({ description: "Default website." }),
+        source: z.string().trim().toLowerCase().max(30).optional().openapi({ example: "claude" }),
+        accessLevel: AccessLevel.optional().openapi({ description: "Default private: only you (and members of its folder) until you share it." }),
       }),
     ),
   },
@@ -60,7 +68,8 @@ const listSites = defineOp({
   access: "user",
   cli: "sites list",
   cliExample: "agenticpages sites list --page 1 --limit 20",
-  request: { query: PageQuery.extend({ all: z.enum(["true", "false"]).optional().openapi({ description: "Admins only: list every user's sites." }) }) },
+  description: "Sites you own in the current workspace (or `workspace`). `all=true` lists every user's sites (platform admins only). Use `listPages` for the full directory.",
+  request: { query: PageQuery.extend({ all: z.enum(["true", "false"]).optional().openapi({ description: "Platform admins only: list every user's sites." }), workspace: z.string().max(64).optional().openapi({ description: "Workspace id or `current` (default)." }) }) },
   responses: { 200: jsonResponse(z.object({ sites: z.array(SiteSchema), page: PageMetaSchema })) },
 });
 
@@ -127,6 +136,9 @@ const updateSite = defineOp({
         description: z.string().trim().max(500).nullable().optional().openapi({ description: "`null` clears it." }),
         analyticsEnabled: z.boolean().optional(),
         sandbox: z.boolean().optional().openapi({ description: "Serve pages with a sandboxed Content-Security-Policy." }),
+        kind: PageKindSchema.optional(),
+        source: z.string().trim().toLowerCase().max(30).nullable().optional(),
+        folderId: z.string().max(64).nullable().optional().openapi({ description: "Move into a folder or drive (`null`: the workspace's top level)." }),
       }),
     ),
   },
@@ -156,9 +168,42 @@ const setAccess = defineOp({
   access: "user",
   cli: "sites access",
   cliExample: "agenticpages sites access st_a1b2c3d4e5f6g7h8 gated",
-  request: { params: siteId, body: jsonBody(z.object({ accessLevel: AccessLevel })) },
+  request: {
+    params: siteId,
+    body: jsonBody(
+      z.object({
+        accessLevel: AccessLevel,
+        audienceRole: z.enum(["view", "comment"]).optional().openapi({ description: "What the audience may do. Default: unchanged." }),
+        commentVisibility: z.enum(["all", "own"]).nullable().optional().openapi({ description: "Override the workspace's comment visibility for this page (`null`: follow the workspace)." }),
+      }),
+    ),
+  },
   responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
 });
+
+const archiveSite = defineOp({
+  method: "post", path: "/api/sites/{id}/archive", operationId: "archiveSite", summary: "Archive a page",
+  description: "Its link stops working for readers. Editors still see it under Archive and can restore it.", tags: ["Sites"], access: "user",
+  cli: "sites archive", cliExample: "agenticpages sites archive st_a1b2c3d4e5f6g7h8", request: { params: siteId }, responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
+});
+const restoreSite = defineOp({
+  method: "post", path: "/api/sites/{id}/restore", operationId: "restoreSite", summary: "Restore an archived page", description: "It goes back to the folder it was in, with the same link.",
+  tags: ["Sites"], access: "user", cli: "sites restore", request: { params: siteId }, responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
+});
+
+/** Checks the caller may put pages in a folder of the workspace; returns its id (or null for the top level). */
+async function folderForWrite(c: Context<AppEnv>, workspaceId: string, folderId: string | null | undefined, wsAdmin: boolean): Promise<string | null> {
+  if (!folderId) return null;
+  const db = c.get("db");
+  const [f] = await db.select().from(folders).where(and(eq(folders.id, folderId), eq(folders.workspaceId, workspaceId))).limit(1);
+  if (!f) throw notFound("No such folder in this workspace");
+  if (wsAdmin) return f.id;
+  const user = c.get("user");
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
+  const ctx = await loadAccess(db, ws ?? null, { userId: user.id, email: user.email });
+  if (!atLeast(folderRole(ctx, f.id), "edit")) throw forbidden("You can only view this folder");
+  return f.id;
+}
 
 export function registerSites(api: OpenAPIHono<AppEnv>) {
   api.openapi(createSite, async (c) => {
@@ -173,27 +218,34 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const taken = new HttpError409(label);
     const [clash] = await db.select({ id: domains.id }).from(domains).where(eq(domains.hostname, `${label}.${c.env.BASE_DOMAIN}`)).limit(1);
     if (clash) throw taken.err();
+    const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
+    const folderId = await folderForWrite(c, ws.workspace.id, body.folderId, ws.admin);
     const id = newId("st");
     let site: Site;
     try {
       [site] = await db
         .insert(sites)
-        .values({ id, ownerId: user.id, name: body.name ?? label, description: body.description ?? null, subdomain: label, activeVersion: 0, analyticsEnabled: body.analyticsEnabled ?? true })
+        .values({
+          id, ownerId: user.id, name: body.name ?? label, description: body.description ?? null, subdomain: label, activeVersion: 0, analyticsEnabled: body.analyticsEnabled ?? true,
+          workspaceId: ws.workspace.id, folderId, kind: body.kind ?? "website", source: body.source ?? (c.get("via") === "api_key" ? "cli" : null), accessLevel: body.accessLevel ?? "private",
+        })
         .returning() as [Site];
     } catch (e) {
       if (isUniqueError(e)) throw taken.err();
       throw e;
     }
     const [v0] = await db.insert(versions).values({ id: newId("vr"), siteId: id, version: 0, createdBy: user.id }).returning();
+    await logActivity(db, ws.workspace.id, user.email, "created a page", "page", id, site.name);
     return c.json({ site: siteView(c.env, site, v0) }, 201);
   });
 
   api.openapi(listSites, async (c) => {
-    const { page, limit, all } = c.req.valid("query");
+    const { page, limit, all, workspace } = c.req.valid("query");
     const user = c.get("user");
     if (all === "true" && !user.isAdmin) throw forbidden("Only admins can list every site");
     const db = c.get("db");
-    const where = and(eq(sites.status, "active"), all === "true" ? undefined : eq(sites.ownerId, user.id));
+    const wsId = all === "true" ? null : (await resolveWorkspace(c, workspace ?? "current")).workspace.id;
+    const where = and(eq(sites.status, "active"), all === "true" ? undefined : and(eq(sites.ownerId, user.id), eq(sites.workspaceId, wsId!)));
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(sites).where(where);
     const rows = await db.select().from(sites).where(where).orderBy(desc(sites.createdAt)).limit(limit).offset((page - 1) * limit);
     return c.json({ sites: rows.map((s) => siteView(c.env, s)), page: pageMeta(n, page, limit) }, 200);
@@ -238,30 +290,62 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const id = c.req.valid("param").id;
     // Other modules own fixed paths like /api/sites/available-domains; let them answer.
     if (!id.startsWith("st_")) return (await next()) as never;
-    const site = await requireSiteAccess(c, id);
+    const { site } = await requirePage(c, id, "view");
     return c.json({ site: siteView(c.env, site, await currentVersion(c.get("db"), site)) }, 200);
   });
 
   api.openapi(updateSite, async (c) => {
     const body = c.req.valid("json");
     if (Object.keys(body).length === 0) throw badRequest("Send at least one field to change");
-    const site = await requireSiteAccess(c, c.req.valid("param").id);
-    const [row] = await c.get("db").update(sites).set(body).where(eq(sites.id, site.id)).returning();
+    const { site, role } = await requirePage(c, c.req.valid("param").id, "edit");
+    const set: Partial<Site> = { ...body, folderId: undefined };
+    if (body.folderId !== undefined) {
+      if (!site.workspaceId) throw badRequest("This page isn't in a workspace");
+      set.folderId = await folderForWrite(c, site.workspaceId, body.folderId, role === "manage");
+    }
+    const [row] = await c.get("db").update(sites).set(set).where(eq(sites.id, site.id)).returning();
+    if (body.folderId !== undefined) await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "moved a page", "page", site.id, site.name);
     return c.json({ site: siteView(c.env, row!, await currentVersion(c.get("db"), row!)) }, 200);
   });
 
   api.openapi(deleteSite, async (c) => {
-    const site = await requireSiteAccess(c, c.req.valid("param").id);
+    const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
     await c.get("db").update(sites).set({ status: "deleted" }).where(eq(sites.id, site.id));
+    await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "deleted a page", "page", site.id, site.name);
     return c.json({ ok: true as const }, 200);
   });
 
   api.openapi(setAccess, async (c) => {
-    const { accessLevel } = c.req.valid("json");
-    const site = await requireSiteAccess(c, c.req.valid("param").id);
+    const { accessLevel, audienceRole, commentVisibility } = c.req.valid("json");
+    const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
+    const db = c.get("db");
+    if (site.workspaceId) {
+      const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
+      if (ws && !ws.clientAccess && (accessLevel === "public" || accessLevel === "gated")) throw forbidden("Client access is off in this workspace: pages can't be public or open to any email");
+      if (ws && accessLevel === "domain" && !(ws.domainVerifiedAt && ws.domainSharing)) throw badRequest("Verify the workspace's domain and turn on domain sharing first", "domain_sharing_off");
+    } else if (accessLevel === "workspace" || accessLevel === "domain") throw badRequest("This page isn't in a workspace");
     const changed = site.accessLevel !== accessLevel;
-    const [row] = await c.get("db").update(sites).set({ accessLevel, ...(changed ? { viewerEpoch: sql`${sites.viewerEpoch} + 1` } : {}) }).where(eq(sites.id, site.id)).returning();
+    const [row] = await db
+      .update(sites)
+      .set({ accessLevel, ...(audienceRole ? { audienceRole } : {}), ...(commentVisibility !== undefined ? { commentVisibility } : {}), ...(changed ? { viewerEpoch: sql`${sites.viewerEpoch} + 1` } : {}) })
+      .where(eq(sites.id, site.id))
+      .returning();
+    if (changed) await logActivity(db, site.workspaceId, c.get("user").email, `changed access to ${accessLevel}`, "page", site.id, site.name);
     return c.json({ site: siteView(c.env, row!, await currentVersion(c.get("db"), row!)) }, 200);
+  });
+
+  api.openapi(archiveSite, async (c) => {
+    const site = await requireSiteAccess(c, c.req.valid("param").id, "edit");
+    const [row] = await c.get("db").update(sites).set({ archivedAt: site.archivedAt ?? new Date(), viewerEpoch: sql`${sites.viewerEpoch} + 1` }).where(eq(sites.id, site.id)).returning();
+    await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "archived a page", "page", site.id, site.name);
+    return c.json({ site: siteView(c.env, row!) }, 200);
+  });
+
+  api.openapi(restoreSite, async (c) => {
+    const site = await requireSiteAccess(c, c.req.valid("param").id, "edit");
+    const [row] = await c.get("db").update(sites).set({ archivedAt: null }).where(eq(sites.id, site.id)).returning();
+    await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "restored a page", "page", site.id, site.name);
+    return c.json({ site: siteView(c.env, row!) }, 200);
   });
 }
 

@@ -76,12 +76,11 @@ agenticpages domains list my-site            # shows the DNS record to create
 agenticpages domains verify my-site
 \`\`\`
 
-Custom domains need an admin approval step and the user's own DNS change. Tell the user which record to add; you cannot change their DNS.
+A custom domain goes live after the user's own DNS change; there is no approval step. Tell the user which record to add; you cannot change their DNS. Run \`domains verify\` once they have added it.
 
 ## 6. Other tools
 
 - \`agenticpages sites list\`, \`sites get <site>\`, \`sites delete <site>\`
-- \`agenticpages injection set <site> --head head.html --head-on\`: add analytics or tracking snippets to every page
 - \`agenticpages analytics weekly <site>\`: visitors and pageviews
 - \`agenticpages keys list\`, \`keys revoke <id>\`
 - Run \`agenticpages --help\` or \`agenticpages <command> --help\` for every command and flag.

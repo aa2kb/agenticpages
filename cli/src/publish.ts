@@ -164,7 +164,12 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
   let created = false;
   if (!site) {
     try {
-      site = (await ctx.api.request<{ site: Site }>("POST", "/api/sites", { json: { name: found.name, ...(found.subdomain ? { subdomain: found.subdomain } : {}) } })).site;
+      site = (await ctx.api.request<{ site: Site }>("POST", "/api/sites", {
+        json: {
+          name: found.name, ...(found.subdomain ? { subdomain: found.subdomain } : {}),
+          accessLevel: ctx.str("access"), folderId: ctx.str("folder"), kind: ctx.str("kind"), source: ctx.str("source") ?? "cli", workspaceId: ctx.str("workspace"),
+        },
+      })).site;
     } catch (e) {
       if (e instanceof CliError && e.code === "name_taken") throw new CliError(e.message, { code: e.code, status: e.status, hint: "That address belongs to another site. To update a site of yours, pass its id or address with --site. To make a new one, pick another name." });
       throw e;

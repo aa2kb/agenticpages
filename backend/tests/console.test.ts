@@ -123,6 +123,16 @@ describe("other hosts are unaffected", () => {
     expect(seen.some((p) => p.startsWith("/_console"))).toBe(false);
   });
 
+  it("sends removed docs pages to their section with a 301", async () => {
+    const { get } = setup();
+    for (const [from, to] of [["/docs/injection", "/docs"], ["/docs/injection/", "/docs"], ["/docs/cli/injection", "/docs/cli"]]) {
+      const res = await get(`https://agenticpages.test${from}`);
+      expect(res!.status, from).toBe(301);
+      expect(res!.headers.get("location"), from).toBe(`https://agenticpages.test${to}`);
+    }
+    expect(await get("https://agenticpages.test/docs/domains")).toBeNull();
+  });
+
   it("serves user sites from the site server, not the console", async () => {
     const { get } = setup();
     const res = await get("https://nosuchsite.agenticpages.test/sites/abc");

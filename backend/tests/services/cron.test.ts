@@ -39,7 +39,7 @@ describe("cron endpoints", () => {
     expect((await h.db.select().from(domains)).filter((d) => d.dnsStatus === "active")).toHaveLength(3);
   });
 
-  it("skips rows waiting for approval and reports per-domain errors without stopping", async () => {
+  it("checks every pending certificate and reports per-domain errors without stopping", async () => {
     const h = makeHarness({ SAAS_MODE: "live", CF_SAAS_TOKEN: "t", CF_ZONE_ID: "z" });
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, admin.user.id);
@@ -51,7 +51,7 @@ describe("cron endpoints", () => {
     const owner = await h.user();
     const mine = await seedSite(h, owner.user.id);
     vi.stubGlobal("fetch", vi.fn(async () => ok("never")));
-    await h.call("POST", `/api/sites/${mine.id}/domains`, { key: owner.key, json: { fqdn: "waiting.example.com" } });
+    await h.call("POST", `/api/sites/${mine.id}/domains`, { key: owner.key, json: { fqdn: "c.example.com" } });
 
     vi.stubGlobal("fetch", vi.fn(async (url: string | URL | Request) => {
       if (String(url).endsWith("/cf1")) return new Response("{}", { status: 500 });
@@ -59,7 +59,7 @@ describe("cron endpoints", () => {
     }));
     try {
       const run = await processPendingCerts({ env: h.env, db: h.db });
-      expect(run).toMatchObject({ processed: 2, activated: 1, failed: 0 });
+      expect(run).toMatchObject({ processed: 3, activated: 2, failed: 0 });
       expect(run.errors).toHaveLength(1);
       expect(run.errors[0]).toMatch(/^a\.example\.com: /);
     } finally {

@@ -1,12 +1,13 @@
 /**
- * A site's extra addresses.
- * - organization: a name under the platform domain (`docs.agenticpages.dev`). Active as soon as it is approved.
+ * A site's extra addresses. Teams manage their own pages, so a request is live at once: there is no approval step.
+ * - organization: a name under the platform domain (`docs.agenticpages.dev`). Active as soon as it is added.
  * - custom: the customer's own domain (`docs.example.com`). Needs a certificate from Cloudflare for SaaS, so it walks
- *   pending_dns -> pending_cert -> active.
- * Everyone but an admin needs an admin's approval first (`pending_approval`); nothing is sent to Cloudflare before that.
+ *   pending_dns -> pending_cert -> active, and goes live once the user has made the DNS change.
+ * New rows are saved as `approved`. Rows left `pending_approval` (or `rejected`) by the old approval step are never
+ * served or checked; their owner can remove them.
  */
-import { and, asc, count, desc, eq, inArray, ne, sql } from "drizzle-orm";
-import { domains, sites, users, type Domain, type Site, type User } from "../../db/schema";
+import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { domains, sites, type Domain, type Site, type User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
@@ -110,7 +111,7 @@ async function assertHostFree(ctx: DomainContext, hostname: string, type: "organ
   return existing;
 }
 
-/** Sites list: hidden rows (removed while waiting for approval) are not shown. */
+/** A site's domains. Rows hidden by their owner (an old approval-era behaviour) are not shown. */
 export async function listSiteDomains(db: Db, siteId: string) {
   return db.select().from(domains).where(and(eq(domains.siteId, siteId), eq(domains.deletedByUser, false))).orderBy(asc(domains.createdAt), asc(domains.id));
 }
@@ -126,12 +127,11 @@ export async function addDomain(ctx: DomainContext, site: Site, user: User, inpu
     .where(and(eq(domains.siteId, site.id), eq(domains.deletedByUser, false), ne(domains.approvalStatus, "rejected")));
   if ((n ?? 0) >= MAX_DOMAINS_PER_SITE) throw conflict(`A site can have up to ${MAX_DOMAINS_PER_SITE} domains`, "domain_limit");
 
-  const approved = user.isAdmin;
-  let dnsStatus: Domain["dnsStatus"] = target.type === "organization" ? (approved ? "active" : "pending") : "pending_dns";
+  let dnsStatus: Domain["dnsStatus"] = target.type === "organization" ? "active" : "pending_dns";
   let cfHostnameId: string | null = null;
   let sslStatus: string | null = null;
   let verificationErrors: string | null = null;
-  if (approved && target.type === "custom") {
+  if (target.type === "custom") {
     // Cloudflare first: when it refuses, nothing is saved.
     const state = await saasClient(env, ctx.fetch).create(target.hostname);
     cfHostnameId = state.id;
@@ -152,10 +152,10 @@ export async function addDomain(ctx: DomainContext, site: Site, user: User, inpu
       hostname: target.hostname,
       type: target.type,
       dnsStatus,
-      approvalStatus: approved ? "approved" : "pending_approval",
+      approvalStatus: "approved",
       requestedBy: user.id,
-      approvedBy: approved ? user.id : null,
-      approvedAt: approved ? now : null,
+      approvedBy: user.id,
+      approvedAt: now,
       cfHostnameId,
       sslStatus,
       verificationErrors,
@@ -169,61 +169,16 @@ async function getDomain(db: Db, id: string) {
   return row;
 }
 
-export async function approveDomain(ctx: DomainContext, id: string, admin: User) {
-  const { db, env } = ctx;
-  const row = await getDomain(db, id);
-  if (!row) throw notFound("No such domain request");
-  if (row.approvalStatus !== "pending_approval" || row.deletedByUser) throw conflict("This request is not waiting for approval", "not_pending");
-
-  let patch: Partial<Domain> = { dnsStatus: "active" };
-  if (row.type === "organization") {
-    const label = row.subdomain;
-    const [site] = await db.select({ id: sites.id }).from(sites).where(eq(sites.subdomain, label)).limit(1);
-    if (site) throw conflict("That name is already in use", "domain_taken");
-    if (await dnsRecordExists(env, row.hostname, ctx.fetch)) throw conflict("That name is already in use", "domain_taken");
-  } else {
-    const state = await saasClient(env, ctx.fetch).create(row.hostname);
-    patch = { cfHostnameId: state.id, sslStatus: state.sslStatus, dnsStatus: dnsStatusFor(state), verificationErrors: metaFromState(state) };
-  }
-  const [updated] = await db
-    .update(domains)
-    .set({ ...patch, approvalStatus: "approved", approvedBy: admin.id, approvedAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(domains.id, id), eq(domains.approvalStatus, "pending_approval")))
-    .returning();
-  if (!updated) throw conflict("This request is not waiting for approval", "not_pending");
-  return updated;
-}
-
-export async function rejectDomain(db: Db, id: string, admin: User) {
-  const row = await getDomain(db, id);
-  if (!row) throw notFound("No such domain request");
-  if (row.approvalStatus !== "pending_approval" || row.deletedByUser) throw conflict("This request is not waiting for approval", "not_pending");
-  const [updated] = await db
-    .update(domains)
-    .set({ approvalStatus: "rejected", approvedBy: admin.id, approvedAt: new Date(), updatedAt: new Date() })
-    .where(and(eq(domains.id, id), eq(domains.approvalStatus, "pending_approval")))
-    .returning();
-  if (!updated) throw conflict("This request is not waiting for approval", "not_pending");
-  return updated;
-}
-
-/**
- * Removes a domain from a site. A request still waiting for approval is only hidden (admins keep seeing it, marked
- * as removed by the user); everything else is deleted, and a custom hostname is released at Cloudflare first.
- */
+/** Removes a domain from a site. A custom hostname is released at Cloudflare first. */
 export async function removeDomain(ctx: DomainContext, siteId: string, domainId: string) {
   const { db, env } = ctx;
   const row = await getDomain(db, domainId);
   if (!row || row.siteId !== siteId || row.deletedByUser) throw notFound("No such domain");
-  if (row.approvalStatus === "pending_approval") {
-    await db.update(domains).set({ deletedByUser: true, updatedAt: new Date() }).where(eq(domains.id, row.id));
-    return;
-  }
   if (row.cfHostnameId) await saasClient(env, ctx.fetch).remove(row.cfHostnameId);
   await db.delete(domains).where(eq(domains.id, row.id));
 }
 
-/** Re-reads one approved custom domain from Cloudflare and saves what changed. Returns the new row. */
+/** Re-reads one custom domain from Cloudflare and saves what changed. Returns the new row. */
 async function refreshCustom(ctx: DomainContext, row: Domain): Promise<Domain> {
   if (!row.cfHostnameId) return row;
   const state = await saasClient(ctx.env, ctx.fetch).get(row.cfHostnameId, row.sslStatus);
@@ -240,7 +195,7 @@ export async function verifySiteDomains(ctx: DomainContext, siteId: string) {
   const rows = await listSiteDomains(ctx.db, siteId);
   const out: Domain[] = [];
   for (const row of rows) {
-    if (row.approvalStatus !== "approved") out.push(row);
+    if (row.approvalStatus !== "approved") out.push(row); // left from the old approval step: nothing to check
     else if (row.type === "organization" && row.dnsStatus !== "active") {
       const [u] = await ctx.db.update(domains).set({ dnsStatus: "active", updatedAt: new Date() }).where(eq(domains.id, row.id)).returning();
       out.push(u ?? row);
@@ -252,7 +207,7 @@ export async function verifySiteDomains(ctx: DomainContext, siteId: string) {
 
 export type CertRun = { processed: number; activated: number; failed: number; errors: string[] };
 
-/** Cron: checks approved custom domains that are not active yet, oldest check first. */
+/** Cron: checks custom domains that are not active yet, oldest check first. */
 export async function processPendingCerts(ctx: DomainContext): Promise<CertRun> {
   const rows = await ctx.db
     .select()
@@ -274,21 +229,4 @@ export async function processPendingCerts(ctx: DomainContext): Promise<CertRun> 
     }
   }
   return run;
-}
-
-export type ApprovalStatusFilter = "pending_approval" | "approved" | "rejected" | "all";
-
-export async function listApprovals(db: Db, filter: ApprovalStatusFilter, page: number, limit: number) {
-  const where = filter === "all" ? undefined : eq(domains.approvalStatus, filter);
-  const [{ total }] = await db.select({ total: count() }).from(domains).where(where);
-  const rows = await db
-    .select({ domain: domains, siteName: sites.name, siteSubdomain: sites.subdomain, requestedByEmail: users.email })
-    .from(domains)
-    .innerJoin(sites, eq(sites.id, domains.siteId))
-    .leftJoin(users, eq(users.id, domains.requestedBy))
-    .where(where)
-    .orderBy(sql`case when ${domains.approvalStatus} = 'pending_approval' and ${domains.deletedByUser} = 0 then 0 else 1 end`, desc(domains.createdAt), desc(domains.id))
-    .limit(limit)
-    .offset((page - 1) * limit);
-  return { total: total ?? 0, rows };
 }

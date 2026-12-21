@@ -3,6 +3,7 @@ import { users, type User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { newId } from "../helpers/ids";
 import type { Bindings } from "../types";
+import { onSignIn } from "./workspaces";
 
 export type Identity = { clerkId: string; email: string; firstName?: string | null; lastName?: string | null; imageUrl?: string | null };
 
@@ -20,14 +21,18 @@ export async function upsertUser(db: Db, env: Pick<Bindings, "ADMIN_EMAILS">, wh
       .set({ email, firstName: who.firstName ?? null, lastName: who.lastName ?? null, profileImageUrl: who.imageUrl ?? null, deleted: false, ...(makeAdmin ? { isAdmin: true } : {}) })
       .where(eq(users.id, existing.id))
       .returning();
-    return updated!;
+    await onSignIn(db, updated!);
+    return (await reload(db, updated!.id)) ?? updated!;
   }
   const [created] = await db
     .insert(users)
     .values({ id: newId("us"), clerkId: who.clerkId, email, firstName: who.firstName ?? null, lastName: who.lastName ?? null, profileImageUrl: who.imageUrl ?? null, isAdmin: makeAdmin })
     .returning();
-  return created!;
+  await onSignIn(db, created!);
+  return (await reload(db, created!.id)) ?? created!;
 }
+
+const reload = async (db: Db, id: string) => (await db.select().from(users).where(eq(users.id, id)).limit(1))[0];
 
 /** Public shape of a user. */
 export const userView = (u: User) => ({
@@ -37,5 +42,6 @@ export const userView = (u: User) => ({
   lastName: u.lastName,
   profileImageUrl: u.profileImageUrl,
   isAdmin: u.isAdmin,
+  currentWorkspaceId: u.currentWorkspaceId,
   createdAt: u.createdAt.toISOString(),
 });

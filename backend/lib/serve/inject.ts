@@ -1,5 +1,6 @@
 /**
- * Adds a site's head and body snippets to an HTML page while serving. The page in storage is never changed.
+ * Adds our own markup (the page viewer's frame script) to an HTML page while serving. The page in storage is never
+ * changed. Owners can no longer add their own head or body snippets.
  * A small scanner finds the real `</head>` and `</body>` tags: it skips comments and the contents of script, style,
  * textarea and title, so a `</body>` inside a script string is not mistaken for the tag.
  * (HTMLRewriter would also work in the Worker, but it isn't available in the Node test runner, and one code path
@@ -45,7 +46,7 @@ function scan(html: string): Found {
   return { headClose, bodyClose, headOpenEnd };
 }
 
-/** The page with the snippets added. Empty snippets change nothing. */
+/** The page with `head` added before </head> and `body` before </body>. Empty strings change nothing. */
 export function injectSnippets(html: string, head: string, body: string): string {
   if (!head && !body) return html;
   const { headClose, bodyClose, headOpenEnd } = scan(html);

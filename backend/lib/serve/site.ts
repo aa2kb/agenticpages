@@ -2,18 +2,19 @@
  * Answers every request for a user host: `<site>.agenticpages.dev`, an alias on the platform domain, or a customer
  * domain. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
  */
-import { and, eq, inArray } from "drizzle-orm";
-import { domains, files, sites, versions, type FileRow, type Site, type Version } from "../../db/schema";
+import { and, eq, inArray, isNull } from "drizzle-orm";
+import { domains, files, sites, versions, viewerActivity, type FileRow, type Site, type Version } from "../../db/schema";
 import { createDb, type Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
-import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
-import { randomSecret } from "../helpers/ids";
+import { signToken, verifyToken } from "../helpers/hash";
+import { newId, randomSecret } from "../helpers/ids";
 import { contentTypeFor, isHtml } from "../helpers/mime";
 import { isHiddenEntry, normalizePath } from "../helpers/paths";
 import { isReservedLabel } from "../helpers/reserved";
 import type { HostKind } from "../helpers/hosts";
 import type { Bindings } from "../types";
-import { decide } from "./access";
+import { decide, viewerCookie } from "./access";
+import { FRAME_TAG, frameScript } from "./frame";
 import { recordHit } from "./analytics";
 import { handleGate } from "./gate";
 import { injectSnippets } from "./inject";
@@ -41,7 +42,7 @@ function plain(env: Bindings, kind: ErrorKind, extra: Record<string, string> = {
 async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Site | null> {
   if (host.kind === "site") {
     if (isReservedLabel(host.label)) return null;
-    const [site] = await db.select().from(sites).where(and(eq(sites.subdomain, host.label), eq(sites.status, "active"))).limit(1);
+    const [site] = await db.select().from(sites).where(and(eq(sites.subdomain, host.label), eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
     if (site) return site;
   }
   const [row] = await db
@@ -52,9 +53,10 @@ async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Si
       and(
         eq(domains.hostname, hostname),
         eq(domains.dnsStatus, "active"),
-        eq(domains.approvalStatus, "approved"),
+        eq(domains.approvalStatus, "approved"), // rows left from the old approval step stay unserved
         eq(domains.deletedByUser, false),
         eq(sites.status, "active"),
+        isNull(sites.archivedAt),
       ),
     )
     .limit(1);
@@ -70,6 +72,10 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   try {
     if (url.pathname.startsWith("/__ap/")) return await internal(request, env, db, site, url);
     if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
+    if (host.kind === "site" && opensInViewer(request, url)) {
+      const to = `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
+      return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", vary: "sec-fetch-dest" } });
+    }
 
     const decision = await decide(env, db, request, site);
     if (decision === "forbidden") return plain(env, "forbidden");
@@ -84,6 +90,22 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   }
 }
 
+/**
+ * A person opening a page of a platform address in a browser tab goes to the page viewer in the app (header and
+ * comments around the page). Frames, scripts, files and tools such as curl keep getting the page itself; so do
+ * customer domains. See docs/features/team-workspaces.md ("Page viewer").
+ */
+function opensInViewer(request: Request, url: URL): boolean {
+  if (request.method !== "GET") return false;
+  if (request.headers.get("sec-fetch-dest") !== "document" || request.headers.get("sec-fetch-mode") !== "navigate") return false;
+  if (url.searchParams.has("ap_raw")) return false;
+  const last = url.pathname.split("/").pop() ?? "";
+  return !last.includes(".") || /\.html?$/i.test(last);
+}
+
+/** Pages that are not public may only be framed by the app's page viewer. */
+const frameAncestors = (env: Bindings) => `frame-ancestors 'self' ${new URL(env.APP_URL).origin}`;
+
 function signInResponse(request: Request, env: Bindings, site: Site): Response {
   const wantsPage = request.method === "GET" && (request.headers.get("accept") ?? "").includes("text/html");
   if (!wantsPage) {
@@ -93,14 +115,14 @@ function signInResponse(request: Request, env: Bindings, site: Site): Response {
     });
   }
   const nonce = randomSecret(16);
-  const html = gatePage({ siteName: site.name, accessLevel: site.accessLevel === "private" ? "private" : "gated", nonce, baseUrl: env.PUBLIC_URL });
+  const html = gatePage({ siteName: site.name, accessLevel: site.accessLevel === "gated" ? "gated" : "private", nonce, baseUrl: env.PUBLIC_URL });
   return new Response(html, {
     status: 401,
     headers: {
       ...BASE_HEADERS,
       "content-type": "text/html; charset=utf-8",
       "cache-control": "no-store",
-      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'`,
+      "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; script-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; ${frameAncestors(env)}`,
     },
   });
 }
@@ -109,7 +131,33 @@ async function internal(request: Request, env: Bindings, db: Db, site: Site, url
   const rest = url.pathname.slice("/__ap/".length);
   if (rest.startsWith("gate/")) return handleGate(rest.slice("gate/".length), { env, db, request, site });
   if (rest === "file") return signedFile(request, env, db, site, url);
+  if (rest === "enter") return enter(request, env, db, site, url);
+  if (rest === "frame.js") {
+    return new Response(frameScript(new URL(env.APP_URL).origin), {
+      headers: { ...BASE_HEADERS, "content-type": "text/javascript; charset=utf-8", "cache-control": "public, max-age=300" },
+    });
+  }
   return plain(env, "not_found");
+}
+
+type EnterClaims = { t: "enter"; sid: string; em: string; ep: number; exp: number };
+
+/**
+ * The page viewer's hand-off: the app checked who the reader is and that they may see this page, and signed a
+ * two-minute token. Here it becomes this host's own viewer cookie, then the frame goes on to the page.
+ */
+async function enter(request: Request, env: Bindings, db: Db, site: Site, url: URL): Promise<Response> {
+  if (request.method !== "GET") return plain(env, "method_not_allowed", { allow: "GET" });
+  const token = url.searchParams.get("t");
+  const claims = env.TOKEN_ENCRYPTION_KEY && token ? await verifyToken<EnterClaims>(env.TOKEN_ENCRYPTION_KEY, token) : null;
+  if (!claims || claims.t !== "enter" || claims.sid !== site.id || claims.ep !== site.viewerEpoch || claims.exp < Date.now()) return plain(env, "forbidden");
+  const wanted = url.searchParams.get("to") ?? "/";
+  const to = wanted.startsWith("/") && !wanted.startsWith("//") && !wanted.includes("\\") ? wanted : "/";
+  await db.insert(viewerActivity).values({ id: newId("va"), email: claims.em, siteId: site.id });
+  return new Response(null, {
+    status: 302,
+    headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", "set-cookie": await viewerCookie(env, request, site, claims.em) },
+  });
 }
 
 // ---------------------------------------------------------------- files
@@ -187,7 +235,7 @@ function presentation(env: Bindings, site: Site, version: Version, file: FileRow
         ...BASE_HEADERS,
         "content-type": "text/html; charset=utf-8",
         "cache-control": "private, no-store",
-        "content-security-policy": "default-src 'none'; style-src 'unsafe-inline'; frame-src https://view.officeapps.live.com; frame-ancestors 'none'",
+        "content-security-policy": `default-src 'none'; style-src 'unsafe-inline'; frame-src https://view.officeapps.live.com; ${frameAncestors(env)}`,
       },
     });
   })();
@@ -261,13 +309,15 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
   const status = opt.status ?? 200;
   const type = file.contentType || contentTypeFor(file.path);
   const html = isHtml(file.path) || type.startsWith("text/html");
-  const injecting = html && ((site.headEnabled && site.headContent) || (site.bodyEnabled && site.bodyContent)) && file.size <= MAX_INJECT_BYTES;
-  const head = injecting && site.headEnabled ? site.headContent : "";
-  const body = injecting && site.bodyEnabled ? site.bodyContent : "";
+  // Owner snippets are gone (old stored ones are never applied). Only our frame script is added, and only when the
+  // page loads inside the app's page viewer.
+  const framed = request.headers.get("sec-fetch-dest") === "iframe";
+  const injecting = html && framed && file.size <= MAX_INJECT_BYTES;
   const isPublic = site.accessLevel === "public" && !opt.forcePrivate;
 
   const headers = new Headers({ ...BASE_HEADERS, "content-type": type, "accept-ranges": injecting ? "none" : "bytes" });
-  headers.set("etag", injecting ? `"${file.hash}.${(await sha256Hex(`${head}\0${body}`)).slice(0, 12)}"` : `"${file.hash}"`);
+  headers.set("etag", injecting ? `"${file.hash}.f1"` : `"${file.hash}"`);
+  if (html) headers.set("vary", "sec-fetch-dest");
   // HTML is always revalidated, so a new version or a rollback shows at once. Other files may be reused for a minute.
   // "no-cache" (not "max-age=0"): it also keeps the host app's page cache, which serves prerendered paths such as "/",
   // from storing a site's page and serving it after a publish or rollback.
@@ -275,7 +325,8 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
   headers.set("cache-control", !isPublic ? "private, no-cache" : html ? "public, no-cache" : "public, max-age=60, must-revalidate");
   if (/\.pdf$/i.test(file.path)) headers.set("content-disposition", "inline");
   if (opt.attachment) headers.set("content-disposition", "inline");
-  if (site.sandbox) headers.set("content-security-policy", SANDBOX);
+  const csp = [site.sandbox ? SANDBOX : "", html && !isPublic ? frameAncestors(env) : ""].filter(Boolean).join("; ");
+  if (csp) headers.set("content-security-policy", csp);
 
   if (status === 200 && etagMatches(request.headers.get("if-none-match"), headers.get("etag")!)) {
     return new Response(null, { status: 304, headers });
@@ -286,7 +337,7 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
   if (injecting) {
     const stream = await blobBody(env, ctx, site, file);
     if (!stream) return plain(env, "server_error");
-    const text = injectSnippets(await new Response(stream).text(), head, body);
+    const text = injectSnippets(await new Response(stream).text(), FRAME_TAG, "");
     if (request.method === "HEAD") return new Response(null, { status, headers });
     return new Response(text, { status, headers });
   }

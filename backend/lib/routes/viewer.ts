@@ -1,0 +1,317 @@
+/**
+ * The page viewer (`app.<base>/p/<name>`): who is reading, whether they may open the page, the frame address,
+ * the workspace header and the comments switch. Also reader sign-in: people without an account verify their email
+ * with a code on the app host so they can open shared pages and comment. See docs/features/team-workspaces.md.
+ */
+import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
+import type { Context } from "hono";
+import { deleteCookie, getCookie, setCookie } from "hono/cookie";
+import type { OpenAPIHono } from "@hono/zod-openapi";
+import { comments, pageViewDays, pageVisits, readerCodes, readers, sites, users, workspaces, type Site, type Workspace } from "../../db/schema";
+import type { Db } from "../helpers/db";
+import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { HttpError, badRequest, notFound } from "../helpers/errors";
+import { sha256Hex, signToken, timingSafeEqual, verifyToken } from "../helpers/hash";
+import { newId } from "../helpers/ids";
+import { clientIp, limitRequest } from "../helpers/ratelimit";
+import { OkSchema } from "../helpers/schemas";
+import { assertSameOrigin } from "../middleware/auth";
+import { sendEmail } from "../services/email";
+import { atLeast, pageRole, type PageRole } from "../services/permissions";
+import { siteUrl } from "../services/sites";
+import { PageKindSchema, viewerUrl } from "../services/siteviews";
+import { displayName } from "../services/workspaces";
+import type { AppEnv } from "../types";
+
+const READER_DAYS = 30;
+const CODE_MINUTES = 10;
+const MAX_ATTEMPTS = 5;
+const ENTER_SECONDS = 120;
+const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
+
+export const readerCookieName = (appUrl: string) => (appUrl.startsWith("https:") ? "__Host-ap_reader" : "ap_reader");
+
+type ReaderClaims = { t: "reader"; em: string; ep: number; exp: number };
+
+export type Identity =
+  | { kind: "user"; userId: string; email: string; name: string | null; platformAdmin: boolean }
+  | { kind: "reader"; userId: null; email: string; name: string | null; platformAdmin: false }
+  | { kind: "anonymous"; userId: null; email: null; name: null; platformAdmin: false };
+
+const ANONYMOUS: Identity = { kind: "anonymous", userId: null, email: null, name: null, platformAdmin: false };
+
+/** The signed-in user (API key or console session), else a verified reader (cookie on the app host), else nobody. */
+export async function identify(c: Context<AppEnv>): Promise<Identity> {
+  const user = c.get("user");
+  if (user) return { kind: "user", userId: user.id, email: user.email.toLowerCase(), name: displayName(user), platformAdmin: user.isAdmin };
+  const key = c.env.TOKEN_ENCRYPTION_KEY;
+  const value = getCookie(c, readerCookieName(c.env.APP_URL));
+  if (!key || !value) return ANONYMOUS;
+  const claims = await verifyToken<ReaderClaims>(key, value);
+  if (!claims || claims.t !== "reader" || claims.exp < Date.now()) return ANONYMOUS;
+  const [row] = await c.get("db").select().from(readers).where(eq(readers.email, claims.em)).limit(1);
+  if (!row || row.epoch !== claims.ep) return ANONYMOUS;
+  return { kind: "reader", userId: null, email: row.email, name: row.name, platformAdmin: false };
+}
+
+export const whoOf = (id: Identity) => ({ userId: id.userId, email: id.email, platformAdmin: id.platformAdmin });
+
+/** A page by its name, if it is live (not deleted, suspended or archived). */
+export async function liveSiteByLabel(db: Db, label: string): Promise<Site | null> {
+  const [site] = await db
+    .select()
+    .from(sites)
+    .where(and(eq(sites.subdomain, label.toLowerCase()), eq(sites.status, "active"), isNull(sites.archivedAt)))
+    .limit(1);
+  return site ?? null;
+}
+
+export async function workspaceOf(db: Db, site: Pick<Site, "workspaceId">): Promise<Workspace | null> {
+  if (!site.workspaceId) return null;
+  const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
+  return ws ?? null;
+}
+
+/** Workspace setting with the page's own override. */
+export const commentVisibilityFor = (site: Site, ws: Workspace | null) => site.commentVisibility ?? ws?.commentVisibility ?? "all";
+
+const day = (d = new Date()) => d.toISOString().slice(0, 10);
+
+async function track(c: Context<AppEnv>, site: Site, ws: Workspace | null, who: Identity) {
+  const db = c.get("db");
+  const now = new Date();
+  if (who.email) {
+    await db
+      .insert(pageVisits)
+      .values({ siteId: site.id, email: who.email, views: 1, firstAt: now, lastAt: now })
+      .onConflictDoUpdate({ target: [pageVisits.siteId, pageVisits.email], set: { views: sql`${pageVisits.views} + 1`, lastAt: now } });
+  }
+  if (ws && !ws.analyticsEnabled) return;
+  // Anonymous readers count once a day per network and browser, without storing either.
+  const visitor = who.email ?? `anon:${(await sha256Hex(`${day(now)}|${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)).slice(0, 16)}`;
+  await db
+    .insert(pageViewDays)
+    .values({ siteId: site.id, day: day(now), visitor, known: Boolean(who.email), views: 1 })
+    .onConflictDoUpdate({ target: [pageViewDays.siteId, pageViewDays.day, pageViewDays.visitor], set: { views: sql`${pageViewDays.views} + 1` } });
+}
+
+// ---------------------------------------------------------------- operations
+
+const MeSchema = z
+  .object({ kind: z.enum(["user", "reader", "anonymous"]), email: z.string().nullable(), name: z.string().nullable() })
+  .openapi("Viewer", { description: "Who is reading: a signed-in user, a verified reader (email only), or nobody yet." });
+
+const ViewSchema = z
+  .object({
+    access: z.enum(["allow", "sign_in", "forbidden"]).openapi({ description: "`sign_in`: verify an email first. `forbidden`: this email has no access." }),
+    role: z.enum(["none", "view", "comment", "edit", "manage"]),
+    me: MeSchema,
+    page: z
+      .object({
+        id: z.string(),
+        name: z.string(),
+        subdomain: z.string(),
+        kind: PageKindSchema,
+        url: z.string().url(),
+        viewerUrl: z.string().url(),
+        owner: z.object({ name: z.string().nullable(), email: z.string() }),
+        updatedAt: z.string().datetime(),
+      })
+      .nullable()
+      .openapi({ description: "Only when access is `allow`." }),
+    frameUrl: z.string().url().nullable().openapi({ description: "What the viewer loads in its frame. Private pages get a short-lived sign-in link." }),
+    header: z.object({ workspaceName: z.string().nullable(), showName: z.boolean(), label: z.string().nullable(), notice: z.string().nullable() }),
+    comments: z.object({
+      enabled: z.boolean(),
+      visibility: z.enum(["all", "own"]),
+      canComment: z.boolean(),
+      canSeeInternal: z.boolean(),
+      count: z.number().int(),
+    }),
+  })
+  .openapi("PageView");
+
+const viewPage = defineOp({
+  method: "get", path: "/api/view/{label}", operationId: "viewPage", summary: "Open a page",
+  description:
+    "What the page viewer needs: your access and role, the frame address, the workspace header and the comments switch. " +
+    "Counts a view unless `track=false`. Works without signing in for public pages.",
+  tags: ["Viewer"], access: "public", cli: "pages open", cliExample: "agenticpages pages open q3-review",
+  request: {
+    params: z.object({ label: idParam("label", "q3-review").openapi({ description: "The page's name (its address on the platform domain)." }) }),
+    query: z.object({
+      path: z.string().max(1024).optional().openapi({ description: "Path inside the page, such as `/pricing`." }),
+      track: z.enum(["true", "false"]).optional(),
+    }),
+  },
+  responses: { 200: jsonResponse(ViewSchema), 404: jsonResponse(z.object({ error: z.object({ code: z.string(), message: z.string() }) }), "No such page") },
+});
+
+const readerSendCode = defineOp({
+  method: "post", path: "/api/reader/send-code", operationId: "readerSendCode", summary: "Email a reader sign-in code",
+  description: "For people without an account who open a shared page in the viewer. Sends a 6-digit code (10 minutes).",
+  tags: ["Viewer"], access: "public", noCli: "Browser sign-in for readers without an account. CLI users sign in with `agenticpages login`.",
+  request: { body: jsonBody(z.object({ email: z.string().trim().max(320) })) },
+  responses: { 200: jsonResponse(OkSchema) },
+});
+const readerVerify = defineOp({
+  method: "post", path: "/api/reader/verify", operationId: "readerVerify", summary: "Check a reader code and sign in",
+  tags: ["Viewer"], access: "public", noCli: "Browser sign-in for readers without an account. CLI users sign in with `agenticpages login`.",
+  request: { body: jsonBody(z.object({ email: z.string().trim().max(320), code: z.string().trim().max(10), name: z.string().trim().max(80).optional() })) },
+  responses: { 200: jsonResponse(z.object({ me: MeSchema })) },
+});
+const readerLogout = defineOp({
+  method: "post", path: "/api/reader/logout", operationId: "readerLogout", summary: "Sign a reader out",
+  description: "Ends the reader session on every device.", tags: ["Viewer"], access: "public",
+  noCli: "Browser sign-out for readers without an account. `agenticpages logout` signs the CLI out.",
+  responses: { 200: jsonResponse(OkSchema) },
+});
+const readerMe = defineOp({
+  method: "get", path: "/api/reader/me", operationId: "readerMe", summary: "Who is reading", tags: ["Viewer"], access: "public",
+  noCli: "Browser identity for readers without an account. `agenticpages whoami` shows the CLI's user.",
+  responses: { 200: jsonResponse(z.object({ me: MeSchema })) },
+});
+
+/** Reader requests that change data come from the viewer itself. */
+function sameOrigin(c: Context<AppEnv>) {
+  if (c.get("via") === "api_key") return;
+  assertSameOrigin(c);
+}
+
+const codeHash = (email: string, code: string) => sha256Hex(`reader|${email}|${code}`);
+
+function randomCode(): string {
+  const max = 4_294_967_296 - (4_294_967_296 % 1_000_000);
+  const buf = new Uint32Array(1);
+  do crypto.getRandomValues(buf);
+  while (buf[0]! >= max);
+  return String(buf[0]! % 1_000_000).padStart(6, "0");
+}
+
+export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, path = "/") {
+  const db = c.get("db");
+  const ws = await workspaceOf(db, site);
+  const role: PageRole = await pageRole(db, site, whoOf(who));
+  const allowed = atLeast(role, "view");
+  const access = allowed ? "allow" : who.kind === "anonymous" ? "sign_in" : "forbidden";
+  let frameUrl: string | null = null;
+  const to = path.startsWith("/") && !path.startsWith("//") ? path : "/";
+  if (allowed) {
+    if (site.accessLevel === "public") frameUrl = `${siteUrl(c.env, site)}${to}`;
+    else if (who.email && c.env.TOKEN_ENCRYPTION_KEY) {
+      const t = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "enter", sid: site.id, em: who.email, ep: site.viewerEpoch, exp: Date.now() + ENTER_SECONDS * 1000 });
+      frameUrl = `${siteUrl(c.env, site)}/__ap/enter?t=${encodeURIComponent(t)}&to=${encodeURIComponent(to)}`;
+    }
+  }
+  const [owner] = await db.select().from(users).where(eq(users.id, site.ownerId)).limit(1);
+  const enabled = ws ? ws.commentsEnabled : true;
+  const [{ n }] = allowed && enabled
+    ? await db.select({ n: sql<number>`count(*)` }).from(comments).where(and(eq(comments.siteId, site.id), isNull(comments.deletedAt), isNull(comments.parentId), isNull(comments.resolvedAt)))
+    : [{ n: 0 }];
+  return {
+    access,
+    role,
+    me: { kind: who.kind, email: who.email, name: who.name },
+    page: allowed
+      ? {
+          id: site.id,
+          name: site.name,
+          subdomain: site.subdomain,
+          kind: site.kind,
+          url: siteUrl(c.env, site),
+          viewerUrl: viewerUrl(c.env, site),
+          owner: { name: displayName(owner), email: owner?.email ?? "" },
+          updatedAt: site.updatedAt.toISOString(),
+        }
+      : null,
+    frameUrl,
+    header: { workspaceName: ws?.name ?? null, showName: ws?.headerShowName ?? true, label: ws?.headerLabel ?? null, notice: ws?.headerNotice ?? null },
+    comments: {
+      enabled,
+      visibility: commentVisibilityFor(site, ws),
+      canComment: enabled && who.kind !== "anonymous" && atLeast(role, "comment"),
+      canSeeInternal: atLeast(role, "edit"),
+      count: Number(n ?? 0),
+    },
+    ws,
+  } as const;
+}
+
+export function registerViewer(api: OpenAPIHono<AppEnv>) {
+  api.openapi(viewPage, async (c) => {
+    const { label } = c.req.valid("param");
+    const q = c.req.valid("query");
+    const site = await liveSiteByLabel(c.get("db"), label);
+    if (!site) throw notFound("No such page");
+    const who = await identify(c);
+    const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/");
+    if (view.access === "allow" && q.track !== "false") await track(c, site, ws, who);
+    c.header("cache-control", "private, no-store");
+    return c.json(view, 200);
+  });
+
+  api.openapi(readerSendCode, async (c) => {
+    sameOrigin(c);
+    const email = c.req.valid("json").email.toLowerCase();
+    if (!EMAIL_RE.test(email)) throw badRequest("Enter a valid email address", "invalid_email");
+    if (!c.env.TOKEN_ENCRYPTION_KEY) throw new HttpError(503, "not_configured", "Sign-in isn't available right now");
+    const db = c.get("db");
+    await limitRequest(c, `reader:ip:${clientIp(c)}`, 30, 10 * 60_000);
+    await limitRequest(c, `reader:email:${email}`, 5, 10 * 60_000);
+    const code = randomCode();
+    await db.delete(readerCodes).where(eq(readerCodes.email, email));
+    await db.delete(readerCodes).where(lt(readerCodes.expiresAt, new Date()));
+    await db.insert(readerCodes).values({ id: newId("rc"), email, codeHash: await codeHash(email, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+    await sendEmail(c.env, db, {
+      to: email,
+      subject: `Your AgenticPages code: ${code}`,
+      text: `Your code to open shared pages and comment is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
+    });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.openapi(readerVerify, async (c) => {
+    sameOrigin(c);
+    const body = c.req.valid("json");
+    const email = body.email.toLowerCase();
+    if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(body.code)) throw badRequest("Enter your email and the 6-digit code", "invalid_request");
+    if (!c.env.TOKEN_ENCRYPTION_KEY) throw new HttpError(503, "not_configured", "Sign-in isn't available right now");
+    const db = c.get("db");
+    await limitRequest(c, `reader:verify:${clientIp(c)}`, 60, 10 * 60_000);
+    const [row] = await db.select().from(readerCodes).where(eq(readerCodes.email, email)).orderBy(desc(readerCodes.createdAt)).limit(1);
+    const bad = () => badRequest("That code is wrong or has expired", "invalid_code");
+    if (!row || row.expiresAt.getTime() < Date.now()) throw bad();
+    const [tried] = await db
+      .update(readerCodes)
+      .set({ attempts: sql`${readerCodes.attempts} + 1` })
+      .where(and(eq(readerCodes.id, row.id), lt(readerCodes.attempts, MAX_ATTEMPTS)))
+      .returning({ attempts: readerCodes.attempts });
+    if (!tried) throw new HttpError(429, "too_many_attempts", "Too many wrong codes. Ask for a new code");
+    if (!timingSafeEqual(await codeHash(email, body.code), row.codeHash)) throw bad();
+    const [used] = await db.delete(readerCodes).where(eq(readerCodes.id, row.id)).returning({ id: readerCodes.id });
+    if (!used) throw bad();
+    const name = body.name?.trim() || null;
+    const [reader] = await db
+      .insert(readers)
+      .values({ email, name, verifiedAt: new Date() })
+      .onConflictDoUpdate({ target: readers.email, set: { verifiedAt: new Date(), ...(name ? { name } : {}) } })
+      .returning();
+    const token = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "reader", em: email, ep: reader!.epoch, exp: Date.now() + READER_DAYS * 86_400_000 } satisfies ReaderClaims);
+    setCookie(c, readerCookieName(c.env.APP_URL), token, { httpOnly: true, secure: c.env.APP_URL.startsWith("https:"), sameSite: "Lax", path: "/", maxAge: READER_DAYS * 86_400 });
+    return c.json({ me: { kind: "reader" as const, email, name: reader!.name } }, 200);
+  });
+
+  api.openapi(readerLogout, async (c) => {
+    sameOrigin(c);
+    const who = await identify(c);
+    if (who.kind === "reader") await c.get("db").update(readers).set({ epoch: sql`${readers.epoch} + 1` }).where(eq(readers.email, who.email));
+    deleteCookie(c, readerCookieName(c.env.APP_URL), { path: "/", secure: c.env.APP_URL.startsWith("https:") });
+    return c.json({ ok: true as const }, 200);
+  });
+
+  api.openapi(readerMe, async (c) => {
+    const who = await identify(c);
+    c.header("cache-control", "private, no-store");
+    return c.json({ me: { kind: who.kind, email: who.email, name: who.name } }, 200);
+  });
+}

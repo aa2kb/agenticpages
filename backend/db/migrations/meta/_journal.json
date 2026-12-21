@@ -15,6 +15,20 @@
       "when": 1797608371947,
       "tag": "20261218153931_fixed_cloak",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1797889546914,
+      "tag": "20261221214546_mushy_raider",
+      "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "6",
+      "when": 1797890498249,
+      "tag": "20261221220138_acoustic_mister_sinister",
+      "breakpoints": true
     }
   ]
 }

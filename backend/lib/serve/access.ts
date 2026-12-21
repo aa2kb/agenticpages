@@ -1,11 +1,11 @@
 /**
- * Who may see a site. `public` is open. `gated` needs a verified email. `private` needs a verified email that
- * the owner listed (or the owner's own email). The proof is a signed cookie that belongs to exactly one host.
+ * Who may see a site. `public` is open. `gated` needs a verified email. Every other level needs a verified email
+ * that has a role on the page (see lib/services/permissions.ts). The proof is a signed cookie that belongs to exactly one host.
  */
-import { and, eq, sql } from "drizzle-orm";
-import { siteShares, users, type Site } from "../../db/schema";
+import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { signToken, verifyToken } from "../helpers/hash";
+import { atLeast, pageRole } from "../services/permissions";
 import type { Bindings } from "../types";
 
 const VIEWER_DAYS = 30;
@@ -48,17 +48,9 @@ export async function viewerEmail(env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">, r
   return claims.em;
 }
 
-/** Whether `email` may see a private site: listed by the owner, or the owner. */
+/** Whether `email` may see a non-public page: the same roles as the app (shares, members, folders, domain). */
 export async function mayViewPrivate(db: Db, site: Site, email: string): Promise<boolean> {
-  const e = email.toLowerCase();
-  const [shared] = await db
-    .select({ id: siteShares.id })
-    .from(siteShares)
-    .where(and(eq(siteShares.siteId, site.id), eq(sql`lower(${siteShares.email})`, e)))
-    .limit(1);
-  if (shared) return true;
-  const [owner] = await db.select({ email: users.email }).from(users).where(eq(users.id, site.ownerId)).limit(1);
-  return owner?.email.toLowerCase() === e;
+  return atLeast(await pageRole(db, site, { email: email.toLowerCase() }), "view");
 }
 
 export type Decision = "allow" | "sign_in" | "forbidden" | "unavailable";

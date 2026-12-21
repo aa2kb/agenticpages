@@ -12,6 +12,7 @@ import { resolveSite } from "./client";
 import { IGNORE_FILE, MAX_FILES_PER_REQUEST, MAX_FILE_BYTES, MAX_REQUEST_BYTES, walk } from "./files";
 import { bytes, details, pageLine, table, when } from "./output";
 import { dryRun, publish } from "./publish";
+import { TEAM_COMMANDS } from "./teams";
 import { CliError, UsageError, type ArgSpec, type Command, type Ctx, type FlagSpec } from "./types";
 
 // ---------- shared pieces ----------
@@ -25,9 +26,18 @@ const pageFlags: FlagSpec[] = [
 
 type Page = { total: number; page: number; limit: number; pages: number };
 type Site = {
-  id: string; name: string; description: string | null; subdomain: string; host: string; url: string; accessLevel: string; activeVersion: number | null;
-  analyticsEnabled: boolean; sandbox: boolean; createdAt: string; updatedAt: string;
+  id: string; name: string; description: string | null; subdomain: string; host: string; url: string; viewerUrl: string; accessLevel: string; activeVersion: number | null;
+  analyticsEnabled: boolean; sandbox: boolean; kind: string; source: string | null; archivedAt: string | null; createdAt: string; updatedAt: string;
 };
+const KINDS = ["page", "presentation", "website", "app"];
+const LEVELS = ["private", "workspace", "domain", "gated", "public"];
+const kindFlag: FlagSpec = { name: "kind", type: "string", value: "<kind>", description: "page, presentation, website or app." };
+const sourceFlag: FlagSpec = { name: "source", type: "string", value: "<tool>", description: "Where it was made, e.g. claude, chatgpt, html." };
+function checkKind(ctx: Ctx): string | undefined {
+  const k = ctx.str("kind");
+  if (k !== undefined && !KINDS.includes(k)) throw new UsageError(`--kind must be ${KINDS.join(", ")} (got "${k}")`);
+  return k;
+}
 type Version = { id: string; version: number; defaultPage: string | null; fileCount: number; totalSize: number; active: boolean; createdAt: string };
 type Domain = {
   id: string; hostname: string; type: string; dnsStatus: string; approvalStatus: string; sslStatus: string | null;
@@ -47,19 +57,11 @@ function intArg(ctx: Ctx, name: string): number {
 const paging = (ctx: Ctx) => ({ page: ctx.num("page"), limit: ctx.num("limit") });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 
-async function readText(ctx: Ctx, path: string): Promise<string> {
-  if (path === "-") return ctx.io.readStdin();
-  try {
-    return await readFile(resolve(ctx.io.cwd, path), "utf8");
-  } catch {
-    throw new CliError(`Can't read ${path}`, { code: "file_not_found", exit: 2 });
-  }
-}
-
 const siteBlock = (s: Site, ctx: Ctx) =>
   details(
     [
-      ["id", s.id], ["name", s.name], ["url", s.url], ["access", s.accessLevel],
+      ["id", s.id], ["name", s.name], ["type", s.kind], ["open", s.viewerUrl], ["url", s.url], ["access", s.accessLevel],
+      ...(s.archivedAt ? ([["archived", when(s.archivedAt)]] as Array<[string, string]>) : []),
       ["live version", s.activeVersion === null ? "none" : s.activeVersion],
       ["description", s.description ?? "-"], ["analytics", s.analyticsEnabled ? "on" : "off"], ["sandbox", s.sandbox ? "on" : "off"],
       ["created", when(s.createdAt)], ["updated", when(s.updatedAt)],
@@ -80,7 +82,9 @@ const versionsTable = (versions: Version[], ctx: Ctx) =>
   );
 
 const domainBlock = (d: Domain, ctx: Ctx) => {
-  const lines = [details([["id", d.id], ["hostname", d.hostname], ["type", d.type], ["dns", d.dnsStatus], ["approval", d.approvalStatus], ["ssl", d.sslStatus ?? "-"]], ctx.out.style)];
+  // Only a request left from the old approval step (never served; remove it and add it again) shows this line.
+  const old: Array<[string, string]> = d.approvalStatus === "approved" ? [] : [["approval", `${d.approvalStatus} (not served; remove and add it again)`]];
+  const lines = [details([["id", d.id], ["hostname", d.hostname], ["type", d.type], ["dns", d.dnsStatus], ...old, ["ssl", d.sslStatus ?? "-"]], ctx.out.style)];
   if (d.dnsRecords.length) lines.push(`${ctx.out.style.dim("DNS records to add:")}\n${d.dnsRecords.map((r) => `  ${r.type.padEnd(5)} ${r.name} -> ${r.value}`).join("\n")}`);
   if (d.verificationErrors.length) lines.push(ctx.out.style.yellow(d.verificationErrors.map((e) => `  ! ${e}`).join("\n")));
   return lines.join("\n");
@@ -226,11 +230,21 @@ export const COMMANDS: Command[] = [
       { name: "subdomain", type: "string", value: "<label>", description: "Address label: 3 to 63 letters, numbers or hyphens." },
       { name: "description", type: "string", value: "<text>", description: "Short description (up to 500 characters)." },
       { name: "analytics", type: "boolean", negatable: true, description: "Count visitors. On by default." },
+      { name: "workspace", type: "string", value: "<id>", description: "Workspace id. Default: your current workspace." },
+      { name: "folder", type: "string", value: "<id>", description: "Folder or drive to put it in (fd_...)." },
+      kindFlag,
+      sourceFlag,
+      { name: "access", type: "string", value: "<level>", description: "private (default), workspace, domain, gated or public." },
     ],
-    examples: ['agenticpages sites create my-portfolio --description "My work"', "agenticpages sites create --subdomain docs-demo --no-analytics"],
+    examples: ['agenticpages sites create my-portfolio --description "My work"', "agenticpages sites create q3-review --kind presentation --source claude --access workspace"],
     async run(ctx) {
+      const access = ctx.str("access");
+      if (access !== undefined && !LEVELS.includes(access)) throw new UsageError(`--access must be ${LEVELS.join(", ")} (got "${access}")`);
       const res = await ctx.api.request<{ site: Site }>("POST", "/api/sites", {
-        json: { name: ctx.optArg("name"), subdomain: ctx.str("subdomain"), description: ctx.str("description"), analyticsEnabled: ctx.bool("analytics") },
+        json: {
+          name: ctx.optArg("name"), subdomain: ctx.str("subdomain"), description: ctx.str("description"), analyticsEnabled: ctx.bool("analytics"),
+          workspaceId: ctx.str("workspace"), folderId: ctx.str("folder"), kind: checkKind(ctx), source: ctx.str("source"), accessLevel: access,
+        },
       });
       ctx.out.data(res, () => `Created ${res.site.name}\n\n${siteBlock(res.site, ctx)}`, () => res.site.id);
     },
@@ -240,10 +254,10 @@ export const COMMANDS: Command[] = [
     summary: "List your sites.",
     ops: ["listSites"],
     args: [],
-    flags: [...pageFlags, { name: "all", type: "boolean", description: "Admins only: every user's sites." }],
+    flags: [...pageFlags, { name: "all", type: "boolean", description: "Admins only: every user's sites." }, { name: "workspace", type: "string", value: "<id>", description: "Only sites in this workspace." }],
     examples: ["agenticpages sites list", "agenticpages sites list --page 2 --limit 50 --json", "agenticpages sites list --quiet   # one site id per line"],
     async run(ctx) {
-      const res = await ctx.api.request<{ sites: Site[]; page: Page }>("GET", "/api/sites", { query: { ...paging(ctx), all: ctx.bool("all") ? "true" : undefined } });
+      const res = await ctx.api.request<{ sites: Site[]; page: Page }>("GET", "/api/sites", { query: { ...paging(ctx), all: ctx.bool("all") ? "true" : undefined, workspace: ctx.str("workspace") } });
       ctx.out.data(res, () => [sitesTable(res.sites, ctx), pageLine(res.page, ctx.out.style)].filter(Boolean).join("\n"), () => res.sites.map((s) => s.id).join("\n"));
     },
   },
@@ -266,17 +280,24 @@ export const COMMANDS: Command[] = [
       { name: "clear-description", type: "boolean", description: "Remove the description." },
       { name: "analytics", type: "boolean", negatable: true, description: "Count visitors." },
       { name: "sandbox", type: "boolean", negatable: true, description: "Serve pages with a sandboxed Content-Security-Policy." },
+      kindFlag,
+      sourceFlag,
+      { name: "folder", type: "string", value: "<id>", description: 'Move it into a folder or drive (fd_...); "" moves it to the top level.' },
     ],
-    examples: ['agenticpages sites update my-portfolio --name "New name" --no-analytics', "agenticpages sites update my-portfolio --clear-description"],
+    examples: ['agenticpages sites update my-portfolio --name "New name" --no-analytics', "agenticpages sites update my-portfolio --folder fd_a1b2c3d4e5f6g7h8 --kind presentation"],
     async run(ctx) {
       if (ctx.has("description") && ctx.bool("clear-description")) throw new UsageError("Use either --description or --clear-description");
+      const folder = ctx.str("folder");
       const json = {
         name: ctx.str("name"),
         description: ctx.bool("clear-description") ? null : ctx.str("description"),
         analyticsEnabled: ctx.bool("analytics"),
         sandbox: ctx.bool("sandbox"),
+        kind: checkKind(ctx),
+        source: ctx.str("source"),
+        folderId: folder === undefined ? undefined : folder.trim() === "" ? null : folder,
       };
-      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --name, --description, --clear-description, --analytics or --sandbox.");
+      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --name, --description, --clear-description, --analytics, --sandbox, --kind, --source or --folder.");
       const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}`, { json });
       ctx.out.data(res, () => `Updated.\n\n${siteBlock(res.site, ctx)}`);
     },
@@ -303,34 +324,78 @@ export const COMMANDS: Command[] = [
   },
   {
     path: "sites access",
-    summary: "Choose who can view a site: public, gated or private.",
+    summary: "Choose who can open a page: private, workspace, domain, gated or public.",
     ops: ["setSiteAccess"],
-    args: [siteArg, { name: "level", required: true, description: "public (anyone), gated (anyone with a verified email) or private (listed emails only)." }],
-    flags: [],
-    examples: ["agenticpages sites access my-portfolio gated", "agenticpages sites access my-portfolio public"],
+    args: [
+      siteArg,
+      { name: "level", required: true, description: "private (invited people and folder members), workspace (every member), domain (everyone at the work domain), gated (anyone who verifies an email) or public (anyone with the link)." },
+    ],
+    flags: [
+      { name: "audience-role", type: "string", value: "<view|comment>", description: "What that audience may do. Default: unchanged." },
+      { name: "comment-visibility", type: "string", value: "<all|own|workspace>", description: "Who sees comments on this page; workspace follows the workspace setting." },
+    ],
+    examples: ["agenticpages sites access my-portfolio workspace --audience-role comment", "agenticpages sites access my-portfolio public --comment-visibility own"],
     async run(ctx) {
       const level = ctx.arg("level");
-      if (!["public", "gated", "private"].includes(level)) throw new UsageError(`<level> must be public, gated or private (got "${level}")`);
-      const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}/access`, { json: { accessLevel: level } });
-      ctx.out.data(res, () => `${res.site.url} is now ${res.site.accessLevel}. Everyone was signed out of it.`);
+      if (!LEVELS.includes(level)) throw new UsageError(`<level> must be ${LEVELS.join(", ")} (got "${level}")`);
+      const role = ctx.str("audience-role");
+      if (role !== undefined && role !== "view" && role !== "comment") throw new UsageError(`--audience-role must be view or comment (got "${role}")`);
+      const vis = ctx.str("comment-visibility");
+      if (vis !== undefined && !["all", "own", "workspace"].includes(vis)) throw new UsageError(`--comment-visibility must be all, own or workspace (got "${vis}")`);
+      const json = { accessLevel: level, audienceRole: role, commentVisibility: vis === undefined ? undefined : vis === "workspace" ? null : vis };
+      const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}/access`, { json });
+      ctx.out.data(res, () => `${res.site.name} is now ${res.site.accessLevel}. Everyone was signed out of it.`);
+    },
+  },
+  {
+    path: "sites archive", summary: "Archive a page. Its link stops working until you restore it.", ops: ["archiveSite"], args: [siteArg], flags: [],
+    examples: ["agenticpages sites archive my-portfolio"],
+    async run(ctx) {
+      const res = await ctx.api.request<{ site: Site }>("POST", `/api/sites/${await sid(ctx)}/archive`);
+      ctx.out.data(res, () => `Archived ${res.site.name}. \`agenticpages sites restore ${res.site.subdomain}\` brings it back.`);
+    },
+  },
+  {
+    path: "sites restore", summary: "Restore an archived page, with the same link.", ops: ["restoreSite"], args: [siteArg], flags: [],
+    examples: ["agenticpages sites restore my-portfolio"],
+    async run(ctx) {
+      const res = await ctx.api.request<{ site: Site }>("POST", `/api/sites/${await sid(ctx)}/restore`);
+      ctx.out.data(res, () => `Restored ${res.site.name}: ${res.site.viewerUrl}`);
     },
   },
 
   // --- shares and viewers ---
   {
-    path: "shares list", summary: "List the emails a site is shared with.", ops: ["listShares"], args: [siteArg], flags: [], examples: ["agenticpages shares list my-portfolio"],
+    path: "shares list", summary: "List the people a page is shared with and their roles.", ops: ["listShares"], args: [siteArg], flags: [], examples: ["agenticpages shares list my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{ shares: Array<{ id: string; email: string; createdAt: string }> }>("GET", `/api/sites/${await sid(ctx)}/shares`);
-      ctx.out.data(res, () => listOrEmpty(res.shares, () => table(["ID", "EMAIL", "ADDED"], res.shares.map((s) => [s.id, s.email, when(s.createdAt)]), ctx.out.style), "Not shared with anyone.", ctx), () => res.shares.map((s) => s.id).join("\n"));
+      const res = await ctx.api.request<{ shares: Array<{ id: string; email: string; role: string; createdAt: string }> }>("GET", `/api/sites/${await sid(ctx)}/shares`);
+      ctx.out.data(res, () => listOrEmpty(res.shares, () => table(["ID", "EMAIL", "ROLE", "ADDED"], res.shares.map((s) => [s.id, s.email, s.role, when(s.createdAt)]), ctx.out.style), "Not shared with anyone.", ctx), () => res.shares.map((s) => s.id).join("\n"));
     },
   },
   {
-    path: "shares add", summary: "Share a site with an email (matters for private sites).", ops: ["addShare"],
-    args: [siteArg, { name: "email", required: true, description: "Email address to allow." }], flags: [],
-    examples: ["agenticpages shares add my-portfolio friend@example.com"],
+    path: "shares add", summary: "Invite someone to a page. They get an email with the link.", ops: ["addShare"],
+    args: [siteArg, { name: "email", required: true, description: "Email address to invite." }],
+    flags: [
+      { name: "role", type: "string", value: "<view|comment>", description: "What they may do. Default comment." },
+      { name: "notify", type: "boolean", negatable: true, description: "Email them the link. On by default; --no-notify skips it." },
+    ],
+    examples: ["agenticpages shares add my-portfolio friend@example.com", "agenticpages shares add my-portfolio client@example.com --role view --no-notify"],
     async run(ctx) {
-      const res = await ctx.api.request<{ share: { id: string; email: string } }>("POST", `/api/sites/${await sid(ctx)}/shares`, { json: { email: ctx.arg("email") } });
-      ctx.out.data(res, () => `Shared with ${res.share.email} (${res.share.id}).`, () => res.share.id);
+      const role = ctx.str("role");
+      if (role !== undefined && role !== "view" && role !== "comment") throw new UsageError(`--role must be view or comment (got "${role}")`);
+      const res = await ctx.api.request<{ share: { id: string; email: string; role: string } }>("POST", `/api/sites/${await sid(ctx)}/shares`, { json: { email: ctx.arg("email"), role, notify: ctx.bool("notify") } });
+      ctx.out.data(res, () => `Shared with ${res.share.email} as ${res.share.role} (${res.share.id}).`, () => res.share.id);
+    },
+  },
+  {
+    path: "shares role", summary: "Change what an invited person may do on a page.", ops: ["updateShare"],
+    args: [siteArg, { name: "share", required: true, description: "Share id (sh_...) from `shares list`." }, { name: "role", required: true, description: "view or comment." }], flags: [],
+    examples: ["agenticpages shares role my-portfolio sh_a1b2c3d4e5f6g7h8 view"],
+    async run(ctx) {
+      const role = ctx.arg("role");
+      if (role !== "view" && role !== "comment") throw new UsageError(`<role> must be view or comment (got "${role}")`);
+      const res = await ctx.api.request<{ share: { email: string; role: string } }>("PATCH", `/api/sites/${await sid(ctx)}/shares/${enc(ctx.arg("share"))}`, { json: { role } });
+      ctx.out.data(res, () => `${res.share.email} can now ${res.share.role}.`);
     },
   },
   {
@@ -442,12 +507,18 @@ export const COMMANDS: Command[] = [
       { name: "default-page", type: "string", value: "<file>", description: "File to show at the site's root. Default: index.html, else the first HTML file." },
       { name: "activate", type: "boolean", negatable: true, description: "Make the new version live. On by default; --no-activate leaves it for later." },
       { name: "dry-run", type: "boolean", description: "Show what would be uploaded and changed, without changing anything. Works without signing in (local checks only)." },
+      { name: "access", type: "string", value: "<level>", description: "Who can open a new site: private (default), workspace, domain, gated or public." },
+      { name: "folder", type: "string", value: "<id>", description: "Folder or drive for a new site (fd_...)." },
+      { name: "workspace", type: "string", value: "<id>", description: "Workspace for a new site. Default: your current workspace." },
+      kindFlag,
+      { name: "source", type: "string", value: "<tool>", description: "Where it was made, e.g. claude, chatgpt. Default cli." },
     ],
     examples: [
       "agenticpages publish ./dist",
       "agenticpages publish ./dist --site my-portfolio",
       "agenticpages publish ./dist --site my-portfolio --dry-run",
       "agenticpages publish ./report.html --name Q4-report",
+      "agenticpages publish ./deck --kind presentation --source claude --access workspace",
       "agenticpages publish ./dist --site my-portfolio --no-activate",
       "agenticpages publish ./dist --site my-portfolio --quiet   # prints only the URL",
     ],
@@ -562,127 +633,6 @@ export const COMMANDS: Command[] = [
       await ctx.confirm(`Remove ${ctx.arg("domain")} from ${ctx.arg("site")}? It stops serving the site.`);
       const res = await ctx.api.request("DELETE", `/api/sites/${id}/domains/${enc(ctx.arg("domain"))}`);
       ctx.out.data(res, () => "Removed.");
-    },
-  },
-
-  // --- approvals (admin) ---
-  {
-    path: "approvals list",
-    summary: "Admins: list domain requests. Pending ones come first.",
-    ops: ["listDomainApprovals"],
-    args: [],
-    flags: [...pageFlags, { name: "status", type: "string", value: "<status>", description: "pending_approval, approved, rejected or all. Default all." }],
-    examples: ["agenticpages approvals list --status pending_approval"],
-    async run(ctx) {
-      const res = await ctx.api.request<{ approvals: Array<Domain & { siteName: string; requestedByEmail: string | null }>; page: Page }>("GET", "/api/admin/approvals", {
-        query: { ...paging(ctx), status: ctx.str("status") },
-      });
-      ctx.out.data(res, () =>
-        listOrEmpty(
-          res.approvals,
-          () => table(["ID", "HOSTNAME", "SITE", "REQUESTED BY", "STATUS"], res.approvals.map((a) => [a.id, a.hostname, a.siteName, a.requestedByEmail ?? "-", a.approvalStatus]), ctx.out.style),
-          "Nothing here.",
-          ctx,
-          res.page,
-        ), () => res.approvals.map((a) => a.id).join("\n"),
-      );
-    },
-  },
-  {
-    path: "approvals approve", summary: "Admins: approve a domain request.", ops: ["approveDomain"], args: [{ name: "id", required: true, description: "Domain id (dm_...)." }], flags: [],
-    examples: ["agenticpages approvals approve dm_a1b2c3d4e5f6g7h8"],
-    async run(ctx) {
-      const res = await ctx.api.request<{ domain: Domain }>("PATCH", `/api/admin/approvals/${enc(ctx.arg("id"))}/approve`);
-      ctx.out.data(res, () => `Approved ${res.domain.hostname}.`);
-    },
-  },
-  {
-    path: "approvals reject", summary: "Admins: reject a domain request.", ops: ["rejectDomain"], args: [{ name: "id", required: true, description: "Domain id (dm_...)." }], flags: [],
-    examples: ["agenticpages approvals reject dm_a1b2c3d4e5f6g7h8"],
-    async run(ctx) {
-      const res = await ctx.api.request<{ domain: Domain }>("PATCH", `/api/admin/approvals/${enc(ctx.arg("id"))}/reject`);
-      ctx.out.data(res, () => `Rejected ${res.domain.hostname}.`);
-    },
-  },
-
-  // --- injection ---
-  {
-    path: "injection validate",
-    summary: "Check head and body snippets for HTML mistakes.",
-    ops: ["validateInjection"],
-    args: [siteArg],
-    flags: [
-      { name: "head", type: "string", value: "<file>", description: "File with the head snippet (- for stdin)." },
-      { name: "body", type: "string", value: "<file>", description: "File with the body snippet (- for stdin)." },
-    ],
-    examples: ["agenticpages injection validate my-portfolio --head head.html --body body.html"],
-    async run(ctx) {
-      if (!ctx.has("head") && !ctx.has("body")) throw new UsageError("Pass --head <file> and/or --body <file>");
-      const json = {
-        headContent: ctx.has("head") ? await readText(ctx, ctx.str("head")!) : undefined,
-        bodyContent: ctx.has("body") ? await readText(ctx, ctx.str("body")!) : undefined,
-      };
-      const res = await ctx.api.request<{ valid: boolean; errors: string[] }>("POST", `/api/sites/${await sid(ctx)}/injection/validate`, { json });
-      ctx.out.data(res, () => (res.valid ? ctx.out.style.green("Valid.") : `Not valid:\n${res.errors.map((e) => `  - ${e}`).join("\n")}`), () => res.errors.join("\n"));
-    },
-  },
-  {
-    path: "injection get", summary: "Show a site's head and body snippets.", ops: ["getInjection"], args: [siteArg], flags: [], examples: ["agenticpages injection get my-portfolio"],
-    async run(ctx) {
-      const res = await ctx.api.request<{ settings: { headEnabled: boolean; bodyEnabled: boolean }; headContent: string; bodyContent: string }>("GET", `/api/sites/${await sid(ctx)}/injection`);
-      ctx.out.data(res, () =>
-        [`head: ${res.settings.headEnabled ? "on" : "off"}`, res.headContent || "(empty)", "", `body: ${res.settings.bodyEnabled ? "on" : "off"}`, res.bodyContent || "(empty)"].join("\n"),
-      );
-    },
-  },
-  {
-    path: "injection set",
-    summary: "Set a site's snippets. What you leave out stays as it is.",
-    ops: ["setInjection"],
-    args: [siteArg],
-    flags: [
-      { name: "head", type: "string", value: "<file>", description: "File with the head snippet (- for stdin)." },
-      { name: "body", type: "string", value: "<file>", description: "File with the body snippet (- for stdin)." },
-      { name: "head-on", type: "boolean", description: "Turn the head snippet on." },
-      { name: "head-off", type: "boolean", description: "Turn the head snippet off." },
-      { name: "body-on", type: "boolean", description: "Turn the body snippet on." },
-      { name: "body-off", type: "boolean", description: "Turn the body snippet off." },
-    ],
-    examples: ["agenticpages injection set my-portfolio --head head.html --head-on", "agenticpages injection set my-portfolio --body-off"],
-    async run(ctx) {
-      if (ctx.bool("head-on") && ctx.bool("head-off")) throw new UsageError("Use either --head-on or --head-off");
-      if (ctx.bool("body-on") && ctx.bool("body-off")) throw new UsageError("Use either --body-on or --body-off");
-      const json = {
-        headContent: ctx.has("head") ? await readText(ctx, ctx.str("head")!) : undefined,
-        bodyContent: ctx.has("body") ? await readText(ctx, ctx.str("body")!) : undefined,
-        headEnabled: ctx.bool("head-on") ? true : ctx.bool("head-off") ? false : undefined,
-        bodyEnabled: ctx.bool("body-on") ? true : ctx.bool("body-off") ? false : undefined,
-      };
-      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --head, --body, --head-on/--head-off or --body-on/--body-off.");
-      const res = await ctx.api.request<{ settings: { headEnabled: boolean; bodyEnabled: boolean } }>("PUT", `/api/sites/${await sid(ctx)}/injection`, { json });
-      ctx.out.data(res, () => `Saved. Head snippet ${res.settings.headEnabled ? "on" : "off"}, body snippet ${res.settings.bodyEnabled ? "on" : "off"}.`);
-    },
-  },
-  {
-    path: "injection apply",
-    summary: "List the pages that show the snippets, or check one page with --file.",
-    ops: ["applyInjection", "applyInjectionToFile"],
-    args: [siteArg],
-    flags: [{ name: "file", type: "string", value: "<path>", description: "Check this one page of the live version." }],
-    examples: ["agenticpages injection apply my-portfolio", "agenticpages injection apply my-portfolio --file index.html"],
-    async run(ctx) {
-      const id = await sid(ctx);
-      if (ctx.has("file")) {
-        const res = await ctx.api.request<{ success: true; fileKey: string }>("POST", `/api/sites/${id}/injection/apply-file`, { json: { fileKey: ctx.str("file") } });
-        ctx.out.data(res, () => `${res.fileKey} gets the snippets.`, () => res.fileKey);
-        return;
-      }
-      const res = await ctx.api.request<{ files: Array<{ path: string; size: number }>; total: number }>("POST", `/api/sites/${id}/injection/apply`);
-      ctx.out.data(res, () =>
-        res.files.length
-          ? `${plural(res.total, "page")} show the snippets:\n${table(["PATH", "SIZE"], res.files.map((f) => [f.path, bytes(f.size)]), ctx.out.style)}`
-          : ctx.out.style.dim("The live version has no HTML pages."), () => res.files.map((f) => f.path).join("\n"),
-      );
     },
   },
 
@@ -897,4 +847,5 @@ export const COMMANDS: Command[] = [
       ctx.out.data(res, () => `${res.user.email} is ${res.user.isAdmin ? "now an admin" : "no longer an admin"}.`);
     },
   },
+  ...TEAM_COMMANDS,
 ];

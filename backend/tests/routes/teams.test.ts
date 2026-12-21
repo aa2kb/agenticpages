@@ -1,0 +1,276 @@
+/**
+ * Team workspaces end to end: workspaces and invitations, folders and drives, the Pages directory,
+ * archive, comments, the viewer with reader sign-in, and the admin insights (docs/features/team-workspaces.md).
+ */
+import { describe, expect, it } from "vitest";
+import { readerCodes } from "../../db/schema";
+import { sha256Hex } from "../../lib/helpers/hash";
+import { makeHarness } from "../support/helpers";
+
+async function team() {
+  const h = makeHarness();
+  const owner = await h.user("owner@acme.com");
+  const ws = (await h.call("POST", "/api/workspaces", { key: owner.key, json: { name: "Acme" } })).data.workspace as Record<string, any>;
+  const inv = await h.call("POST", `/api/workspaces/${ws.id}/members`, { key: owner.key, json: { emails: ["mia@acme.com", "lee@acme.com"] } });
+  expect(inv.status).toBe(201);
+  const mia = await h.user("mia@acme.com");
+  const lee = await h.user("lee@acme.com");
+  const outsider = await h.user("sam@other.com");
+  const page = async (key: string, json: object = {}) => {
+    const res = await h.call("POST", "/api/sites", { key, json: { workspaceId: ws.id, ...json } });
+    expect(res.status).toBe(201);
+    return res.data.site as Record<string, any>;
+  };
+  return { h, ws, owner, mia, lee, outsider, page };
+}
+
+const APP = { origin: "https://app.agenticpages.test", "x-ap-csrf": "1" };
+
+describe("workspaces", () => {
+  it("gives everyone a personal workspace on sign-in", async () => {
+    const h = makeHarness();
+    const u = await h.user("solo@example.com");
+    const res = await h.call("GET", "/api/workspaces", { key: u.key });
+    expect(res.status).toBe(200);
+    expect(res.data.workspaces).toHaveLength(1);
+    expect(res.data.workspaces[0]).toMatchObject({ personal: true, role: "owner", current: true });
+  });
+
+  it("turns invitations into members when they sign in", async () => {
+    const { h, ws, owner, mia } = await team();
+    const list = await h.call("GET", `/api/workspaces/${ws.id}/members`, { key: owner.key });
+    expect(list.status).toBe(200);
+    const byEmail = Object.fromEntries(list.data.members.map((m: any) => [m.email, m]));
+    expect(byEmail["owner@acme.com"]).toMatchObject({ role: "owner", status: "active" });
+    expect(byEmail["mia@acme.com"]).toMatchObject({ role: "member", status: "active", userId: mia.user.id });
+    const mine = await h.call("GET", "/api/workspaces", { key: mia.key });
+    expect(mine.data.workspaces.map((w: any) => w.id)).toContain(ws.id);
+  });
+
+  it("keeps settings, members admin and activity for owners and admins", async () => {
+    const { h, ws, owner, mia, outsider } = await team();
+    expect((await h.call("PATCH", `/api/workspaces/${ws.id}`, { key: mia.key, json: { name: "Nope" } })).status).toBe(403);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/activity`, { key: mia.key })).status).toBe(403);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/visitors`, { key: mia.key })).status).toBe(403);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/analytics`, { key: mia.key })).status).toBe(403);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}`, { key: outsider.key })).status).toBe(404);
+
+    const upd = await h.call("PATCH", `/api/workspaces/${ws.id}`, { key: owner.key, json: { headerLabel: "Acme internal", commentVisibility: "own" } });
+    expect(upd.status).toBe(200);
+    expect(upd.data.workspace.settings).toMatchObject({ headerLabel: "Acme internal", commentVisibility: "own" });
+
+    const members = (await h.call("GET", `/api/workspaces/${ws.id}/members`, { key: owner.key })).data.members as any[];
+    const miaRow = members.find((m) => m.email === "mia@acme.com");
+    expect((await h.call("PATCH", `/api/workspaces/${ws.id}/members/${miaRow.id}`, { key: owner.key, json: { role: "admin" } })).status).toBe(200);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/activity`, { key: mia.key })).status).toBe(200);
+
+    const act = await h.call("GET", `/api/workspaces/${ws.id}/activity`, { key: owner.key });
+    expect(act.data.activity.length).toBeGreaterThan(0);
+  });
+
+  it("lets members leave but not the owner", async () => {
+    const { h, ws, owner, lee } = await team();
+    expect((await h.call("POST", `/api/workspaces/${ws.id}/leave`, { key: owner.key })).status).toBeGreaterThanOrEqual(400);
+    expect((await h.call("POST", `/api/workspaces/${ws.id}/leave`, { key: lee.key })).status).toBe(200);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}`, { key: lee.key })).status).toBe(404);
+  });
+});
+
+describe("pages, folders and stars", () => {
+  it("makes new pages private to their owner", async () => {
+    const { h, ws, owner, mia, page } = await team();
+    const p = await page(owner.key, { name: "Q3 review" });
+    expect(p.accessLevel).toBe("private");
+    const theirs = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: mia.key });
+    expect(theirs.data.pages.map((x: any) => x.id)).not.toContain(p.id);
+    const mine = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
+    expect(mine.data.pages.map((x: any) => x.id)).toContain(p.id);
+  });
+
+  it("shows workspace pages to members only", async () => {
+    const { h, ws, owner, mia, outsider, page } = await team();
+    const p = await page(owner.key, { name: "Roadmap", accessLevel: "workspace" });
+    const theirs = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: mia.key });
+    expect(theirs.data.pages.find((x: any) => x.id === p.id)).toMatchObject({ role: "comment" });
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("allow");
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: outsider.key })).data.access).toBe("forbidden");
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`)).data.access).toBe("sign_in");
+  });
+
+  it("puts pages in folders and shares a drive with a member", async () => {
+    const { h, ws, owner, mia, page } = await team();
+    const drive = (await h.call("POST", `/api/workspaces/${ws.id}/folders`, { key: owner.key, json: { name: "Sales", kind: "drive" } })).data.folder;
+    expect(drive).toMatchObject({ kind: "drive", role: "manage" });
+    const inner = await h.call("POST", `/api/workspaces/${ws.id}/folders`, { key: owner.key, json: { name: "Decks", parentId: drive.id } });
+    expect(inner.status).toBe(201);
+    const p = await page(owner.key, { name: "Pitch", folderId: inner.data.folder.id, kind: "presentation" });
+
+    const top = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
+    expect(top.data.folders.map((f: any) => f.id)).toContain(drive.id);
+    const opened = await h.call("GET", `/api/workspaces/${ws.id}/pages?folder=${inner.data.folder.id}`, { key: owner.key });
+    expect(opened.data.pages.map((x: any) => x.id)).toEqual([p.id]);
+    expect(opened.data.breadcrumb.map((b: any) => b.name)).toEqual(["Sales", "Decks"]);
+
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("forbidden");
+    const share = await h.call("POST", `/api/folders/${drive.id}/members`, { key: owner.key, json: { email: "mia@acme.com", role: "viewer" } });
+    expect(share.status).toBe(201);
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("allow");
+    const shared = await h.call("GET", `/api/workspaces/${ws.id}/pages?view=shared-with-me`, { key: mia.key });
+    expect([...shared.data.folders.map((f: any) => f.id), ...shared.data.pages.map((x: any) => x.id)]).toContain(drive.id);
+
+    expect((await h.call("DELETE", `/api/folders/${drive.id}/members/${share.data.member.id}`, { key: owner.key })).status).toBe(200);
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("forbidden");
+  });
+
+  it("stars pages and lists them", async () => {
+    const { h, ws, owner, page } = await team();
+    const p = await page(owner.key, { name: "Starred one" });
+    await page(owner.key, { name: "Plain one" });
+    expect((await h.call("PUT", "/api/stars", { key: owner.key, json: { type: "page", id: p.id } })).status).toBe(200);
+    const starred = await h.call("GET", `/api/workspaces/${ws.id}/pages?view=starred`, { key: owner.key });
+    expect(starred.data.pages.map((x: any) => x.id)).toEqual([p.id]);
+    expect((await h.call("DELETE", `/api/stars/page/${p.id}`, { key: owner.key })).status).toBe(200);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/pages?view=starred`, { key: owner.key })).data.pages).toEqual([]);
+  });
+
+  it("archives a page out of the directory and the viewer, and restores it", async () => {
+    const { h, ws, owner, page } = await team();
+    const p = await page(owner.key, { name: "Old deck", accessLevel: "public" });
+    expect((await h.call("POST", `/api/sites/${p.id}/archive`, { key: owner.key })).status).toBe(200);
+    const all = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
+    expect(all.data.pages.map((x: any) => x.id)).not.toContain(p.id);
+    const archive = await h.call("GET", `/api/workspaces/${ws.id}/pages?view=archive`, { key: owner.key });
+    expect(archive.data.pages.map((x: any) => x.id)).toContain(p.id);
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`)).status).toBe(404);
+    expect((await h.call("POST", `/api/sites/${p.id}/restore`, { key: owner.key })).status).toBe(200);
+    expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`)).data.access).toBe("allow");
+  });
+
+  it("builds a dashboard", async () => {
+    const { h, ws, owner, page } = await team();
+    await page(owner.key, { name: "Mine" });
+    const res = await h.call("GET", `/api/workspaces/${ws.id}/dashboard`, { key: owner.key });
+    expect(res.status).toBe(200);
+    expect(res.data.stats.myPages).toBe(1);
+  });
+});
+
+describe("viewer", () => {
+  it("frames public pages directly and private pages through a short sign-in link", async () => {
+    const { h, owner, page } = await team();
+    const pub = await page(owner.key, { name: "Public page", accessLevel: "public" });
+    const view = await h.call("GET", `/api/view/${pub.subdomain}?path=/pricing&track=false`);
+    expect(view.status).toBe(200);
+    expect(view.data).toMatchObject({ access: "allow", frameUrl: `https://${pub.subdomain}.agenticpages.test/pricing`, comments: { canComment: false } });
+
+    const priv = await page(owner.key, { name: "Private page" });
+    const mine = await h.call("GET", `/api/view/${priv.subdomain}?track=false`, { key: owner.key });
+    expect(mine.data.access).toBe("allow");
+    expect(mine.data.frameUrl).toMatch(new RegExp(`^https://${priv.subdomain}\\.agenticpages\\.test/__ap/enter\\?t=`));
+    expect(mine.data.header).toMatchObject({ workspaceName: "Acme" });
+  });
+
+  it("signs a reader in by email code and lets them comment on a page shared with them", async () => {
+    const { h, owner, page } = await team();
+    const p = await page(owner.key, { name: "Client brief" });
+    expect((await h.call("POST", `/api/sites/${p.id}/shares`, { key: owner.key, json: { email: "client@buyer.com", notify: false } })).status).toBe(201);
+
+    // Without the console's headers the request is refused.
+    expect((await h.call("POST", "/api/reader/verify", { json: { email: "client@buyer.com", code: "123456" } })).status).toBe(403);
+
+    await h.db.insert(readerCodes).values({
+      id: "rc_test",
+      email: "client@buyer.com",
+      codeHash: await sha256Hex("reader|client@buyer.com|123456"),
+      expiresAt: new Date(Date.now() + 60_000),
+    });
+    expect((await h.call("POST", "/api/reader/verify", { json: { email: "client@buyer.com", code: "654321" }, headers: APP })).status).toBe(400);
+    const ok = await h.call("POST", "/api/reader/verify", { json: { email: "client@buyer.com", code: "123456", name: "Cleo" }, headers: APP });
+    expect(ok.status).toBe(200);
+    expect(ok.data.me).toMatchObject({ kind: "reader", email: "client@buyer.com" });
+    const cookie = (ok.headers.get("set-cookie") ?? "").split(";")[0]!;
+    expect(cookie).toMatch(/ap_reader=/);
+
+    const view = await h.call("GET", `/api/view/${p.subdomain}?track=false`, { headers: { cookie } });
+    expect(view.data).toMatchObject({ access: "allow", role: "comment", comments: { canComment: true } });
+
+    const posted = await h.call("POST", `/api/sites/${p.id}/comments`, { json: { body: "Looks good" }, headers: { cookie, ...APP } });
+    expect(posted.status).toBe(201);
+    expect(posted.data.thread.author).toMatchObject({ email: "client@buyer.com", team: false });
+
+    const visitors = await h.call("GET", `/api/workspaces/${p.workspaceId ?? "current"}/visitors`, { key: owner.key });
+    expect(visitors.status).toBe(200);
+  });
+
+  it("refuses a code after too many wrong tries", async () => {
+    const h = makeHarness();
+    await h.db.insert(readerCodes).values({ id: "rc_t", email: "x@y.com", codeHash: await sha256Hex("reader|x@y.com|111111"), expiresAt: new Date(Date.now() + 60_000) });
+    for (let i = 0; i < 5; i++) expect((await h.call("POST", "/api/reader/verify", { json: { email: "x@y.com", code: "000000" }, headers: APP })).status).toBe(400);
+    expect((await h.call("POST", "/api/reader/verify", { json: { email: "x@y.com", code: "111111" }, headers: APP })).status).toBe(429);
+  });
+});
+
+describe("comments", () => {
+  it("threads, replies, resolves and keeps internal notes to editors", async () => {
+    const { h, ws, owner, mia, page } = await team();
+    const p = await page(owner.key, { name: "Spec", accessLevel: "workspace" });
+    const root = await h.call("POST", `/api/sites/${p.id}/comments`, { key: mia.key, json: { body: "Typo on slide 2", path: "/slides/2", pin: { x: 0.4, y: 120 } } });
+    expect(root.status).toBe(201);
+    const id = root.data.thread.id;
+    expect((await h.call("POST", `/api/sites/${p.id}/comments`, { key: owner.key, json: { body: "Fixed", parentId: id } })).status).toBe(201);
+    expect((await h.call("POST", `/api/sites/${p.id}/comments`, { key: owner.key, json: { body: "Editors only", internal: true } })).status).toBe(201);
+
+    const forMia = await h.call("GET", `/api/sites/${p.id}/comments`, { key: mia.key });
+    expect(forMia.status).toBe(200);
+    expect(forMia.data.threads).toHaveLength(1);
+    expect(forMia.data.threads[0].replies).toHaveLength(1);
+    const forOwner = await h.call("GET", `/api/sites/${p.id}/comments`, { key: owner.key });
+    expect(forOwner.data.threads).toHaveLength(2);
+
+    expect((await h.call("PATCH", `/api/comments/${id}`, { key: owner.key, json: { resolved: true } })).data.thread.resolved).toBe(true);
+    expect((await h.call("GET", `/api/sites/${p.id}/comments?status=open`, { key: mia.key })).data.threads).toHaveLength(0);
+
+    const inbox = await h.call("GET", `/api/workspaces/${ws.id}/comments?filter=all`, { key: owner.key });
+    expect(inbox.status).toBe(200);
+    expect(inbox.data.groups[0].page.id).toBe(p.id);
+  });
+
+  it("hides other outside readers' threads when visibility is own", async () => {
+    const { h, owner, outsider, page } = await team();
+    const other = await h.user("kim@client.com");
+    const p = await page(owner.key, { name: "Survey" });
+    for (const email of ["sam@other.com", "kim@client.com"]) {
+      expect((await h.call("POST", `/api/sites/${p.id}/shares`, { key: owner.key, json: { email, notify: false } })).status).toBe(201);
+    }
+    expect((await h.call("PATCH", `/api/sites/${p.id}/access`, { key: owner.key, json: { accessLevel: "private", commentVisibility: "own" } })).status).toBe(200);
+    expect((await h.call("POST", `/api/sites/${p.id}/comments`, { key: other.key, json: { body: "Kim's note" } })).status).toBe(201);
+    await h.call("POST", `/api/sites/${p.id}/comments`, { key: owner.key, json: { body: "Owner's note" } });
+    const forSam = await h.call("GET", `/api/sites/${p.id}/comments`, { key: outsider.key });
+    expect(forSam.data.visibility).toBe("own");
+    expect(forSam.data.threads.map((t: any) => t.body)).toEqual(["Owner's note"]);
+    expect(forSam.data.hidden).toBe(1);
+    expect((await h.call("GET", `/api/sites/${p.id}/comments`, { key: owner.key })).data.threads).toHaveLength(2);
+  });
+
+  it("stops comments when the workspace turns them off", async () => {
+    const { h, ws, owner, mia, page } = await team();
+    const p = await page(owner.key, { name: "Quiet", accessLevel: "workspace" });
+    await h.call("PATCH", `/api/workspaces/${ws.id}`, { key: owner.key, json: { commentsEnabled: false } });
+    expect((await h.call("POST", `/api/sites/${p.id}/comments`, { key: mia.key, json: { body: "Hello?" } })).status).toBe(403);
+  });
+});
+
+describe("insights", () => {
+  it("counts views and shows page stats and workspace analytics", async () => {
+    const { h, ws, owner, mia, page } = await team();
+    const p = await page(owner.key, { name: "Counted", accessLevel: "workspace" });
+    await h.call("GET", `/api/view/${p.subdomain}`, { key: mia.key });
+    await h.call("GET", `/api/view/${p.subdomain}`, { key: mia.key });
+    const stats = await h.call("GET", `/api/sites/${p.id}/stats`, { key: owner.key });
+    expect(stats.status).toBe(200);
+    expect(JSON.stringify(stats.data)).toContain("mia@acme.com");
+    expect((await h.call("GET", `/api/sites/${p.id}/stats`, { key: mia.key })).status).toBeGreaterThanOrEqual(403);
+    const analytics = await h.call("GET", `/api/workspaces/${ws.id}/analytics?days=30`, { key: owner.key });
+    expect(analytics.status).toBe(200);
+  });
+});

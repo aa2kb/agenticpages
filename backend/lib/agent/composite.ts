@@ -288,7 +288,7 @@ const addDomain: Tool = {
   name: "add_domain",
   description:
     "Add an address to a site. Give `name` for an extra address on the platform domain, or `fqdn` for a customer domain like www.example.com. " +
-    "A customer domain returns the DNS records to create. Unless you are an admin, a person has to approve the domain first, so it may show as pending.",
+    "A customer domain returns the DNS records to create. It goes live once the user adds them; there is no approval step.",
   inputSchema: {
     type: "object",
     properties: {

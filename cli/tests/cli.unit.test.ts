@@ -9,6 +9,7 @@ import { COMMANDS, batchUploads } from "../src/commands";
 import { credentialsPath, forgetKey, normalizeApiUrl, resolveConfig, saveKey } from "../src/config";
 import { MAX_FILES_PER_REQUEST, MAX_FILES_PER_VERSION, MAX_FILE_BYTES, MAX_REQUEST_BYTES, detectDefaultPage, isHiddenEntry, pool } from "../src/files";
 import { bytes, details, makeStyle, table } from "../src/output";
+import { PAGES, pageOf } from "../src/reference";
 import { UsageError, type FlagSpec, type Io } from "../src/types";
 
 const paths = COMMANDS.map((c) => c.path);
@@ -132,5 +133,13 @@ describe("credentials", () => {
   it("rejects addresses that are not http(s)", () => {
     expect(() => normalizeApiUrl("ftp://x")).toThrow(/https/);
     expect(() => normalizeApiUrl("not a url")).toThrow(/valid address/);
+  });
+});
+
+describe("CLI reference pages", () => {
+  it("puts every command on a page and leaves no page empty", () => {
+    const slugs = new Set(PAGES.map((p) => p.slug));
+    for (const c of COMMANDS) expect(slugs.has(pageOf(c)), c.path).toBe(true);
+    for (const p of PAGES.filter((x) => x.slug !== "index")) expect(COMMANDS.some((c) => pageOf(c) === p.slug), p.slug).toBe(true);
   });
 });

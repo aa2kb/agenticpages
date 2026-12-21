@@ -18,6 +18,8 @@ export const users = sqliteTable(
     lastName: text("last_name"),
     profileImageUrl: text("profile_image_url"),
     isAdmin: integer("is_admin", { mode: "boolean" }).notNull().default(false),
+    /** The workspace the console and CLI use when none is named (`current`). */
+    currentWorkspaceId: text("current_workspace_id"),
     deleted: integer("deleted", { mode: "boolean" }).notNull().default(false),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
@@ -112,7 +114,21 @@ export const sites = sqliteTable(
     /** The host label: `<subdomain>.agenticpages.dev`. Unique, also after a soft delete. */
     subdomain: text("subdomain").notNull(),
     status: text("status", { enum: ["active", "deleted"] }).notNull().default("active"),
-    accessLevel: text("access_level", { enum: ["public", "gated", "private"] }).notNull().default("public"),
+    /**
+     * Who can open the page (docs/features/team-workspaces.md): public (anyone), gated (any verified email),
+     * private (invited people and folder members), workspace (every member), domain (any verified @domain email).
+     */
+    accessLevel: text("access_level", { enum: ["public", "gated", "private", "workspace", "domain"] }).notNull().default("public"),
+    workspaceId: text("workspace_id"),
+    folderId: text("folder_id"),
+    kind: text("kind", { enum: ["page", "presentation", "website", "app"] }).notNull().default("website"),
+    /** Where it was made: claude, chatgpt, html, cli or other (free text, short). */
+    source: text("source"),
+    /** What the general audience (scope other than private) may do: view or comment. */
+    audienceRole: text("audience_role", { enum: ["view", "comment"] }).notNull().default("comment"),
+    /** Null follows the workspace setting. */
+    commentVisibility: text("comment_visibility", { enum: ["all", "own"] }),
+    archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
     activeVersion: integer("active_version"),
     analyticsEnabled: integer("analytics_enabled", { mode: "boolean" }).notNull().default(true),
     headEnabled: integer("head_enabled", { mode: "boolean" }).notNull().default(false),
@@ -132,7 +148,7 @@ export const sites = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("sites_subdomain_idx").on(t.subdomain), index("sites_owner_idx").on(t.ownerId)],
+  (t) => [uniqueIndex("sites_subdomain_idx").on(t.subdomain), index("sites_owner_idx").on(t.ownerId), index("sites_workspace_idx").on(t.workspaceId), index("sites_folder_idx").on(t.folderId)],
 );
 
 export const versions = sqliteTable(
@@ -171,6 +187,8 @@ export const siteShares = sqliteTable(
     id: text("id").primaryKey(),
     siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
     email: text("email").notNull(),
+    role: text("role", { enum: ["view", "comment"] }).notNull().default("comment"),
+    invitedBy: text("invited_by"),
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("site_shares_site_email_idx").on(t.siteId, t.email), index("site_shares_email_idx").on(t.email)],
@@ -277,6 +295,190 @@ export const idempotencyKeys = sqliteTable(
   (t) => [primaryKey({ columns: [t.userId, t.key] }), index("idempotency_keys_created_idx").on(t.createdAt)],
 );
 
+// ---------------------------------------------------------------- team workspaces (docs/features/team-workspaces.md)
+
+/** A team (or one person's own space). Every page lives in one workspace. */
+export const workspaces = sqliteTable(
+  "workspaces",
+  {
+    id: text("id").primaryKey(),
+    name: text("name").notNull(),
+    ownerId: text("owner_id").notNull().references(() => users.id),
+    personal: integer("personal", { mode: "boolean" }).notNull().default(false),
+    /** Work domain (`example.com`); verified by a DNS TXT record. */
+    domain: text("domain"),
+    domainToken: text("domain_token"),
+    domainVerifiedAt: integer("domain_verified_at", { mode: "timestamp_ms" }),
+    /** People with a verified @domain email may join without an invitation. */
+    allowJoin: integer("allow_join", { mode: "boolean" }).notNull().default(false),
+    /** Pages may be shared with anyone who has an @domain email. */
+    domainSharing: integer("domain_sharing", { mode: "boolean" }).notNull().default(true),
+    /** People outside the workspace (clients) may be invited, and pages may be public or email-gated. */
+    clientAccess: integer("client_access", { mode: "boolean" }).notNull().default(true),
+    analyticsEnabled: integer("analytics_enabled", { mode: "boolean" }).notNull().default(true),
+    commentsEnabled: integer("comments_enabled", { mode: "boolean" }).notNull().default(true),
+    commentVisibility: text("comment_visibility", { enum: ["all", "own"] }).notNull().default("all"),
+    headerShowName: integer("header_show_name", { mode: "boolean" }).notNull().default(true),
+    headerLabel: text("header_label"),
+    headerNotice: text("header_notice"),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("workspaces_owner_idx").on(t.ownerId), index("workspaces_domain_idx").on(t.domain)],
+);
+
+/** Members and invitations. `userId` is set once the person signs in; until then the row is an invitation. */
+export const workspaceMembers = sqliteTable(
+  "workspace_members",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    userId: text("user_id").references(() => users.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    role: text("role", { enum: ["owner", "admin", "member"] }).notNull().default("member"),
+    status: text("status", { enum: ["invited", "active"] }).notNull().default("invited"),
+    invitedBy: text("invited_by"),
+    joinedAt: integer("joined_at", { mode: "timestamp_ms" }),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("workspace_members_ws_email_idx").on(t.workspaceId, t.email), index("workspace_members_user_idx").on(t.userId), index("workspace_members_email_idx").on(t.email)],
+);
+
+/** Folders and drives. A drive is a shared top-level folder that can hold folders (one level). */
+export const folders = sqliteTable(
+  "folders",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    name: text("name").notNull(),
+    kind: text("kind", { enum: ["folder", "drive"] }).notNull().default("folder"),
+    ownerId: text("owner_id").notNull().references(() => users.id),
+    createdAt: createdAt(),
+    updatedAt: updatedAt(),
+  },
+  (t) => [index("folders_workspace_idx").on(t.workspaceId), index("folders_parent_idx").on(t.parentId)],
+);
+
+/** People a folder or drive is shared with. The folder's owner is not listed here. */
+export const folderMembers = sqliteTable(
+  "folder_members",
+  {
+    id: text("id").primaryKey(),
+    folderId: text("folder_id").notNull().references(() => folders.id, { onDelete: "cascade" }),
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    role: text("role", { enum: ["editor", "viewer"] }).notNull().default("viewer"),
+    addedBy: text("added_by"),
+    createdAt: createdAt(),
+  },
+  (t) => [uniqueIndex("folder_members_folder_user_idx").on(t.folderId, t.userId), index("folder_members_user_idx").on(t.userId)],
+);
+
+export const stars = sqliteTable(
+  "stars",
+  {
+    userId: text("user_id").notNull().references(() => users.id, { onDelete: "cascade" }),
+    itemType: text("item_type", { enum: ["page", "folder"] }).notNull(),
+    itemId: text("item_id").notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [primaryKey({ columns: [t.userId, t.itemType, t.itemId] })],
+);
+
+/** Comments and replies (a reply has `parentId`). Pins are optional: page path plus x (% of width) and y (px). */
+export const comments = sqliteTable(
+  "comments",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    parentId: text("parent_id"),
+    authorUserId: text("author_user_id"),
+    authorEmail: text("author_email").notNull(),
+    authorName: text("author_name"),
+    body: text("body").notNull(),
+    path: text("path"),
+    pinX: integer("pin_x"),
+    pinY: integer("pin_y"),
+    /** Only people who can edit the page see it. */
+    internal: integer("internal", { mode: "boolean" }).notNull().default(false),
+    resolvedAt: integer("resolved_at", { mode: "timestamp_ms" }),
+    resolvedBy: text("resolved_by"),
+    deletedAt: integer("deleted_at", { mode: "timestamp_ms" }),
+    /** Set when the author edits the text. */
+    updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
+    createdAt: createdAt(),
+  },
+  (t) => [index("comments_site_idx").on(t.siteId), index("comments_parent_idx").on(t.parentId), index("comments_author_idx").on(t.authorEmail)],
+);
+
+/** People outside a workspace who verified an email to read or comment (one row per email, platform wide). */
+export const readers = sqliteTable(
+  "readers",
+  {
+    email: text("email").primaryKey(),
+    name: text("name"),
+    verifiedAt: integer("verified_at", { mode: "timestamp_ms" }).notNull().$defaultFn(now),
+    /** Bumped to sign the reader out everywhere. */
+    epoch: integer("epoch").notNull().default(1),
+  },
+);
+
+/** Email codes for reader sign-in on the app host: single use, 10 minutes, 5 attempts. */
+export const readerCodes = sqliteTable(
+  "reader_codes",
+  {
+    id: text("id").primaryKey(),
+    email: text("email").notNull(),
+    codeHash: text("code_hash").notNull(),
+    attempts: integer("attempts").notNull().default(0),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    createdAt: createdAt(),
+  },
+  (t) => [index("reader_codes_email_idx").on(t.email)],
+);
+
+/** Views by known people (members and verified readers): one row per page and email. */
+export const pageVisits = sqliteTable(
+  "page_visits",
+  {
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    email: text("email").notNull(),
+    views: integer("views").notNull().default(0),
+    firstAt: integer("first_at", { mode: "timestamp_ms" }).notNull().$defaultFn(now),
+    lastAt: integer("last_at", { mode: "timestamp_ms" }).notNull().$defaultFn(now),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.email] }), index("page_visits_email_idx").on(t.email)],
+);
+
+/** Daily page views in the viewer. `visitor` is an email or a daily hash for anonymous readers. */
+export const pageViewDays = sqliteTable(
+  "page_view_days",
+  {
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    visitor: text("visitor").notNull(),
+    known: integer("known", { mode: "boolean" }).notNull().default(false),
+    views: integer("views").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.day, t.visitor] }), index("page_view_days_day_idx").on(t.day)],
+);
+
+/** Workspace activity feed: publishing, sharing and team changes. */
+export const activity = sqliteTable(
+  "activity",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    actorEmail: text("actor_email").notNull(),
+    action: text("action").notNull(),
+    targetType: text("target_type"),
+    targetId: text("target_id"),
+    targetName: text("target_name"),
+    createdAt: createdAt(),
+  },
+  (t) => [index("activity_ws_created_idx").on(t.workspaceId, t.createdAt)],
+);
+
 export type User = typeof users.$inferSelect;
 export type Site = typeof sites.$inferSelect;
 export type Version = typeof versions.$inferSelect;
@@ -285,3 +487,7 @@ export type Domain = typeof domains.$inferSelect;
 export type ApiKey = typeof apiKeys.$inferSelect;
 export type App = typeof apps.$inferSelect;
 export type Session = typeof sessions.$inferSelect;
+export type Workspace = typeof workspaces.$inferSelect;
+export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
+export type Folder = typeof folders.$inferSelect;
+export type Comment = typeof comments.$inferSelect;

@@ -60,54 +60,31 @@ describe("domains routes", () => {
     expect((await h.call("GET", `/api/sites/${site.id}/domains`)).status).toBe(401);
   });
 
-  it("a regular user's request waits for approval, an admin's does not", async () => {
+  it("every request is live at once, with no approval step", async () => {
     const h = makeHarness();
     const owner = await h.user();
-    const admin = await h.user("admin@example.com");
     const site = await seedSite(h, owner.user.id);
     const mine = await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { name: "handbook" } });
     expect(mine.status).toBe(201);
-    expect(mine.data.domain).toMatchObject({ hostname: "handbook.agenticpages.test", type: "organization", approvalStatus: "pending_approval", dnsStatus: "pending", approvedBy: null });
-    const adminSite = await seedSite(h, admin.user.id);
-    const theirs = await h.call("POST", `/api/sites/${adminSite.id}/domains`, { key: admin.key, json: { name: "tools" } });
-    expect(theirs.data.domain).toMatchObject({ approvalStatus: "approved", dnsStatus: "active", approvedBy: admin.user.id });
+    expect(mine.data.domain).toMatchObject({ hostname: "handbook.agenticpages.test", type: "organization", approvalStatus: "approved", dnsStatus: "active" });
   });
 
-  it("approval flow: list, approve, reject, and who may do it", async () => {
+  it("has no approvals API; a request left from the old approval step is not checked and can be removed", async () => {
     const h = makeHarness();
     const owner = await h.user();
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, owner.user.id, "mysite");
-    const a = (await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { name: "alpha" } })).data.domain;
-    const b = (await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { name: "bravo" } })).data.domain;
-
-    expect((await h.call("GET", "/api/admin/approvals", { key: owner.key })).status).toBe(403);
-    expect((await h.call("PATCH", `/api/admin/approvals/${a.id}/approve`, { key: owner.key })).status).toBe(403);
-
-    const list = await h.call("GET", "/api/admin/approvals?status=pending_approval", { key: admin.key });
-    expect(list.status).toBe(200);
-    expect(list.data.approvals).toHaveLength(2);
-    expect(list.data.approvals[0]).toMatchObject({ siteName: "mysite", siteSubdomain: "mysite", requestedByEmail: owner.user.email });
-    expect(list.data.page).toMatchObject({ total: 2, page: 1 });
-
-    const ok = await h.call("PATCH", `/api/admin/approvals/${a.id}/approve`, { key: admin.key });
-    expect(ok.data.domain).toMatchObject({ approvalStatus: "approved", dnsStatus: "active", approvedBy: admin.user.id });
-    expect((await h.call("PATCH", `/api/admin/approvals/${a.id}/approve`, { key: admin.key })).data.error.code).toBe("not_pending");
-    const no = await h.call("PATCH", `/api/admin/approvals/${b.id}/reject`, { key: admin.key });
-    expect(no.data.domain.approvalStatus).toBe("rejected");
-    expect((await h.call("PATCH", `/api/admin/approvals/dm_nope/reject`, { key: admin.key })).status).toBe(404);
-
-    // Pending first, then the others.
-    const c = (await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { name: "charlie" } })).data.domain;
-    const all = await h.call("GET", "/api/admin/approvals", { key: admin.key });
-    expect(all.data.approvals[0].id).toBe(c.id);
-    expect(all.data.approvals).toHaveLength(3);
+    expect((await h.call("GET", "/api/admin/approvals", { key: admin.key })).status).toBe(404);
+    await h.db.insert(domains).values({ id: "dm_oldpending00001", siteId: site.id, subdomain: "old", domain: "example.com", hostname: "old.example.com", type: "custom", dnsStatus: "pending_dns", approvalStatus: "pending_approval", requestedBy: owner.user.id });
+    const verified = await h.call("POST", `/api/sites/${site.id}/domains/verify`, { key: owner.key });
+    expect(verified.data.domains).toEqual([expect.objectContaining({ id: "dm_oldpending00001", approvalStatus: "pending_approval", dnsStatus: "pending_dns" })]);
+    expect((await h.call("DELETE", `/api/sites/${site.id}/domains/dm_oldpending00001`, { key: owner.key })).status).toBe(200);
+    expect(await h.db.select().from(domains).where(eq(domains.id, "dm_oldpending00001"))).toEqual([]);
   });
 
-  it("refuses taken, reserved and site names; a rejected name can be asked for again", async () => {
+  it("refuses taken, reserved and site names; a removed name can be asked for again", async () => {
     const h = makeHarness();
     const owner = await h.user();
-    const admin = await h.user("admin@example.com");
     const site = await seedSite(h, owner.user.id, "taken-site");
     const add = (name: string) => h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { name } });
     expect((await add("app")).status).toBe(400);
@@ -115,10 +92,9 @@ describe("domains routes", () => {
     const first = await add("alpha");
     expect(first.status).toBe(201);
     expect((await add("alpha")).data.error.code).toBe("domain_taken");
-    await h.call("PATCH", `/api/admin/approvals/${first.data.domain.id}/reject`, { key: admin.key });
+    expect((await h.call("DELETE", `/api/sites/${site.id}/domains/${first.data.domain.id}`, { key: owner.key })).status).toBe(200);
     const again = await add("alpha");
     expect(again.status).toBe(201);
-    expect(again.data.domain.approvalStatus).toBe("pending_approval");
     expect((await h.db.select().from(domains).where(eq(domains.hostname, "alpha.agenticpages.test"))).length).toBe(1);
   });
 
@@ -136,22 +112,6 @@ describe("domains routes", () => {
     expect(list.data).toMatchObject({ maxDomains: MAX_DOMAINS_PER_SITE, cnameTarget: "edge.agenticpages.test" });
   });
 
-  it("removing a request that waits for approval hides it from the site but not from admins", async () => {
-    const h = makeHarness();
-    const owner = await h.user();
-    const admin = await h.user("admin@example.com");
-    const site = await seedSite(h, owner.user.id);
-    const d = (await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { fqdn: "docs.example.com" } })).data.domain;
-    expect((await h.call("DELETE", `/api/sites/${site.id}/domains/${d.id}`, { key: owner.key })).data).toEqual({ ok: true });
-    expect((await h.call("GET", `/api/sites/${site.id}/domains`, { key: owner.key })).data.domains).toHaveLength(0);
-    const seen = (await h.call("GET", "/api/admin/approvals", { key: admin.key })).data.approvals;
-    expect(seen[0]).toMatchObject({ id: d.id, deletedByUser: true });
-    expect((await h.call("PATCH", `/api/admin/approvals/${d.id}/approve`, { key: admin.key })).data.error.code).toBe("not_pending");
-    expect((await h.call("DELETE", `/api/sites/${site.id}/domains/${d.id}`, { key: owner.key })).status).toBe(404);
-    // The same name can be asked for again.
-    expect((await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { fqdn: "docs.example.com" } })).status).toBe(201);
-  });
-
   it("cannot remove a domain of another site", async () => {
     const h = makeHarness();
     const admin = await h.user("admin@example.com");
@@ -166,19 +126,13 @@ describe("custom domains in simulate mode", () => {
   it("walks pending_dns -> pending_cert -> active, then is removed", async () => {
     const h = makeHarness();
     const owner = await h.user();
-    const admin = await h.user("admin@example.com");
     const site = await seedSite(h, owner.user.id);
 
     const added = await h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { fqdn: "Docs.Example.com" } });
-    expect(added.data.domain).toMatchObject({ hostname: "docs.example.com", type: "custom", dnsStatus: "pending_dns", approvalStatus: "pending_approval" });
-    // Nothing goes to Cloudflare before approval.
-    expect((await h.db.select().from(domains))[0]!.cfHostnameId).toBeNull();
-    const id = added.data.domain.id;
-
-    const approved = await h.call("PATCH", `/api/admin/approvals/${id}/approve`, { key: admin.key });
-    expect(approved.data.domain).toMatchObject({ approvalStatus: "approved", dnsStatus: "pending_dns" });
-    expect(approved.data.domain.dnsRecords[0]).toEqual({ type: "CNAME", name: "docs.example.com", value: "edge.agenticpages.test" });
+    expect(added.data.domain).toMatchObject({ hostname: "docs.example.com", type: "custom", dnsStatus: "pending_dns", approvalStatus: "approved" });
+    expect(added.data.domain.dnsRecords[0]).toEqual({ type: "CNAME", name: "docs.example.com", value: "edge.agenticpages.test" });
     expect((await h.db.select().from(domains))[0]!.cfHostnameId).toMatch(/^sim_/);
+    const id = added.data.domain.id;
 
     const states: string[] = [];
     for (let i = 0; i < 4; i++) {

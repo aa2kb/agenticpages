@@ -75,9 +75,9 @@ async function sendCode({ env, db, request, site }: GateContext): Promise<Respon
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
   await rateLimit(db, `gate:ip:${ip}`, 30, 10 * 60_000);
   await rateLimit(db, `gate:email:${site.id}:${email}`, 5, 10 * 60_000);
-  const reply = json({ ok: true, message: site.accessLevel === "private" ? "If this email has access, a code is on its way." : "We sent a code to your email." });
+  const reply = json({ ok: true, message: site.accessLevel !== "gated" ? "If this email has access, a code is on its way." : "We sent a code to your email." });
   // Private sites answer the same way for everyone, so the list of people can't be guessed.
-  if (site.accessLevel === "private" && !(await mayViewPrivate(db, site, email))) return reply;
+  if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return reply;
   const code = randomCode();
   await db.delete(gateCodes).where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email)));
   await db.delete(gateCodes).where(lt(gateCodes.expiresAt, new Date())); // keep the table small
@@ -109,7 +109,7 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
   if (!timingSafeEqual(await codeHash(site, email, code), row.codeHash)) return bad();
   const [used] = await db.delete(gateCodes).where(eq(gateCodes.id, row.id)).returning({ id: gateCodes.id });
   if (!used) return bad(); // someone else used it first
-  if (site.accessLevel === "private" && !(await mayViewPrivate(db, site, email))) return bad();
+  if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return bad();
   await db.insert(viewerActivity).values({ id: newId("va"), email, siteId: site.id });
   return json({ ok: true, email }, 200, { "set-cookie": await viewerCookie(env, request, site, email) });
 }
