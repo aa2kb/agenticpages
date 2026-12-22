@@ -23,8 +23,7 @@
     "../cli/tests"
   ],
   "exclude": [
-    "tests/db-diagram",
-    "pages"
+    "tests/db-diagram"
   ],
   "files": [
     "./.void/db.d.ts",

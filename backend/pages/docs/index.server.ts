@@ -1,3 +1,4 @@
+/// <reference path="../../lib/site-docs.d.ts" />
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 import { docHead, loadDoc } from "@site/docs/doc-server";
