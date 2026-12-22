@@ -47,5 +47,6 @@ export const head = defineHead<Props>((_c, props) => {
     ],
   });
   seo.meta.push({ property: "article:published_time", content: post.date });
+  seo.link.push({ rel: "alternate", type: "application/rss+xml", href: `${SITE_URL}/blog/rss.xml` });
   return seo;
 });
