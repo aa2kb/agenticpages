@@ -26,6 +26,9 @@ const PUBLIC: Array<[method: string, pattern: RegExp]> = [
   ["PUT", /^\/api\/sites\/[^/]+\/versions\/\d+\/files\/.+$/],
   ["POST", /^\/api\/session\/exchange$/],
   ["POST", /^\/api\/session\/logout$/],
+  // Only says whether a console session exists; readable with credentials by the landing origin only (lib/app.ts).
+  ["GET", /^\/api\/session\/status$/],
+  ["GET", /^\/api\/session\/status$/],
   ["GET", /^\/api\/connect\/app-info$/],
   ["POST", /^\/api\/connect\/exchange$/],
   ["POST", /^\/api\/connect\/device$/],

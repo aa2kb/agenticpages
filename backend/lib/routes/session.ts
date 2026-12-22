@@ -39,6 +39,19 @@ const logout = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
+const status = defineOp({
+  method: "get",
+  path: "/api/session/status",
+  operationId: "getSessionStatus",
+  summary: "Is this browser signed in to the console",
+  description:
+    "Answers only whether the browser holds a valid console session on the app host, so the landing page can link straight to the console. Read-only and never cached; it does not extend the session. Only the landing page origin may read it with credentials (docs/decisions/auth-session.md).",
+  tags: ["Account"],
+  access: "public",
+  noCli: "Browser only, for the landing page's console link. The CLI checks its sign-in with `agenticpages whoami`.",
+  responses: { 200: jsonResponse(z.object({ signedIn: z.boolean() })) },
+});
+
 const me = defineOp({
   method: "get",
   path: "/api/me",
@@ -88,6 +101,11 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
     if (value) await c.get("db").delete(sessions).where(eq(sessions.id, await sha256Hex(value)));
     deleteCookie(c, name, { path: "/", secure: c.env.APP_URL.startsWith("https:") });
     return c.json({ ok: true as const }, 200);
+  });
+
+  api.openapi(status, (c) => {
+    c.header("Cache-Control", "no-store");
+    return c.json({ signedIn: c.get("via") === "session" }, 200);
   });
 
   api.openapi(me, (c) => c.json({ user: userView(c.get("user")), via: c.get("via") }, 200));

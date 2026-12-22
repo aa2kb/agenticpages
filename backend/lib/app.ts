@@ -28,6 +28,8 @@ export const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
 
 const VALID_REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
 const UPLOAD_PATHS = [/^\/api\/sites\/[^/]+\/versions\/[^/]+\/upload$/, /^\/api\/sites\/[^/]+\/versions\/[^/]+\/files\/.+$/];
+/** Tells the landing page whether this browser has a console session (lib/routes/session.ts). */
+export const SESSION_STATUS_PATH = "/api/session/status";
 
 export const apiError = (code: string, message: string, extra: { details?: ErrorDetail[]; requestId?: string } = {}) => ({
   error: { code, message, ...(extra.details ? { details: extra.details } : {}), ...(extra.requestId ? { requestId: extra.requestId } : {}) },
@@ -102,16 +104,22 @@ export function createApi() {
     }
   });
   // Keys work from any origin; cookies never do (no credentials), so a page elsewhere can't ride a console session.
-  api.use(
-    "/api/*",
-    cors({
-      origin: "*",
-      allowHeaders: ["authorization", "x-api-key", "content-type", REQUEST_ID_HEADER, IDEMPOTENCY_HEADER.toLowerCase()],
-      allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-      exposeHeaders: [REQUEST_ID_HEADER, "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset", REPLAYED_HEADER.toLowerCase()],
-      maxAge: 86400,
-    }),
-  );
+  // One exception: the landing page (PUBLIC_URL, exact origin) may read GET /api/session/status with credentials,
+  // which only says signed in or not (docs/decisions/auth-session.md).
+  const statusCors = cors({
+    origin: (origin, c) => (origin === new URL((c.env as AppEnv["Bindings"]).PUBLIC_URL).origin ? origin : null),
+    credentials: true,
+    allowMethods: ["GET"],
+    maxAge: 600,
+  });
+  const anyOriginCors = cors({
+    origin: "*",
+    allowHeaders: ["authorization", "x-api-key", "content-type", REQUEST_ID_HEADER, IDEMPOTENCY_HEADER.toLowerCase()],
+    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
+    exposeHeaders: [REQUEST_ID_HEADER, "retry-after", "x-ratelimit-limit", "x-ratelimit-remaining", "x-ratelimit-reset", REPLAYED_HEADER.toLowerCase()],
+    maxAge: 86400,
+  });
+  api.use("/api/*", (c, next) => (c.req.path === SESSION_STATUS_PATH ? statusCors(c, next) : anyOriginCors(c, next)));
   // One cap for every JSON body (the upload endpoints read and limit their own bodies).
   const limitBody = bodyLimit({
     maxSize: MAX_JSON_BODY_BYTES,
