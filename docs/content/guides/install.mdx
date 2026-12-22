@@ -5,7 +5,7 @@ description: "Install the AgenticPages CLI without sudo and sign in with a devic
 
 ## Install the CLI
 
-```sh
+```sh title="Install"
 curl -fsSL https://agenticpages.dev/install.sh | sh
 ```
 
@@ -15,7 +15,7 @@ curl -fsSL https://agenticpages.dev/install.sh | sh
 
 ## Sign in
 
-```sh
+```sh title="Device code"
 agenticpages login
 ```
 
@@ -23,14 +23,17 @@ agenticpages login
 
 Already have a key? Use one of these instead:
 
-```sh
+```sh title="Key flag"
 agenticpages login --key ap_...
+```
+
+```sh title="Environment variable"
 export AGENTICPAGES_API_KEY=ap_...
 ```
 
 Check who you are signed in as:
 
-```sh
+```sh title="Who am I"
 agenticpages whoami
 ```
 
@@ -38,9 +41,15 @@ agenticpages whoami
 
 Keys start with `ap_`. Each key has a name and can be revoked on its own. Creating or approving a new key never changes your other keys.
 
-```sh
+```sh title="Create"
 agenticpages keys create "my laptop"
+```
+
+```sh title="List"
 agenticpages keys list
+```
+
+```sh title="Revoke"
 agenticpages keys revoke <key-id>
 ```
 
