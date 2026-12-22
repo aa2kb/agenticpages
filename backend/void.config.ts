@@ -41,6 +41,20 @@ const localVars = {
   ADMIN_EMAILS: "dev@example.com",
 };
 
+// Apex paths this Worker answers (route patterns; "*" only at the end). Keep in step with API_PREFIXES in lib/handle.ts.
+export const APEX_API_PATHS = [
+  "/api",
+  "/api/*",
+  "/mcp*",
+  "/llms.txt",
+  "/llms-full.txt",
+  "/skill.md",
+  "/.well-known/skill.md",
+  "/cli",
+  "/cli/*",
+  "/install.sh",
+];
+
 export default defineConfig({
   worker: {
     compatibility_date: "2026-12-01",
@@ -60,11 +74,15 @@ export default defineConfig({
         ? { binding: "DB", database_name: "agenticpages-local", database_id: "00000000-0000-0000-0000-000000000000" }
         : { binding: "DB", database_name: "agenticpages", database_id: "b1f3ddfa-bbd5-4fbb-9219-d5f6ba99fb16" },
     ],
+    // The public pages on agenticpages.dev are their own Worker (zone route agenticpages.dev/*). The more specific apex
+    // routes below keep the API, MCP, CLI and agent files on this Worker; they mirror API_PREFIXES in lib/handle.ts.
+    // The app host comes first: Void checks /__void/ready on the first route, and the apex one answers for the landing.
     routes: local
       ? []
       : [
-          { pattern: "agenticpages.dev", custom_domain: true },
           { pattern: "app.agenticpages.dev", custom_domain: true },
+          { pattern: "agenticpages.dev", custom_domain: true },
+          ...APEX_API_PATHS.map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
           { pattern: "*/*", zone_name: "agenticpages.dev" },
         ],
     observability: { enabled: true },

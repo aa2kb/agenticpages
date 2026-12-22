@@ -8,7 +8,7 @@ const api = createApi();
 type Ctx = Pick<ExecutionContext, "waitUntil" | "passThroughOnException">;
 
 /** API paths on the apex and the app host. */
-const API_PREFIXES = ["/api/", "/mcp", "/llms.txt", "/llms-full.txt", "/skill.md", "/.well-known/skill.md", "/cli/", "/install.sh"];
+export const API_PREFIXES = ["/api/", "/mcp", "/llms.txt", "/llms-full.txt", "/skill.md", "/.well-known/skill.md", "/cli/", "/install.sh"];
 
 /** Docs pages that were removed, and where they now send readers (301). */
 const DOC_REDIRECTS: Record<string, string> = { "/docs/injection": "/docs", "/docs/cli/injection": "/docs/cli" };
