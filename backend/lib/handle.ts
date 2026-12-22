@@ -13,6 +13,14 @@ const API_PREFIXES = ["/api/", "/mcp", "/llms.txt", "/llms-full.txt", "/skill.md
 /** Docs pages that were removed, and where they now send readers (301). */
 const DOC_REDIRECTS: Record<string, string> = { "/docs/injection": "/docs", "/docs/cli/injection": "/docs/cli" };
 
+/** A plain, uncached, unindexed 404 for the retired /app prefix. */
+function appPrefixNotFound(request: globalThis.Request): Response {
+  return new Response(request.method === "HEAD" ? null : "Not found", {
+    status: 404,
+    headers: { "content-type": "text/plain; charset=utf-8", "cache-control": "no-store", "x-robots-tag": "noindex, nofollow" },
+  });
+}
+
 /** The response for a request this app owns, or null when Void's pages should serve it. */
 export async function handleRequest(request: globalThis.Request, env: unknown, ctx: Ctx): Promise<Response | null> {
   const e = env as Bindings;
@@ -22,10 +30,9 @@ export async function handleRequest(request: globalThis.Request, env: unknown, c
   if (host.kind === "www") return Response.redirect(`${e.PUBLIC_URL}${url.pathname}${url.search}`, 301);
   const moved = host.kind === "apex" ? DOC_REDIRECTS[url.pathname.replace(/\/$/, "")] : undefined;
   if (moved) return Response.redirect(`${e.PUBLIC_URL}${moved}`, 301);
-  // There is no /app route: the console sits at the root of the app host. Old /app links on the apex or the app
-  // host move to the matching app host path (docs/architecture.md, "Hosts").
-  const appPath = (host.kind === "apex" || host.kind === "app") && /^\/app(\/|$)/.test(url.pathname) ? url.pathname.slice(4) || "/" : null;
-  if (appPath) return Response.redirect(`${e.APP_URL}${appPath}${url.search}`, 301);
+  // There is no /app route: the console sits at the root of the app host. /app, /app/ and /app/* answer a real 404
+  // on the apex and the app host, before any trailing-slash redirect or SPA fallback (docs/architecture.md, "Hosts").
+  if ((host.kind === "apex" || host.kind === "app") && /^\/app(\/|$)/i.test(url.pathname)) return appPrefixNotFound(request);
   const owned = API_PREFIXES.some((p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p));
   if ((host.kind === "apex" || host.kind === "app") && owned) {
     const hasBody = request.method !== "GET" && request.method !== "HEAD";
