@@ -22,6 +22,10 @@ export async function handleRequest(request: globalThis.Request, env: unknown, c
   if (host.kind === "www") return Response.redirect(`${e.PUBLIC_URL}${url.pathname}${url.search}`, 301);
   const moved = host.kind === "apex" ? DOC_REDIRECTS[url.pathname.replace(/\/$/, "")] : undefined;
   if (moved) return Response.redirect(`${e.PUBLIC_URL}${moved}`, 301);
+  // There is no /app route: the console sits at the root of the app host. Old /app links on the apex or the app
+  // host move to the matching app host path (docs/architecture.md, "Hosts").
+  const appPath = (host.kind === "apex" || host.kind === "app") && /^\/app(\/|$)/.test(url.pathname) ? url.pathname.slice(4) || "/" : null;
+  if (appPath) return Response.redirect(`${e.APP_URL}${appPath}${url.search}`, 301);
   const owned = API_PREFIXES.some((p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p));
   if ((host.kind === "apex" || host.kind === "app") && owned) {
     const hasBody = request.method !== "GET" && request.method !== "HEAD";

@@ -133,6 +133,26 @@ describe("other hosts are unaffected", () => {
     expect(await get("https://agenticpages.test/docs/domains")).toBeNull();
   });
 
+  it("sends old /app links on the apex and the app host to the app host root path with a 301", async () => {
+    const { get, env } = setup();
+    for (const base of ["https://agenticpages.test", "https://app.agenticpages.test"]) {
+      for (const [from, to] of [["/app", "/"], ["/app/", "/"], ["/app/pages/abc/files?tab=1", "/pages/abc/files?tab=1"], ["/app/sign-in", "/sign-in"]]) {
+        const res = await get(`${base}${from}`);
+        expect(res!.status, base + from).toBe(301);
+        expect(res!.headers.get("location"), base + from).toBe(`${env.APP_URL}${to}`);
+      }
+    }
+    // Paths that only start with the letters stay where they are.
+    expect(await get("https://agenticpages.test/apps")).toBeNull();
+    expect((await get("https://app.agenticpages.test/application"))!.status).toBe(200);
+  });
+
+  it("leaves /app on user sites alone", async () => {
+    const { get } = setup();
+    const res = await get("https://nosuchsite.agenticpages.test/app");
+    expect(res!.status).not.toBe(301);
+  });
+
   it("serves user sites from the site server, not the console", async () => {
     const { get } = setup();
     const res = await get("https://nosuchsite.agenticpages.test/sites/abc");
