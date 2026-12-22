@@ -21,7 +21,6 @@ while IFS= read -r -d '' f; do files+=("${f#./}"); done < <(find . \( -name .git
 for f in "${files[@]}"; do
   case "$f" in
     frontend/*) ;;  # compiled output: checked below
-    backend/pages/*.tsx) ;;  # thin page files: they import the landing, blog and docs views from the private console repo
     *.tsx | *.jsx | *.vue | *.svelte | *.css | *.scss)
       problem "$f" "UI source file in the public repo (paid UI source must stay in the private console repo)" ;;
   esac
