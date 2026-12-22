@@ -1,26 +1,40 @@
 ---
 title: "Access"
-description: "Choose who can see each site: anyone with the link, anyone who proves their email, or only people you list."
+description: "Choose who can see each site: only you and the people you list, your workspace, your email domain, anyone who proves their email, or anyone with the link."
 ---
 
-Every site has one of three access levels:
+Every site has one of five access levels. New sites are `private` until you change it.
 
 | Level | Who can see it |
 | --- | --- |
-| `public` | Anyone with the link. This is the default. |
+| `private` | Only the emails you list and the members of its folder, checked with a 6-digit code. This is the default. |
+| `workspace` | Every member of the site's workspace. |
+| `domain` | Anyone with a verified email address at the workspace's domain. The workspace needs a verified domain with domain sharing turned on. |
 | `gated` | Anyone who proves their email address with a 6-digit code. |
-| `private` | Only the emails you list, checked with the same code. |
+| `public` | Anyone with the link. |
 
-```sh title="Public"
-agenticpages sites access my-site public
+`workspace` and `domain` need a site that is in a workspace. A workspace can also turn off client access, which rules out `public` and `gated` for its sites.
+
+Set the level when you create a site with `--access`, or change it later with [`agenticpages sites access`](/docs/cli/access):
+
+```sh title="Private"
+agenticpages sites access my-site private
+```
+
+```sh title="Workspace"
+agenticpages sites access my-site workspace
+```
+
+```sh title="Domain"
+agenticpages sites access my-site domain
 ```
 
 ```sh title="Gated"
 agenticpages sites access my-site gated
 ```
 
-```sh title="Private"
-agenticpages sites access my-site private
+```sh title="Public"
+agenticpages sites access my-site public
 ```
 
 ## Share a private site
