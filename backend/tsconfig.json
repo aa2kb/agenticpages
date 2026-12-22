@@ -6,12 +6,10 @@
   "compilerOptions": {
     "types": [
       "void/env"
-    ],
-    "jsx": "react-jsx"
+    ]
   },
   "include": [
     "lib",
-    "routes",
     "middleware",
     "crons",
     "queues",
@@ -24,10 +22,7 @@
     "../cli/tests"
   ],
   "exclude": [
-    "tests/db-diagram",
-    "routes/sitemap.xml.ts",
-    "routes/robots.txt.ts",
-    "pages"
+    "tests/db-diagram"
   ],
   "files": [
     "./.void/db.d.ts",

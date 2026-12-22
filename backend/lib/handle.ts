@@ -21,7 +21,7 @@ function appPrefixNotFound(request: globalThis.Request): Response {
   });
 }
 
-/** The response for a request this app owns, or null when Void's pages should serve it. */
+/** The response for a request this app owns, or null to let Void answer (a plain 404: this Worker has no pages). */
 export async function handleRequest(request: globalThis.Request, env: unknown, ctx: Ctx): Promise<Response | null> {
   const e = env as Bindings;
   const url = new URL(request.url);

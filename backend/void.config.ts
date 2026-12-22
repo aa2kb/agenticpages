@@ -3,8 +3,9 @@
  * The config below is production. Local dev (ops/scripts/dev.sh sets AGENTICPAGES_LOCAL=1) swaps in local vars and names.
  * Resource ids are recorded in void.lock.json. Secrets are never stored here (docs/deploy.md).
  * Auth is Clerk only (docs/decisions/auth-session.md): never enable Void's built-in auth.
- * Hosts: agenticpages.dev (landing, docs, API), app.agenticpages.dev (console, API) and {site}.agenticpages.dev plus
- * customer domains (user sites) all reach this Worker; middleware/01.hosts.ts routes by exact hostname.
+ * Hosts: app.agenticpages.dev (console, API), {site}.agenticpages.dev plus customer domains (user sites), and the API,
+ * MCP and CLI paths on agenticpages.dev (APEX_API_PATHS) reach this Worker; middleware/01.hosts.ts routes by exact
+ * hostname. The landing, blog and docs pages on agenticpages.dev are a separate Worker from the private landing repo.
  */
 import { defineConfig } from "void/config";
 
