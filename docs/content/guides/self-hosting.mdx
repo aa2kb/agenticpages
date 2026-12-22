@@ -24,6 +24,8 @@ The source and the compiled console are in the [open-source repository](https://
 
 The repository does not ship a ready-made deploy configuration yet, so you set up the Worker yourself with the bindings, settings and secrets below.
 
+Remove `backend/pages/` before you build your Worker. Those files render the hosted documentation at agenticpages.dev/docs and build on a private repository; your Worker does not need them.
+
 ## Bindings
 
 | Binding | Type | Used for |

@@ -6,7 +6,8 @@
   "compilerOptions": {
     "types": [
       "void/env"
-    ]
+    ],
+    "jsx": "react-jsx"
   },
   "include": [
     "lib",
@@ -22,7 +23,8 @@
     "../cli/tests"
   ],
   "exclude": [
-    "tests/db-diagram"
+    "tests/db-diagram",
+    "pages"
   ],
   "files": [
     "./.void/db.d.ts",

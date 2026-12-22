@@ -4,8 +4,9 @@
  * Resource ids are recorded in void.lock.json. Secrets are never stored here (docs/deploy.md).
  * Auth is Clerk only (docs/decisions/auth-session.md): never enable Void's built-in auth.
  * Hosts: app.agenticpages.dev (console, API), {site}.agenticpages.dev plus customer domains (user sites), and the API,
- * MCP and CLI paths on agenticpages.dev (APEX_API_PATHS) reach this Worker; middleware/01.hosts.ts routes by exact
- * hostname. The landing, blog and docs pages on agenticpages.dev are a separate Worker from the private landing repo.
+ * MCP and CLI paths on agenticpages.dev (APEX_API_PATHS) and the docs (APEX_DOCS_PATHS: /docs, /docs/api-reference and
+ * their hashed files under /_docs/) reach this Worker; middleware/01.hosts.ts routes by exact hostname. The landing and
+ * blog pages on agenticpages.dev are a separate Worker from the private landing repo (docs/docs-hosting.md).
  */
 import { defineConfig } from "void/config";
 
@@ -56,6 +57,10 @@ export const APEX_API_PATHS = [
   "/install.sh",
 ];
 
+// Docs paths on the apex. The docs ship with this Worker, so a landing release can never break or redeploy them.
+// /_docs/* holds this Worker's hashed files (vite.config.ts assetsDir); the landing Worker owns /assets/*.
+export const APEX_DOCS_PATHS = ["/docs*", "/_docs/*"];
+
 export default defineConfig({
   worker: {
     compatibility_date: "2026-12-01",
@@ -76,14 +81,14 @@ export default defineConfig({
         : { binding: "DB", database_name: "agenticpages", database_id: "b1f3ddfa-bbd5-4fbb-9219-d5f6ba99fb16" },
     ],
     // The public pages on agenticpages.dev are their own Worker (zone route agenticpages.dev/*). The more specific apex
-    // routes below keep the API, MCP, CLI and agent files on this Worker; they mirror API_PREFIXES in lib/handle.ts.
+    // routes below keep the API, MCP, CLI, agent files (they mirror API_PREFIXES in lib/handle.ts) and docs on this Worker.
     // The app host comes first: Void checks /__void/ready on the first route, and the apex one answers for the landing.
     routes: local
       ? []
       : [
           { pattern: "app.agenticpages.dev", custom_domain: true },
           { pattern: "agenticpages.dev", custom_domain: true },
-          ...APEX_API_PATHS.map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
+          ...[...APEX_API_PATHS, ...APEX_DOCS_PATHS].map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
           { pattern: "*/*", zone_name: "agenticpages.dev" },
         ],
     observability: { enabled: true },

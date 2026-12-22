@@ -21,6 +21,7 @@ while IFS= read -r -d '' f; do files+=("${f#./}"); done < <(find . \( -name .git
 for f in "${files[@]}"; do
   case "$f" in
     frontend/*) ;;  # compiled output: checked below
+    backend/pages/*.tsx | backend/pages/*/*.tsx) ;;  # thin docs page files: they import the docs views from the private landing repo
     *.tsx | *.jsx | *.vue | *.svelte | *.css | *.scss)
       problem "$f" "UI source file in the public repo (paid UI source must stay in the private console repo)" ;;
   esac

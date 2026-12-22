@@ -1,11 +1,36 @@
 import path from "node:path";
-import { defineConfig } from "vite";
+import tailwindcss from "@tailwindcss/vite";
+import { voidReact } from "@void/react/plugin";
+import { fumadocsMdx } from "fumadocs-mdx/vite";
+import { type ConfigEnv, defineConfig, type UserConfig } from "vite";
 import { voidPlugin } from "void";
 
-// The API, console host and user sites only. The landing, blog and docs pages are their own Worker, built from the
-// private landing repo (main repo docs/landing.md).
+const landing = path.resolve(import.meta.dirname, "../../landing");
+
+/**
+ * Fumadocs MDX, rooted at the landing repo. The docs collections (landing/site/docs/collections.ts) name their content
+ * folders relative to the build root, as string literals the macro requires ("../core/docs/content/..."). The landing
+ * Worker builds them from landing/ (its sitemap lists the docs), so this Worker reads them from the same root.
+ */
+function docsMdx() {
+  return fumadocsMdx().map((plugin) => {
+    const config = plugin.config;
+    if (typeof config !== "function") return plugin;
+    return { ...plugin, config: (cfg: UserConfig, env: ConfigEnv) => config.call(plugin as never, { ...cfg, root: landing }, env) };
+  });
+}
+
+// The API, the console host, user sites and the docs (/docs, /docs/api-reference). The docs content is docs/content in
+// this repo; the docs views and the shared site header come from the private landing repo, mounted at landing/ in the
+// main repo, and are built into this Worker only, so a landing release never redeploys or breaks the docs (main repo
+// docs/docs-hosting.md). The landing, blog and other public pages are the landing Worker.
 export default defineConfig({
-  plugins: [voidPlugin()],
+  plugins: [docsMdx(), voidPlugin(), voidReact(), tailwindcss()],
+  build: {
+    // agenticpages.dev/assets/* belongs to the landing Worker; this Worker's hashed files sit under /_docs/ (a zone route
+    // in void.config.ts), so the two Workers never share a file name.
+    assetsDir: "_docs",
+  },
   server: {
     host: "127.0.0.1",
     port: 5199,
@@ -15,7 +40,9 @@ export default defineConfig({
   },
   resolve: {
     alias: {
+      "@site": path.join(landing, "site"),
       "@brand": path.resolve(import.meta.dirname, "lib/brand"),
+      "@": path.join(landing, "shared"),
     },
   },
 });

@@ -1,10 +1,11 @@
 import { describe, expect, it } from "vitest";
-import { APEX_API_PATHS } from "../void.config";
+import { APEX_API_PATHS, APEX_DOCS_PATHS } from "../void.config";
 import { API_PREFIXES } from "../lib/handle";
 
 /** Cloudflare route matching for a path pattern: exact, or a prefix when it ends in "*". */
 const matches = (pattern: string, path: string) => (pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern);
 const routed = (path: string) => APEX_API_PATHS.some((p) => matches(p, path));
+const docs = (path: string) => APEX_DOCS_PATHS.some((p) => matches(p, path));
 
 describe("apex routes of the API Worker", () => {
   it("cover every API path on the apex, so the landing Worker never answers them", () => {
@@ -16,13 +17,19 @@ describe("apex routes of the API Worker", () => {
     for (const path of ["/api/health", "/api/openapi.json", "/mcp", "/cli/agenticpages.mjs", "/install.sh", "/llms-full.txt"]) expect(routed(path), path).toBe(true);
   });
 
-  it("leave the public pages to the landing Worker", () => {
-    for (const path of ["/", "/docs", "/docs/cli", "/docs/api-reference", "/blog", "/sitemap.xml", "/robots.txt", "/favicon.ico", "/app", "/apidocs"]) {
-      expect(routed(path), path).toBe(false);
+  it("keep the docs and their hashed files on this Worker", () => {
+    for (const path of ["/docs", "/docs/", "/docs/cli", "/docs/cli/sites", "/docs/api-reference", "/docs/quickstart", "/_docs/docs-abc123.css"]) {
+      expect(docs(path), path).toBe(true);
+    }
+  });
+
+  it("leave the landing pages and their files to the landing Worker", () => {
+    for (const path of ["/", "/blog", "/blog/some-post", "/sitemap.xml", "/robots.txt", "/favicon.ico", "/assets/index-abc.js", "/app", "/apidocs"]) {
+      expect(routed(path) || docs(path), path).toBe(false);
     }
   });
 
   it("use only Cloudflare route patterns (a single trailing wildcard)", () => {
-    for (const p of APEX_API_PATHS) expect(p, p).toMatch(/^\/[^*]*\*?$/);
+    for (const p of [...APEX_API_PATHS, ...APEX_DOCS_PATHS]) expect(p, p).toMatch(/^\/[^*]*\*?$/);
   });
 });
