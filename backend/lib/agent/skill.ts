@@ -60,9 +60,9 @@ Switching versions is instant and keeps the older versions.
 ## 4. Who can see a site
 
 \`\`\`sh
-agenticpages sites access my-site public     # anyone with the link (default)
+agenticpages sites access my-site private    # only you and listed emails, with a code check (default for new sites)
 agenticpages sites access my-site gated      # anyone who proves their email with a 6-digit code
-agenticpages sites access my-site private    # only listed emails, with the same code check
+agenticpages sites access my-site public     # anyone with the link
 agenticpages shares add my-site person@example.com
 \`\`\`
 
