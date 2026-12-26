@@ -24,6 +24,8 @@ const VisitorSchema = z
     status: z.enum(["invited", "active"]).openapi({ description: "`invited`: has an invitation but never opened a page." }),
     source: z.object({ type: z.enum(["invited", "verified", "comment"]), by: z.string().nullable().openapi({ description: "Who invited them." }) }),
     lastPage: PageRef.nullable(),
+    sites: z.array(z.object({ id: z.string(), name: z.string(), invitedByMe: z.boolean() }))
+      .openapi({ description: "Sites with an invitation, visit or comment, including unopened invitations." }),
     pages: z.number().int().openapi({ description: "Pages opened." }),
     views: z.number().int(),
     comments: z.number().int(),
@@ -130,7 +132,7 @@ async function teamEmails(db: Db, workspaceId: string) {
 }
 
 /** Everyone outside the team with an invitation, a view or a comment on the workspace's pages. */
-async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string) {
+async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string, actor: { id: string; email: string }) {
   const pages = await wsSites(db, workspaceId);
   const ids = pages.map((p) => p.id);
   const byId = new Map(pages.map((p) => [p.id, p]));
@@ -143,23 +145,25 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string)
         .from(comments)
         .where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt)))
     : [];
-  type Acc = { email: string; invitedBy: string | null; invited: boolean; pages: Set<string>; views: number; comments: number; last: Date | null; first: Date | null; lastSite: string | null; commented: boolean };
+  type Acc = { email: string; invitedBy: string | null; invited: boolean; sites: Map<string, boolean>; pages: Set<string>; views: number; comments: number; last: Date | null; first: Date | null; lastSite: string | null; commented: boolean };
   const acc = new Map<string, Acc>();
   const get = (email: string) => {
     const e = email.toLowerCase();
     let a = acc.get(e);
-    if (!a) acc.set(e, (a = { email: e, invitedBy: null, invited: false, pages: new Set(), views: 0, comments: 0, last: null, first: null, lastSite: null, commented: false }));
+    if (!a) acc.set(e, (a = { email: e, invitedBy: null, invited: false, sites: new Map(), pages: new Set(), views: 0, comments: 0, last: null, first: null, lastSite: null, commented: false }));
     return a;
   };
   for (const s of shares) {
     if (team.has(s.email.toLowerCase())) continue;
     const a = get(s.email);
+    a.sites.set(s.siteId, s.invitedBy === actor.id || s.invitedBy?.toLowerCase() === actor.email.toLowerCase());
     a.invited = true;
     a.invitedBy ??= s.invitedBy;
   }
   for (const v of visits) {
     if (team.has(v.email.toLowerCase())) continue;
     const a = get(v.email);
+    if (!a.sites.has(v.siteId)) a.sites.set(v.siteId, false);
     a.pages.add(v.siteId);
     a.views += v.views;
     if (!a.last || v.lastAt > a.last) {
@@ -171,6 +175,7 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string)
   for (const cm of cms) {
     if (team.has(cm.email)) continue;
     const a = get(cm.email);
+    if (!a.sites.has(cm.siteId)) a.sites.set(cm.siteId, false);
     a.comments++;
     a.commented = true;
     if (!a.last || cm.createdAt > a.last) a.last = cm.createdAt;
@@ -190,8 +195,9 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string)
       email: a.email,
       name: names.get(a.email) ?? null,
       status: (a.views > 0 || a.commented ? "active" : "invited") as "active" | "invited",
-      source: a.invited ? { type: "invited" as const, by: a.invitedBy ? inviters.get(a.invitedBy) ?? null : null } : a.commented ? { type: "comment" as const, by: null } : { type: "verified" as const, by: null },
+      source: a.invited ? { type: "invited" as const, by: a.invitedBy ? inviters.get(a.invitedBy) ?? (a.invitedBy.includes("@") ? a.invitedBy : null) : null } : a.commented ? { type: "comment" as const, by: null } : { type: "verified" as const, by: null },
       lastPage: lastSite ? pageRef(env, lastSite) : null,
+      sites: Array.from(a.sites, ([id, invitedByMe]) => ({ id, name: byId.get(id)!.name, invitedByMe })),
       pages: a.pages.size,
       views: a.views,
       comments: a.comments,
@@ -208,7 +214,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const { ws: ref } = c.req.valid("param");
     const { status = "all", q } = c.req.valid("query");
     const { workspace } = await requireWsAdmin(c, ref);
-    const all = await visitorRows(c.get("db"), c.env, workspace.id);
+    const all = await visitorRows(c.get("db"), c.env, workspace.id, c.get("user"));
     const stats = {
       active: all.filter((v) => v.status === "active").length,
       invited: all.filter((v) => v.status === "invited").length,
@@ -228,7 +234,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const email = decodeURIComponent(raw).toLowerCase();
     const db = c.get("db");
     const { workspace } = await requireWsAdmin(c, ref);
-    const visitor = (await visitorRows(db, c.env, workspace.id)).find((v) => v.email === email);
+    const visitor = (await visitorRows(db, c.env, workspace.id, c.get("user"))).find((v) => v.email === email);
     if (!visitor) throw notFound("No such visitor");
     const pages = await wsSites(db, workspace.id);
     const byId = new Map(pages.map((p) => [p.id, p]));

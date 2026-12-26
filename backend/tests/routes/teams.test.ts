@@ -7,6 +7,8 @@ import { readerCodes } from "../../db/schema";
 import { sha256Hex } from "../../lib/helpers/hash";
 import { makeHarness } from "../support/helpers";
 
+import { coverRecipe } from "../../lib/brand/cover";
+
 async function team() {
   const h = makeHarness();
   const owner = await h.user("owner@acme.com");
@@ -89,9 +91,13 @@ describe("pages, folders and stars", () => {
 
   it("shows workspace pages to members only", async () => {
     const { h, ws, owner, mia, outsider, page } = await team();
-    const p = await page(owner.key, { name: "Roadmap", accessLevel: "workspace" });
+    const p = await page(owner.key, { name: "Roadmap", description: "Blue ocean", accessLevel: "workspace" });
     const theirs = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: mia.key });
-    expect(theirs.data.pages.find((x: any) => x.id === p.id)).toMatchObject({ role: "comment" });
+    expect(theirs.data.pages.find((x: any) => x.id === p.id)).toMatchObject({ role: "comment", artwork: { ...coverRecipe("Roadmap"), remote: false } });
+    const mine = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
+    const card = mine.data.pages.find((x: any) => x.id === p.id);
+    expect(card.artwork).toEqual({ ...coverRecipe("Roadmap", "Blue ocean"), remote: false });
+    expect(card).not.toHaveProperty("description");
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("allow");
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: outsider.key })).data.access).toBe("forbidden");
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`)).data.access).toBe("sign_in");
@@ -171,7 +177,7 @@ describe("viewer", () => {
   });
 
   it("signs a reader in by email code and lets them comment on a page shared with them", async () => {
-    const { h, owner, page } = await team();
+    const { h, ws, owner, page } = await team();
     const p = await page(owner.key, { name: "Client brief" });
     expect((await h.call("POST", `/api/sites/${p.id}/shares`, { key: owner.key, json: { email: "client@buyer.com", notify: false } })).status).toBe(201);
 
@@ -198,8 +204,14 @@ describe("viewer", () => {
     expect(posted.status).toBe(201);
     expect(posted.data.thread.author).toMatchObject({ email: "client@buyer.com", team: false });
 
-    const visitors = await h.call("GET", `/api/workspaces/${p.workspaceId ?? "current"}/visitors`, { key: owner.key });
+    const other = await page(owner.key, { name: "Draft product" });
+    await h.call("POST", `/api/sites/${other.id}/shares`, { key: owner.key, json: { email: "client@buyer.com", notify: false } });
+    const visitors = await h.call("GET", `/api/workspaces/${ws.id}/visitors`, { key: owner.key });
     expect(visitors.status).toBe(200);
+    expect(visitors.data.visitors[0].sites).toEqual(expect.arrayContaining([
+      { id: p.id, name: "Client brief", invitedByMe: true },
+      { id: other.id, name: "Draft product", invitedByMe: true },
+    ]));
   });
 
   it("refuses a code after too many wrong tries", async () => {

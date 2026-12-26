@@ -9,6 +9,7 @@ import { comments, folderMembers, folders, pageViewDays, pageVisits, siteShares,
 import type { Db } from "../helpers/db";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
+import { coverRecipe } from "../brand/cover";
 import { defaultDrive, ensureDrive, joinDrive } from "../services/drives";
 import { newId } from "../helpers/ids";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
@@ -25,6 +26,7 @@ export const PageItemSchema = z
   .object({
     id: z.string().openapi({ example: "st_a1b2c3d4e5f6g7h8" }),
     name: z.string(),
+    artwork: z.object({ seed: z.number().int(), hue: z.number(), variant: z.number().int(), remote: z.boolean() }),
     subdomain: z.string(),
     url: z.string().url(),
     viewerUrl: z.string().url(),
@@ -204,6 +206,10 @@ export async function pageItems(c: Context<AppEnv>, rows: Array<{ site: Site; ro
   return rows.map(({ site: s, role }) => ({
     id: s.id,
     name: s.name,
+    artwork: {
+      ...coverRecipe(s.name, atLeast(role, "edit") ? s.description : null),
+      remote: atLeast(role, "edit") && c.env.COVER_GENERATION === "enabled",
+    },
     subdomain: s.subdomain,
     url: `https://${siteHost(c.env, s)}`,
     viewerUrl: viewerUrl(c.env, s),

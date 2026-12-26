@@ -15,6 +15,10 @@ The site lives at `https://my-site.agenticpages.dev`. Names use 3 to 63 lowercas
 agenticpages domains reserved
 ```
 
+In **Drives → New site**, enter a title and description to preview the cover. The console draws it locally and uses the same artwork on your site card. It does not change the HTML you publish. With the CLI, use `agenticpages sites create "Quarterly review" --description "Revenue and outlook"`.
+
+Use `agenticpages pages list --json` to read the artwork settings. Workspace admins can use `agenticpages visitors list --json` to see each visitor’s sites, including unopened invitations. Each site includes `invitedByMe` for the signed-in admin.
+
 ## Publish
 
 ```sh
