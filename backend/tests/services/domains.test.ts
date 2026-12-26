@@ -8,9 +8,9 @@ import { seedSite } from "../support/test-seed";
 
 describe("domain names", () => {
   it("parses custom hosts and refuses bad ones", () => {
-    expect(parseFqdn("Docs.Example.com.")).toEqual({ hostname: "docs.example.com", subdomain: "docs", domain: "example.com" });
+    expect(parseFqdn("Docs.Example.com")).toEqual({ hostname: "docs.example.com", subdomain: "docs", domain: "example.com" });
     expect(parseFqdn("example.com")).toEqual({ hostname: "example.com", subdomain: "@", domain: "example.com" });
-    for (const bad of ["localhost", "a_b.example.com", "10.0.0.1", "-x.example.com", "x..com", `${"a".repeat(64)}.com`]) expect(() => parseFqdn(bad), bad).toThrow();
+    for (const bad of ["docs.example.com.","127.0.0.1","example.com:443","user@host.com","localhost", "a_b.example.com", "10.0.0.1", "-x.example.com", "x..com", `${"a".repeat(64)}.com`]) expect(() => parseFqdn(bad), bad).toThrow();
   });
 
   it("keeps our own domain and the edge target out of custom domains", () => {
@@ -184,15 +184,15 @@ describe("real mode (Cloudflare calls mocked)", () => {
     });
     vi.stubGlobal("fetch", mock);
     try {
+      const bad = await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "bad.example.com" } });
+      expect(bad.status).toBe(502);
+      expect(bad.data.error.code).toBe("saas_error");
       const ok = await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "x.example.com" } });
       expect(ok.status).toBe(201);
       expect(ok.data.domain.dnsRecords).toEqual([
         { type: "CNAME", name: "x.example.com", value: "edge.agenticpages.test" },
         { type: "TXT", name: "_cf-custom-hostname.x.example.com", value: "abc" },
       ]);
-      const bad = await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "bad.example.com" } });
-      expect(bad.status).toBe(502);
-      expect(bad.data.error.code).toBe("saas_error");
       expect(await h.db.select().from(domains)).toHaveLength(1);
       const taken = await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { name: "taken" } });
       expect(taken.data.error.code).toBe("domain_taken");
@@ -224,4 +224,13 @@ describe("real mode (Cloudflare calls mocked)", () => {
       vi.unstubAllGlobals();
     }
   });
+});
+
+it("reserves one custom address before contact with the provider",async()=>{
+ const h=makeHarness();
+ const u=await h.user();
+ const site=await seedSite(h,u.user.id);
+ const results=await Promise.all(["alpha","beta"].map(name=>h.call("POST",`/api/sites/${site.id}/domains`,{key:u.key,json:{fqdn:name+".example.org"}})));
+ expect(results.map(r=>r.status).sort()).toEqual([201,409]);
+ expect(await h.db.select().from(domains)).toHaveLength(1);
 });

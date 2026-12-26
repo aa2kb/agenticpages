@@ -3,6 +3,7 @@
  * Paths take a workspace id or `current` (the one the console shows, set with `switchWorkspace`).
  */
 import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { ensureDrive } from "../services/drives";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { activity, sites, users, workspaceMembers, workspaces } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
@@ -189,6 +190,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const [ws] = await db.insert(workspaces).values({ id: newId("ws"), name: c.req.valid("json").name, ownerId: user.id, headerLabel: c.req.valid("json").name.slice(0, 34) }).returning();
     await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
     await db.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));
+    await ensureDrive(db, ws!);
     await logActivity(db, ws!.id, user.email, "created the workspace", "workspace", ws!.id, ws!.name);
     return c.json({ workspace: workspaceView(ws!, "owner", true, 1) }, 201);
   });
@@ -323,7 +325,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     if (n + emails.length > 500) throw conflict("A workspace can have up to 500 members and invitations", "too_many_members");
     const out = [];
     const skipped: Array<{ email: string; reason: string }> = [];
-    for (const email of [...new Set(emails)]) {
+    for (const email of new Set(emails)) {
       if (!ws.clientAccess && !(ws.domainVerifiedAt && emailDomain(email) === ws.domain)) {
         skipped.push({ email, reason: ws.domainVerifiedAt ? `Only @${ws.domain} addresses while client access is off` : "Verify a domain first, or turn on client access" });
         continue;
