@@ -9,8 +9,9 @@ import { comments, folderMembers, folders, pageViewDays, pageVisits, siteShares,
 import type { Db } from "../helpers/db";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
+import { defaultDrive, ensureDrive, joinDrive } from "../services/drives";
 import { newId } from "../helpers/ids";
-import { OkSchema } from "../helpers/schemas";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
 import { atLeast, folderRole, loadAccess, roleFor, type AccessCtx, type PageRole } from "../services/permissions";
 import { requirePage, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/siteviews";
@@ -266,6 +267,7 @@ async function loadFolder(c: Context<AppEnv>, id: string, min: PageRole) {
   const ctx = await accessFor(c, ws);
   const role = roleOnFolder(ctx, f);
   if (role === "none") throw notFound("No such folder");
+  if (id.startsWith("dr_") && min==="edit" && role!=="manage") throw forbidden("Only managers can change a drive");
   if (!atLeast(role, min)) throw forbidden(min === "manage" ? "Only the folder's owner and workspace admins can do this" : "You can only view this folder");
   return { folder: f, ws, ctx, role };
 }
@@ -281,7 +283,40 @@ const byRecent = <T extends { updatedAt: string }>(a: T, b: T) => b.updatedAt.lo
 
 // ---------------------------------------------------------------- routes
 
+const listDrives = defineOp({
+  method:"get", path:"/api/workspaces/{ws}/drives", operationId:"listDrives", summary:"List drives in this workspace", tags:["Pages"], access:"user",
+  cli:"drives list", request:{params:wsParam,query:OptionalPageQuery}, responses:{200:jsonResponse(z.object({page:PageMetaSchema,drives:z.array(z.object({
+    id:z.string(), name:z.string(), role:z.enum(["none","edit","manage","view","comment"]), primary:z.boolean()
+  }))}))}
+});
+const join = defineOp({
+  method:"post", path:"/api/workspaces/{ws}/drives/{id}/join", operationId:"joinDrive", summary:"Join an open drive as an editor", tags:["Pages"], access:"user",
+  cli:"drives join", cliExample:"agenticpages drives join dr_ws_example", request:{params:wsParam.extend({id:idParam("id")})}, responses:{200:jsonResponse(OkSchema)}
+});
 export function registerPages(api: OpenAPIHono<AppEnv>) {
+  api.openapi(listDrives, async c => {
+    const ws = await resolveWorkspace(c,c.req.valid("param").ws);
+    const db = c.get("db");
+    const id = defaultDrive(ws.workspace.id);
+    let rows = await db.select().from(folders).where(eq(folders.workspaceId,ws.workspace.id));
+    if (!rows.some(f=>f.id===id)) {
+      await ensureDrive(db,ws.workspace);
+      rows = await db.select().from(folders).where(eq(folders.workspaceId,ws.workspace.id));
+    }
+    const ctx = await accessFor(c,ws);
+    const drives = rows.filter(f=>f.id.startsWith("dr_") || roleOnFolder(ctx,f)!=="none")
+      .map(f=>({id:f.id,name:f.name,primary:f.id===id,role:roleOnFolder(ctx,f)}))
+      .sort((a,b)=>Number(b.primary)-Number(a.primary)||a.name.localeCompare(b.name));
+    const {items,page}=pageOf(drives,c.req.valid("query"));
+    return c.json({drives:items,page},200);
+  });
+  api.openapi(join, async c => {
+    const { ws, id } = c.req.valid("param");
+    const access = await resolveWorkspace(c,ws);
+    const user = c.get("user");
+    if(await joinDrive(c.get("db"),access.workspace,user,id)) await logActivity(c.get("db"),access.workspace.id,user.email,"joined a drive","drive",id);
+    return c.json({ok:true as const},200);
+  });
   api.openapi(listPages, async (c) => {
     const q = c.req.valid("query");
     const ws = await resolveWorkspace(c, c.req.valid("param").ws);
@@ -321,7 +356,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
       pRows = pRows.filter((r) => starredIds.has(`page:${r.site.id}`));
     } else if (view === "all") {
       fRows = visibleFolders.filter((f) => (open ? f.parentId === open.id : !f.parentId || !visibleFolders.some((p) => p.id === f.parentId)));
-      pRows = pRows.filter((r) => (open ? r.site.folderId === open.id : !r.site.folderId || !visibleFolders.some((f) => f.id === r.site.folderId)));
+      pRows = pRows.filter((r) => (open ? r.site.folderId === open.id : !r.site.folderId || r.site.folderId===defaultDrive(ws.workspace.id) || !visibleFolders.some((f) => f.id === r.site.folderId)));
     } else {
       const withMe = view === "shared" || view === "shared-with-me";
       const byMe = view === "shared" || view === "shared-by-me";
@@ -416,7 +451,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     }
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(folders).where(eq(folders.workspaceId, ws.workspace.id));
     if (n >= 2000) throw conflict("A workspace can have up to 2,000 folders", "too_many_folders");
-    const [f] = await db.insert(folders).values({ id: newId("fd"), workspaceId: ws.workspace.id, parentId, name: body.name, kind: body.kind, ownerId: user.id }).returning();
+    const [f] = await db.insert(folders).values({ id: body.kind === "drive" ? "dr_" + newId("fd") : newId("fd"), workspaceId: ws.workspace.id, parentId, name: body.name, kind: body.kind, ownerId: user.id }).returning();
     await logActivity(db, ws.workspace.id, user.email, `created a ${body.kind}`, body.kind, f!.id, f!.name);
     const ctx = await accessFor(c, ws);
     return c.json({ folder: (await folderItems(c, ctx, [f!]))[0]! }, 201);
@@ -436,6 +471,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
   api.openapi(deleteFolder, async (c) => {
     const id = c.req.valid("param").id;
     const { folder, role } = await loadFolder(c, id, "edit");
+    if (folder.id === defaultDrive(folder.workspaceId)) throw conflict("Keep the main drive", "main_drive");
     // Top-level folders and drives: owner or workspace admin. Folders inside a drive: the drive's editors.
     if (!folder.parentId && role !== "manage") throw forbidden("Only the owner and workspace admins can delete this");
     const db = c.get("db");

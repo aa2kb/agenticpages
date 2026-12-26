@@ -18,4 +18,6 @@ export default defineEnv({
   CF_ANALYTICS_TOKEN: string().optional(),
   /** Custom Hostnames token for Cloudflare for SaaS (production). */
   CF_SAAS_TOKEN: string().optional(),
+  COVER_API_KEY: string().optional(),
+  COVER_GENERATION: string().optional(),
 });

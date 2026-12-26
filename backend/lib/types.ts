@@ -5,6 +5,8 @@ import type { ApiKey, Session, User } from "../db/schema";
 export type Bindings = {
   DB: D1Database;
   SITES: R2Bucket;
+  PUBLISHED_SITES?: R2Bucket;
+  ROUTES?: KVNamespace;
   ASSETS: Fetcher;
   EMAIL: SendEmail;
   HITS?: AnalyticsEngineDataset;
@@ -28,6 +30,8 @@ export type Bindings = {
   SERVICE_ACCOUNT_API_TOKEN?: string;
   CF_ANALYTICS_TOKEN?: string;
   CF_SAAS_TOKEN?: string;
+  COVER_API_KEY?: string;
+  COVER_GENERATION?: string;
   /** Git commit of the deployed build, shown by /api/health (set by the deploy). */
   GIT_SHA?: string;
 };

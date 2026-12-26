@@ -1,5 +1,5 @@
 ---
-title: "Browse and folders"
+title: "Browse and drives"
 description: "CLI commands to browse pages, open a page, read your dashboard, organise folders and drives, and star items."
 ---
 
@@ -69,6 +69,48 @@ Examples:
 ```sh
 agenticpages dashboard
 agenticpages dashboard --json
+```
+
+## `agenticpages drives list`
+
+Show workspace drives and your role.
+
+```sh
+agenticpages drives list [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--page <n>` | Page number. |
+| `--limit <n>` | Rows per page. |
+
+Examples:
+
+```sh
+agenticpages drives list
+```
+
+## `agenticpages drives join`
+
+Join a drive as an editor.
+
+```sh
+agenticpages drives join <drive> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<drive>` | Drive ID. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+
+Examples:
+
+```sh
+agenticpages drives join dr_ws_example
 ```
 
 ## `agenticpages folders create`

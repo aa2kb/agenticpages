@@ -320,6 +320,20 @@ export const TEAM_COMMANDS: Command[] = [
     },
   },
 
+  {
+    path:"drives list",summary:"Show workspace drives and your role.",ops:["listDrives"],args:[],flags:[wsFlag,{name:"page",type:"number",value:"<n>",description:"Page number."},{name:"limit", type:"number",value:"<n>",description:"Rows per page."}],examples:["agenticpages drives list"],
+    async run(ctx) {
+      const data = await ctx.api.request<{drives:Array<{id:string;name:string;role:string}>}>("GET",`/api/workspaces/${ws(ctx)}/drives`,{query:{page:ctx.num("page"),limit:ctx.num("limit")}});
+      ctx.out.data(data,()=>table(["ID","DRIVE","ROLE"],data.drives.map(d=>[d.id,d.name,d.role]),ctx.out.style),()=>data.drives.map(d=>d.id).join("\n"));
+    },
+  },
+  {
+    path:"drives join",summary:"Join a drive as an editor.",ops:["joinDrive"],args:[{name:"drive",required:true,description:"Drive ID."}],flags:[wsFlag],examples:["agenticpages drives join dr_ws_example"],
+    async run(ctx) {
+      const data = await ctx.api.request<{ok:boolean}>("POST",`/api/workspaces/${ws(ctx)}/drives/${enc(ctx.arg("drive"))}/join`);
+      ctx.out.data(data,()=>"Joined drive.",()=>ctx.arg("drive"));
+    },
+  },
   // --- folders and drives ---
   {
     path: "folders create", summary: "Create a folder, or a drive (a shared space that holds folders).", ops: ["createFolder"],

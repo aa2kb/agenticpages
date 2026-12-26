@@ -1,3 +1,4 @@
+import { publishBuild } from "../hosting/publish";
 import { and, desc, eq } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { files, sites, versions } from "../../db/schema";
@@ -85,6 +86,7 @@ export function registerVersions(api: OpenAPIHono<AppEnv>) {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const { version } = c.req.valid("json");
     const v = await getVersion(c.get("db"), site.id, version);
+    await publishBuild(c.env,site,v,c.get("user").id);
     await c.get("db").update(sites).set({ activeVersion: version }).where(eq(sites.id, site.id));
     return c.json({ activeVersion: version, version: versionView(v, version) }, 200);
   });

@@ -6,7 +6,8 @@
  * New rows are saved as `approved`. Rows left `pending_approval` (or `rejected`) by the old approval step are never
  * served or checked; their owner can remove them.
  */
-import { and, asc, count, eq, inArray, ne, sql } from "drizzle-orm";
+import { challenge,prove } from "../hosting/ownership";
+import { and, asc, eq, inArray, sql } from "drizzle-orm";
 import { domains, sites, type Domain, type Site, type User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, notFound } from "../helpers/errors";
@@ -15,7 +16,7 @@ import { reservedExtra, siteNameProblem } from "../helpers/reserved";
 import { dnsRecordExists, dnsStatusFor, saasClient, type DnsRecord, type SaasState } from "./saas";
 import type { Bindings } from "../types";
 
-export const MAX_DOMAINS_PER_SITE = 5;
+export const MAX_DOMAINS_PER_SITE = 1;
 /** How many domains one cron run checks. The next run takes the rest. */
 const CERT_BATCH = 50;
 
@@ -37,9 +38,10 @@ const metaFromState = (s: SaasState): string => JSON.stringify({ errors: s.error
 
 export const availableDomains = (env: Pick<Bindings, "BASE_DOMAIN">) => [env.BASE_DOMAIN];
 
-export function domainView(env: Pick<Bindings, "SAAS_CNAME_TARGET">, d: Domain) {
+export function domainView(env: Pick<Bindings, "SAAS_CNAME_TARGET"|"ROUTES"|"PUBLISHED_SITES">, d: Domain) {
   const meta = parseMeta(d.verificationErrors);
   const dnsRecords: DnsRecord[] = d.type === "custom" ? [{ type: "CNAME", name: d.hostname, value: env.SAAS_CNAME_TARGET }, ...meta.records] : [];
+  if (env.ROUTES && env.PUBLISHED_SITES && d.type==="custom") dnsRecords.push(challenge(d));
   return {
     id: d.id,
     siteId: d.siteId,
@@ -66,7 +68,10 @@ const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
 /** A valid public host name, lower-cased, or a 400. */
 export function parseFqdn(raw: string): { hostname: string; subdomain: string; domain: string } {
-  const hostname = raw.trim().toLowerCase().replace(/\.$/, "");
+  const name=raw.trim();
+  if (/\p{Cc}/u.test(raw) || !name || /[\s\\/?#@:*%]/u.test(name) || name.endsWith(".")) throw badRequest("Enter a hostname only", "invalid_domain");
+  let hostname:string;
+  try { hostname=new URL("https://"+name).hostname; } catch { throw badRequest("Invalid hostname","invalid_domain"); }
   if (hostname.length > 253) throw badRequest("That domain name is too long", "invalid_domain");
   const labels = hostname.split(".");
   if (labels.length < 2 || !labels.every((l) => HOST_LABEL.test(l))) throw badRequest("Enter a domain like docs.example.com", "invalid_domain");
@@ -119,49 +124,38 @@ export async function listSiteDomains(db: Db, siteId: string) {
 export async function addDomain(ctx: DomainContext, site: Site, user: User, input: DomainInput) {
   const { db, env } = ctx;
   const target = resolveRequest(env, input);
+  if (env.ROUTES && env.PUBLISHED_SITES && await env.DB.prepare("SELECT 1 FROM retired_hosts WHERE host=?").bind(target.hostname).first()) {
+    throw conflict("This address is waiting for a verified handover", "domain_reverification");
+  }
   const stale = await assertHostFree(ctx, target.hostname, target.type);
 
-  const [{ n }] = await db
-    .select({ n: count() })
-    .from(domains)
-    .where(and(eq(domains.siteId, site.id), eq(domains.deletedByUser, false), ne(domains.approvalStatus, "rejected")));
-  if ((n ?? 0) >= MAX_DOMAINS_PER_SITE) throw conflict(`A site can have up to ${MAX_DOMAINS_PER_SITE} domains`, "domain_limit");
-
-  let dnsStatus: Domain["dnsStatus"] = target.type === "organization" ? "active" : "pending_dns";
-  let cfHostnameId: string | null = null;
-  let sslStatus: string | null = null;
-  let verificationErrors: string | null = null;
-  if (target.type === "custom") {
-    // Cloudflare first: when it refuses, nothing is saved.
-    const state = await saasClient(env, ctx.fetch).create(target.hostname);
-    cfHostnameId = state.id;
-    sslStatus = state.sslStatus;
-    dnsStatus = dnsStatusFor(state);
-    verificationErrors = metaFromState(state);
+  if (stale) throw conflict("This address needs a fresh ownership check", "domain_reverification");
+  const id=newId("dm");
+  const now=Date.now();
+  // One conditional write reserves the slot even if two admins submit together.
+  const inserted=await db.run(sql`INSERT INTO domains
+    (id,site_id,hostname,subdomain,domain,type,dns_status,approval_status,requested_by,approved_by,approved_at,created_at,updated_at)
+    SELECT ${id},${site.id},${target.hostname},${target.subdomain},${target.domain},${target.type},
+      ${target.type==="custom"?"pending_dns":"active"},'approved',${user.id},${user.id},${now},${now},${now}
+    WHERE NOT EXISTS (SELECT 1 FROM domains WHERE site_id=${site.id} AND type=${target.type} AND deleted_by_user=0 AND approval_status!='rejected')
+    ON CONFLICT(hostname) DO NOTHING`);
+  if(!inserted.meta.changes) throw conflict("Only one custom domain is allowed per site or this address is taken", "domain_limit");
+  if(target.type==="custom"){
+    let state:SaasState;
+    try {
+      state=await saasClient(env,ctx.fetch).create(target.hostname);
+    } catch(e) {
+      await db.delete(domains).where(eq(domains.id,id));
+      throw e;
+    }
+    const [row]=await db.update(domains).set({cfHostnameId:state.id,sslStatus:state.sslStatus,dnsStatus:env.ROUTES && env.PUBLISHED_SITES ? "pending_dns" : dnsStatusFor(state),verificationErrors:metaFromState(state)}).where(eq(domains.id,id)).returning();
+    if(!row){
+      await saasClient(env,ctx.fetch).remove(state.id);
+      throw conflict("The domain was removed while connecting","domain_removed");
+    }
+    return row;
   }
-
-  if (stale) await db.delete(domains).where(eq(domains.id, stale.id));
-  const now = new Date();
-  const [row] = await db
-    .insert(domains)
-    .values({
-      id: newId("dm"),
-      siteId: site.id,
-      subdomain: target.subdomain,
-      domain: target.domain,
-      hostname: target.hostname,
-      type: target.type,
-      dnsStatus,
-      approvalStatus: "approved",
-      requestedBy: user.id,
-      approvedBy: user.id,
-      approvedAt: now,
-      cfHostnameId,
-      sslStatus,
-      verificationErrors,
-    })
-    .returning();
-  return row!;
+  return (await getDomain(db,id))!;
 }
 
 async function getDomain(db: Db, id: string) {
@@ -174,6 +168,11 @@ export async function removeDomain(ctx: DomainContext, siteId: string, domainId:
   const { db, env } = ctx;
   const row = await getDomain(db, domainId);
   if (!row || row.siteId !== siteId || row.deletedByUser) throw notFound("No such domain");
+  if (env.ROUTES && env.PUBLISHED_SITES && row.type==="custom") {
+    // Preserve the old claim. A failed provider removal stays blocked and can be retried.
+    await env.DB.prepare("INSERT OR IGNORE INTO retired_hosts(host,site_id,domain_id,retired_at) VALUES(?,?,?,?)")
+      .bind(row.hostname,siteId,domainId,Date.now()).run();
+  }
   if (row.cfHostnameId) await saasClient(env, ctx.fetch).remove(row.cfHostnameId);
   await db.delete(domains).where(eq(domains.id, row.id));
 }
@@ -182,9 +181,11 @@ export async function removeDomain(ctx: DomainContext, siteId: string, domainId:
 async function refreshCustom(ctx: DomainContext, row: Domain): Promise<Domain> {
   if (!row.cfHostnameId) return row;
   const state = await saasClient(ctx.env, ctx.fetch).get(row.cfHostnameId, row.sslStatus);
+  let status=dnsStatusFor(state);
+  if (status==="active" && ctx.env.ROUTES && ctx.env.PUBLISHED_SITES && !await prove(ctx.env,row,ctx.fetch)) status="pending_dns";
   const [updated] = await ctx.db
     .update(domains)
-    .set({ dnsStatus: dnsStatusFor(state), sslStatus: state.sslStatus, verificationErrors: metaFromState(state), updatedAt: new Date() })
+    .set({ dnsStatus: status, sslStatus: state.sslStatus, verificationErrors: metaFromState(state), updatedAt: new Date() })
     .where(eq(domains.id, row.id))
     .returning();
   return updated ?? row;

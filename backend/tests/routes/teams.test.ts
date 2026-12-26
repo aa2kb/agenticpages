@@ -274,3 +274,27 @@ describe("insights", () => {
     expect(analytics.status).toBe(200);
   });
 });
+
+describe("Open workspace drives",()=>{
+  it("creates one default, rejects outsiders, joins once and grants editing without management",async()=>{
+    const {h,owner,ws,mia,outsider,page}=await team();
+    const path=`/api/workspaces/${ws.id}/drives`;
+    const list=await h.call("GET",path,{key:mia.key});
+    expect(list.data.drives).toHaveLength(1);
+    const drive=list.data.drives[0];
+    expect(drive).toMatchObject({primary:true,role:"none"});
+    const site=await page(owner.key);
+    expect(site.folderId).toBe(drive.id);
+    const join=path+"/"+drive.id+"/join";
+    expect((await h.call("POST",join,{key:outsider.key})).status).toBe(404);
+    const change=()=>h.call("PATCH","/api/sites/"+site.id,{key:mia.key,json:{name:"Edited"}});
+    expect((await change()).status).toBe(404);
+    for(let i=0;i<2;i++)expect((await h.call("POST",join,{key:mia.key})).status).toBe(200);
+    expect((await change()).status).toBe(200);
+    expect((await h.call("PATCH","/api/sites/"+site.id,{key:mia.key,json:{folderId:null}})).status).toBe(403);
+    expect((await h.call("PATCH","/api/folders/"+drive.id,{key:mia.key,json:{name:"Other"}})).status).toBe(403);
+    expect((await h.call("PATCH","/api/sites/"+site.id+"/access",{key:mia.key,json:{accessLevel:"public"}})).status).toBe(403);
+    expect((await h.call("GET",path,{key:mia.key})).data.drives).toMatchObject([{id:drive.id,role:"edit"}]);
+    expect((await h.call("DELETE","/api/folders/"+drive.id,{key:owner.key})).status).toBe(409);
+  });
+});

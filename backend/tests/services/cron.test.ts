@@ -28,7 +28,8 @@ describe("cron endpoints", () => {
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, admin.user.id);
     await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "one.example.com" } });
-    await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "two.example.com" } });
+    const second=await seedSite(h,admin.user.id);
+    await h.call("POST", `/api/sites/${second.id}/domains`, { key: admin.key, json: { fqdn: "two.example.com" } });
     await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { name: "plain" } });
 
     const results = [];
@@ -47,7 +48,8 @@ describe("cron endpoints", () => {
     let n = 0;
     vi.stubGlobal("fetch", vi.fn(async () => ok(`cf${++n}`)));
     await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "a.example.com" } });
-    await h.call("POST", `/api/sites/${site.id}/domains`, { key: admin.key, json: { fqdn: "b.example.com" } });
+    const second=await seedSite(h,admin.user.id);
+    await h.call("POST", `/api/sites/${second.id}/domains`, { key: admin.key, json: { fqdn: "b.example.com" } });
     const owner = await h.user();
     const mine = await seedSite(h, owner.user.id);
     vi.stubGlobal("fetch", vi.fn(async () => ok("never")));

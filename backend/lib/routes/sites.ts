@@ -8,6 +8,8 @@ import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/rese
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
 import { requirePage, requireSiteAccess, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView } from "../services/siteviews";
+import { makeCover, coverKey } from "../services/covers";
+import { ensureDrive, joinDrive } from "../services/drives";
 import { atLeast, folderRole, loadAccess } from "../services/permissions";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
 import type { Context } from "hono";
@@ -52,7 +54,7 @@ const createSite = defineOp({
         folderId: z.string().max(64).nullable().optional().openapi({ description: "Folder or drive to put it in. You need to be able to edit there." }),
         kind: PageKindSchema.optional().openapi({ description: "Default website." }),
         source: z.string().trim().toLowerCase().max(30).optional().openapi({ example: "claude" }),
-        accessLevel: AccessLevel.optional().openapi({ description: "Default private: only you (and members of its folder) until you share it." }),
+        accessLevel: AccessLevel.optional().openapi({ description: "Private by default. Members of the drive can edit its sites. Workspace members can join open drives." }),
       }),
     ),
   },
@@ -138,7 +140,7 @@ const updateSite = defineOp({
         sandbox: z.boolean().optional().openapi({ description: "Serve pages with a sandboxed Content-Security-Policy." }),
         kind: PageKindSchema.optional(),
         source: z.string().trim().toLowerCase().max(30).nullable().optional(),
-        folderId: z.string().max(64).nullable().optional().openapi({ description: "Move into a folder or drive (`null`: the workspace's top level)." }),
+        folderId: z.string().max(64).nullable().optional().openapi({ description: "Managers can move the site into another drive. Pass null for the main drive." }),
       }),
     ),
   },
@@ -205,7 +207,19 @@ async function folderForWrite(c: Context<AppEnv>, workspaceId: string, folderId:
   return f.id;
 }
 
+const cover = defineOp({
+  method:"get",path:"/api/sites/{id}/cover",operationId:"siteCover",tags:["Sites"],access:"user",
+  summary:"Site tile image",noCli:"Browser decoration for the workspace drive grid.",
+  request:{params:siteId},responses:{200:{description:"Title illustration",content:{"image/png":{schema:z.string()}}}}
+});
+
 export function registerSites(api: OpenAPIHono<AppEnv>) {
+  api.openapi(cover,async c=>{
+    const site=await requireSiteAccess(c,c.req.valid("param").id,"edit");
+    const object=await c.env.SITES.get(coverKey(site.id));
+    if(!object) throw notFound("No cover");
+    return c.body(object.body,200,{"Content-Type":"image/png","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});
+  });
   api.openapi(createSite, async (c) => {
     const body = c.req.valid("json");
     const db = c.get("db");
@@ -219,7 +233,9 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const [clash] = await db.select({ id: domains.id }).from(domains).where(eq(domains.hostname, `${label}.${c.env.BASE_DOMAIN}`)).limit(1);
     if (clash) throw taken.err();
     const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
-    const folderId = await folderForWrite(c, ws.workspace.id, body.folderId, ws.admin);
+    const target = body.folderId || await ensureDrive(db,ws.workspace);
+    if (!body.folderId && !ws.admin) await joinDrive(db,ws.workspace,user,target);
+    const folderId = await folderForWrite(c, ws.workspace.id, target, ws.admin);
     const id = newId("st");
     let site: Site;
     try {
@@ -236,6 +252,9 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     }
     const [v0] = await db.insert(versions).values({ id: newId("vr"), siteId: id, version: 0, createdBy: user.id }).returning();
     await logActivity(db, ws.workspace.id, user.email, "created a page", "page", id, site.name);
+    if(c.env.COVER_GENERATION==="enabled" && c.env.COVER_API_KEY) {
+      c.executionCtx.waitUntil(makeCover(c.env,site).catch(()=>console.warn("Site cover unavailable")));
+    }
     return c.json({ site: siteView(c.env, site, v0) }, 201);
   });
 
@@ -300,8 +319,10 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const { site, role } = await requirePage(c, c.req.valid("param").id, "edit");
     const set: Partial<Site> = { ...body, folderId: undefined };
     if (body.folderId !== undefined) {
+      if (role !== "manage") throw forbidden("Only managers can move sites between drives");
       if (!site.workspaceId) throw badRequest("This page isn't in a workspace");
-      set.folderId = await folderForWrite(c, site.workspaceId, body.folderId, role === "manage");
+      const ws = await resolveWorkspace(c,site.workspaceId);
+      set.folderId = await folderForWrite(c, site.workspaceId, body.folderId || await ensureDrive(c.get("db"),ws.workspace), ws.admin);
     }
     const [row] = await c.get("db").update(sites).set(set).where(eq(sites.id, site.id)).returning();
     if (body.folderId !== undefined) await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "moved a page", "page", site.id, site.name);
