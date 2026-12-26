@@ -258,7 +258,7 @@ export const TEAM_COMMANDS: Command[] = [
     path: "pages list", summary: "Browse pages and folders: all, starred, archive or shared.", ops: ["listPages"], args: [],
     flags: [
       wsFlag,
-      { name: "view", type: "string", value: "<view>", description: "all (default), starred, archive, shared, shared-with-me or shared-by-me." },
+      { name: "view", type: "string", value: "<view>", description: "all (default), sites (across drives), starred, archive, shared, shared-with-me or shared-by-me." },
       { name: "folder", type: "string", value: "<id>", description: "Open a folder or drive (fd_...)." },
       { name: "mine", type: "boolean", description: "Only items you own." },
       { name: "type", type: "string", value: "<type>", description: "folder, drive, page, presentation, website or app." },

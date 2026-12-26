@@ -111,6 +111,9 @@ describe("pages, folders and stars", () => {
     expect(inner.status).toBe(201);
     const p = await page(owner.key, { name: "Pitch", folderId: inner.data.folder.id, kind: "presentation" });
 
+    const flat = (key: string) => h.call("GET", `/api/workspaces/${ws.id}/pages?view=sites`, { key });
+    expect((await flat(owner.key)).data.pages.map((x: any) => x.id)).toContain(p.id);
+    expect((await flat(mia.key)).data.pages).toHaveLength(0);
     const top = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
     expect(top.data.folders.map((f: any) => f.id)).toContain(drive.id);
     const opened = await h.call("GET", `/api/workspaces/${ws.id}/pages?folder=${inner.data.folder.id}`, { key: owner.key });

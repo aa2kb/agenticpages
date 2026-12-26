@@ -69,14 +69,14 @@ const FolderMemberSchema = z
   .object({ id: z.string(), userId: z.string(), email: z.string(), name: z.string().nullable(), imageUrl: z.string().nullable(), role: z.enum(["editor", "viewer"]), createdAt: z.string().datetime() })
   .openapi("FolderMember");
 
-const View = z.enum(["all", "starred", "archive", "shared", "shared-with-me", "shared-by-me"]);
+const View = z.enum(["all", "sites", "starred", "archive", "shared", "shared-with-me", "shared-by-me"]);
 const ItemType = z.enum(["folder", "drive", "page", "presentation", "website", "app"]);
 
 const listPages = defineOp({
   method: "get", path: "/api/workspaces/{ws}/pages", operationId: "listPages", summary: "Browse pages and folders",
   description:
-    "The directory: folders first, then pages. `view` picks the list (all, starred, archive, shared, shared-with-me, shared-by-me); in `all`, `folder` opens a folder " +
-    "(default: the top level). `q` searches every page and folder you can open.",
+    "The directory: folders first, then pages. `view` picks the list (all, sites, starred, archive, shared, shared-with-me, shared-by-me); in `all`, `folder` opens a folder " +
+    "(default: the top level). Use `sites` for a flat list across all accessible drives. `q` searches every page and folder you can open.",
   tags: ["Pages"], access: "user", cli: "pages list", cliExample: "agenticpages pages list --view starred --type presentation",
   request: {
     params: wsParam,
@@ -186,6 +186,16 @@ async function usersById(db: Db, ids: string[]) {
 
 /** Builds directory rows for pages: owners, folder names, counts and stars in a few queries. */
 export async function pageItems(c: Context<AppEnv>, rows: Array<{ site: Site; role: PageRole }>) {
+  // Keep each directory aggregation within D1's parameter limit across large drives.
+  if (rows.length > 90) {
+    const items = [];
+    for (let i = 0; i < rows.length; i += 90) items.push(...await pageBatch(c, rows.slice(i, i + 90)));
+    return items;
+  }
+  return pageBatch(c, rows);
+}
+
+async function pageBatch(c: Context<AppEnv>, rows: Array<{ site: Site; role: PageRole }>) {
   const db = c.get("db");
   const ids = rows.map((r) => r.site.id);
   if (!ids.length) return [];
@@ -363,7 +373,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     } else if (view === "all") {
       fRows = visibleFolders.filter((f) => (open ? f.parentId === open.id : !f.parentId || !visibleFolders.some((p) => p.id === f.parentId)));
       pRows = pRows.filter((r) => (open ? r.site.folderId === open.id : !r.site.folderId || r.site.folderId===defaultDrive(ws.workspace.id) || !visibleFolders.some((f) => f.id === r.site.folderId)));
-    } else {
+    } else if (view !== "sites") {
       const withMe = view === "shared" || view === "shared-with-me";
       const byMe = view === "shared" || view === "shared-by-me";
       fRows = visibleFolders.filter((f) => (withMe && f.ownerId !== user.id && folderRole(ctx, f.id) !== "none" && !(f.parentId && visibleFolders.some((p) => p.id === f.parentId && p.ownerId !== user.id))) || (byMe && f.ownerId === user.id && folderHasMembers.has(f.id)));
