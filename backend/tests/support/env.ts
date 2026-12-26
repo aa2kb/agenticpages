@@ -6,7 +6,7 @@ import type { Bindings } from "../../lib/types";
 export type SentEmail = { to: string; subject: string; text: string; html?: string };
 
 export class FakeR2 {
-  objects = new Map<string, { body: Uint8Array; httpMetadata?: R2HTTPMetadata }>();
+  objects = new Map<string, { body: Uint8Array; etag: string; customMetadata?: Record<string, string>; httpMetadata?: R2HTTPMetadata }>();
   async put(key: string, value: ArrayBuffer | Uint8Array | string | ReadableStream | Blob | null, options?: R2PutOptions) {
     let body: Uint8Array;
     if (typeof value === "string") body = new TextEncoder().encode(value);
@@ -15,8 +15,15 @@ export class FakeR2 {
     else if (value instanceof Blob) body = new Uint8Array(await value.arrayBuffer());
     else if (value) body = new Uint8Array(await new Response(value).arrayBuffer());
     else body = new Uint8Array();
-    this.objects.set(key, { body, httpMetadata: options?.httpMetadata as R2HTTPMetadata | undefined });
-    return { key, size: body.byteLength } as R2Object;
+    const condition = options?.onlyIf;
+    const prior = this.objects.get(key);
+    if (condition && !(condition instanceof Headers)) {
+      if (condition.etagMatches && condition.etagMatches !== prior?.etag) return null;
+      if (prior && (condition.etagDoesNotMatch === "*" || condition.etagDoesNotMatch === prior.etag)) return null;
+    }
+    const etag = crypto.randomUUID();
+    this.objects.set(key, { body, etag, customMetadata: options?.customMetadata, httpMetadata: options?.httpMetadata as R2HTTPMetadata | undefined });
+    return { key, etag, size: body.byteLength } as R2Object;
   }
   async get(key: string) {
     const o = this.objects.get(key);
@@ -24,7 +31,7 @@ export class FakeR2 {
     return {
       key,
       size: o.body.byteLength,
-      httpMetadata: o.httpMetadata,
+      etag: o.etag, customMetadata: o.customMetadata, httpMetadata: o.httpMetadata,
       body: new Response(o.body as unknown as BodyInit).body,
       arrayBuffer: async () => o.body.buffer.slice(o.body.byteOffset, o.body.byteOffset + o.body.byteLength),
       text: async () => new TextDecoder().decode(o.body),
@@ -35,7 +42,7 @@ export class FakeR2 {
   }
   async head(key: string) {
     const o = this.objects.get(key);
-    return o ? ({ key, size: o.body.byteLength, httpMetadata: o.httpMetadata } as R2Object) : null;
+    return o ? ({ key, size: o.body.byteLength, etag: o.etag, customMetadata: o.customMetadata, httpMetadata: o.httpMetadata } as R2Object) : null;
   }
   async delete(keys: string | string[]) {
     for (const k of Array.isArray(keys) ? keys : [keys]) this.objects.delete(k);
