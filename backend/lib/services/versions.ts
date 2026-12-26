@@ -1,7 +1,7 @@
 import { and, desc, eq, sql } from "drizzle-orm";
 import { files, versions, type Site, type Version } from "../../db/schema";
 import type { Db } from "../helpers/db";
-import { notFound } from "../helpers/errors";
+import { conflict, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 import { detectDefaultPage } from "../helpers/paths";
 
@@ -20,18 +20,21 @@ export async function recalcTotals(db: Db, versionId: string): Promise<void> {
 }
 
 /** Creates the next numbered version. Unless `empty`, it starts with the files and default page of the newest version. */
-export async function createVersion(db: Db, site: Site, createdBy: string, empty: boolean): Promise<Version> {
+export async function createVersion(db: Db, site: Site, createdBy: string, empty: boolean, baseVersion?: number): Promise<Version> {
   const [last] = await db.select().from(versions).where(eq(versions.siteId, site.id)).orderBy(desc(versions.version)).limit(1);
+  const source = empty ? null : baseVersion === undefined ? last : await getVersion(db, site.id, baseVersion);
   const id = newId("vr");
   const [created] = await db
     .insert(versions)
-    .values({ id, siteId: site.id, version: (last?.version ?? -1) + 1, createdBy, defaultPage: empty ? null : (last?.defaultPage ?? null) })
+    .values({ id, siteId: site.id, version: (last?.version ?? -1) + 1, createdBy, defaultPage: source?.defaultPage ?? null })
+    .onConflictDoNothing()
     .returning();
-  if (last && !empty) {
+  if (!created) throw conflict("Another edit just started. Try again.");
+  if (source) {
     // Copy the file rows in one statement. The bytes in R2 are shared, never copied.
     await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at)
       select 'fl_' || lower(hex(randomblob(8))), ${id}, path, hash, size, content_type, ${Date.now()}
-      from files where version_id = ${last.id}`);
+      from files where version_id = ${source.id}`);
     await recalcTotals(db, id);
   }
   const [fresh] = await db.select().from(versions).where(eq(versions.id, id)).limit(1);

@@ -9,7 +9,7 @@ import { prefixOf, validRoute, validPath, type Route } from "./router";
 import { sha256Hex } from "../helpers/hash";
 
 // Only the authenticated activation handler calls this. Never accept prefixes from a client.
-export async function publishBuild(env: Bindings, site: Site, version: Version, userId: string) {
+export async function publishBuild(env: Bindings, site: Site, version: Version, userId: string, expectedActive?: number) {
   const bucket = env.PUBLISHED_SITES;
   if (!bucket || !env.ROUTES || site.accessLevel !== "public") return false;
   const db = createDb(env.DB);
@@ -48,6 +48,12 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
     .run();
   if (!acquired.meta.changes) throw conflict("A publish is already in progress");
   try {
+    // Recheck after taking the lock. A competing editor may have published while this request waited.
+    const [live] = await db.select().from(sites).where(eq(sites.id, site.id));
+    if (!live || live.status !== "active" || live.archivedAt || live.accessLevel !== "public" ||
+        live.folderId !== record.drive || live.workspaceId !== record.workspace || live.subdomain !== site.subdomain ||
+        live.sandbox || live.bodyEnabled || live.headEnabled || (expectedActive !== undefined && live.activeVersion !== expectedActive))
+      throw conflict("Site changed. Refresh before publishing.");
     const inventory = await db.select().from(files).where(eq(files.versionId, version.id));
     const entry = inventory.find((f) => f.path === "index.html");
     if (!entry || inventory.length > 5000 || inventory.reduce((n, f) => n + f.size, 0) > 256 * 1024 * 1024)
@@ -100,6 +106,7 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
       if (!saved) throw conflict("Conflicting publish");
     }
     await env.DB.batch([
+      env.DB.prepare("UPDATE sites SET active_version=? WHERE id=?").bind(version.version, site.id),
       env.DB.prepare(
         "INSERT INTO published_sites(site_id,workspace_id,drive_id,platform_host) VALUES(?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET workspace_id=excluded.workspace_id,drive_id=excluded.drive_id,platform_host=excluded.platform_host WHERE workspace_id<>excluded.workspace_id OR drive_id<>excluded.drive_id OR platform_host<>excluded.platform_host",
       ).bind(site.id, record.workspace, record.drive, siteHost(env, site)),

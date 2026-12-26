@@ -158,3 +158,43 @@ it("rejects symlinks and conflicting normalized paths in a ZIP", async () => {
   expect(() => extractZip(zipSync({ link: [new Uint8Array([1]), { os: 3, attrs: 0o120777 << 16 }] }))).toThrow(/links/);
   expect(() => extractZip(zipSync({ "file.txt": new Uint8Array(), "./file.txt": new Uint8Array() }))).toThrow(/Repeated/);
 });
+
+it.each([false, true])("publishes an edit from the live copy, rejecting concurrent stale edits (router %s)", async (router) => {
+  const f = fixture();
+  const h = makeHarness(router ? { PUBLISHED_SITES: f.env.SITES, ROUTES: f.env.ROUTES } : {});
+  if (router) await h.env.DB.exec(readFileSync(new URL("../../lib/hosting/staging.sql", import.meta.url), "utf8"));
+  const { key } = await h.user();
+  const created = await h.call("POST", "/api/sites", { key, json: { subdomain: "edit-demo", accessLevel: "public" } });
+  const path = "/api/sites/" + created.data.site.id;
+  const upload = async (version: number, html: string) => {
+    const body = new FormData();
+    body.append("files", new File([html], "index.html"));
+    body.append("files", new File(["body{}"], "assets/main.12345678.css"));
+    expect((await h.call("POST", path + "/versions/" + version + "/upload", { key, body })).status).toBe(200);
+  };
+  const activate = (version: number, expectedActive?: number) =>
+    h.call("PUT", path + "/active-version", { key, json: { version, expectedActive } });
+  const copy = (baseVersion: number) => h.call("POST", path + "/versions?baseVersion=" + baseVersion, { key });
+  await upload(0, "old");
+  expect((await activate(0)).status).toBe(200);
+  if (router) await syncRoutes(h.env);
+  expect((await copy(0)).status).toBe(201);
+  await upload(1, "first");
+  expect((await copy(0)).status).toBe(201);
+  await upload(2, "second");
+  const results = await Promise.all([activate(1, 0), activate(2, 0)]);
+  expect(results.map((r) => r.status).sort(), JSON.stringify(results.map((r) => r.data.error?.message))).toEqual([200, 409]);
+  const winner = results[0]!.status === 200 ? 1 : 2;
+  expect((await copy(0)).status).toBe(409);
+  expect((await copy(winner)).status).toBe(201);
+  const removed = await h.call("DELETE", path + "/versions/3/files", { key, json: { path: "assets/main.12345678.css" } });
+  expect(removed.status).toBe(200);
+  expect((await activate(3, winner)).status).toBe(200);
+  const list = await h.call("GET", path + "/versions/3/files", { key });
+  expect(list.data.files.map((item: { path: string }) => item.path)).toEqual(["index.html"]);
+  if (router) {
+    expect(await (await f.request("/", "edit-demo.agenticpages.test")).text()).toBe(winner === 1 ? "first" : "second");
+    await syncRoutes(h.env, Date.now() + 2000);
+    expect(f.kv.put).toHaveBeenCalledTimes(1);
+  }
+});
