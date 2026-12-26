@@ -3,7 +3,7 @@
  * The config below is production. Local dev (ops/scripts/dev.sh sets AGENTICPAGES_LOCAL=1) swaps in local vars and names.
  * Resource ids are recorded in void.lock.json. Secrets are never stored here (docs/deploy.md).
  * Auth is Clerk only (docs/decisions/auth-session.md): never enable Void's built-in auth.
- * Hosts: app.agenticpages.dev (console, API), {site}.agenticpages.dev plus customer domains (user sites), and the API,
+ * Hosts: app.agenticpages.dev (API, MCP, readiness), {site}.agenticpages.dev plus customer domains (user sites), and the API,
  * MCP and CLI paths on agenticpages.dev (APEX_API_PATHS) and the docs (APEX_DOCS_PATHS: /docs, /docs/api-reference and
  * their hashed files under /_docs/) reach this Worker; middleware/01.hosts.ts routes by exact hostname. The landing and
  * blog pages on agenticpages.dev are a separate Worker from the private landing repo (docs/docs-hosting.md).
@@ -57,6 +57,10 @@ export const APEX_API_PATHS = [
   "/install.sh",
 ];
 
+// Authentication and workspace requests use /api. Clerk pages and /connect/device belong to the console.
+// A trailing wildcard also covers query strings. The console's app-host route beats the zone-wide site route.
+export const APP_API_PATHS = ["/api*", "/mcp*", "/__void/*"];
+
 // Docs paths on the apex. The docs ship with this Worker, so a landing release can never break or redeploy them.
 // /_docs/* holds this Worker's hashed files (vite.config.ts assetsDir); the landing Worker owns /assets/*.
 export const APEX_DOCS_PATHS = ["/docs*", "/_docs/*"];
@@ -82,11 +86,14 @@ export default defineConfig({
     ],
     // The public pages on agenticpages.dev are their own Worker (zone route agenticpages.dev/*). The more specific apex
     // routes below keep the API, MCP, CLI, agent files (they mirror API_PREFIXES in lib/handle.ts) and docs on this Worker.
-    // The app host comes first: Void checks /__void/ready on the first route, and the apex one answers for the landing.
+    // Void probes the first whole host. www reaches this Worker even before cutover via the zone-wide route.
     routes: local
       ? []
       : [
-          { pattern: "app.agenticpages.dev", custom_domain: true },
+          { pattern: "www.agenticpages.dev/*", zone_name: "agenticpages.dev" },
+          ...APP_API_PATHS.map((path) => ({ pattern: `app.agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
+          // Keep the existing origin only during the first split deployment. Subsequent releases cannot claim it.
+          ...(process.env.KEEP_CONSOLE_ORIGIN === "1" ? [{ pattern: "app.agenticpages.dev", custom_domain: true as const }] : []),
           { pattern: "agenticpages.dev", custom_domain: true },
           ...[...APEX_API_PATHS, ...APEX_DOCS_PATHS].map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
           { pattern: "*/*", zone_name: "agenticpages.dev" },

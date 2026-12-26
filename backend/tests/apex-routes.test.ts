@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { APEX_API_PATHS, APEX_DOCS_PATHS } from "../void.config";
+import config, { APP_API_PATHS, APEX_API_PATHS, APEX_DOCS_PATHS } from "../void.config";
 import { API_PREFIXES } from "../lib/handle";
 
 /** Cloudflare route matching for a path pattern: exact, or a prefix when it ends in "*". */
@@ -31,5 +31,24 @@ describe("apex routes of the API Worker", () => {
 
   it("use only Cloudflare route patterns (a single trailing wildcard)", () => {
     for (const p of [...APEX_API_PATHS, ...APEX_DOCS_PATHS]) expect(p, p).toMatch(/^\/[^*]*\*?$/);
+  });
+});
+
+describe("app host routing", () => {
+  it("reserves the Backend paths and leaves the rest to the Console", () => {
+    const owns = (url: string) => APP_API_PATHS.some((pattern) => matches(pattern, url));
+    for (const path of ["/api", "/api/health", "/api/auth/session", "/api/workspaces/w/drives", "/api/workspaces/w/comments?filter=open", "/api/workspaces/w/visitors", "/mcp?x=1", "/__void/ready"]) {
+      expect(owns(path), path).toBe(true);
+    }
+    for (const path of ["/", "/app", "/app/x", "/sign-in", "/connect/device", "/p/site", "/_console/assets/a.js", "/config.json", "/unknown"]) {
+      expect(owns(path), path).toBe(false);
+    }
+    if (process.env.AGENTICPAGES_LOCAL === "1") return;
+    const routes = config.cloudflare?.routes ?? [];
+    const patterns = routes.map((route) => typeof route === "string" ? route : route.pattern);
+    expect(patterns.filter((p) => p.startsWith("app.agenticpages.dev/"))).toEqual(APP_API_PATHS.map((p) => `app.agenticpages.dev${p}`));
+    expect(patterns.includes("app.agenticpages.dev")).toBe(process.env.KEEP_CONSOLE_ORIGIN === "1");
+    expect(patterns[0]).toBe("www.agenticpages.dev/*");
+    expect(patterns).toContain("*/*");
   });
 });
