@@ -29,6 +29,32 @@ Examples:
 agenticpages analytics weekly my-portfolio --weeks 12
 ```
 
+## `agenticpages analytics dashboard`
+
+Daily traffic, sites and open threads for workspace admins.
+
+```sh
+agenticpages analytics dashboard [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--group <day\|site\|threads>` | Daily series (default), site ranking or unresolved discussions. |
+| `--source <viewer\|measured>` | Viewer opens or measured views. Defaults to the workspace setting. |
+| `--kind <type>` | page, website, presentation or app. |
+| `--q <name>` | Search by site name in site or threads. |
+| `--days <7\|30\|90>` | UTC days including today. Default 30. |
+| `--limit <rows>` | Page size from 1 to 100. Default 25. |
+| `--cursor <value>` | Continue with nextCursor. |
+
+Examples:
+
+```sh
+agenticpages analytics dashboard --days 30 --group site
+agenticpages analytics dashboard --source measured --limit 90 --days 90 --json
+```
+
 ## `agenticpages analytics report`
 
 Measured views, clicks and email sign-ins for workspace admins.
