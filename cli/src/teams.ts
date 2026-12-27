@@ -527,6 +527,33 @@ export const TEAM_COMMANDS: Command[] = [
     },
   },
   {
+    path:"analytics dashboard",summary:"Daily traffic, sites and open threads for workspace admins.",ops:["getWorkspaceDashboard"],args:[],
+    flags:[wsFlag,
+      {name:"group",type:"string",value:"<day|site|threads>",description:"Daily series (default), site ranking or unresolved discussions."},
+      {name:"source",type:"string",value:"<viewer|measured>",description:"Viewer opens or measured views. Defaults to the workspace setting."},
+      {name:"kind",type:"string",value:"<type>",description:"page, website, presentation or app."},
+      {name:"q",type:"string",value:"<name>",description:"Search by site name in site or threads."},
+      {name:"days",type:"number",value:"<7|30|90>",description:"UTC days including today. Default 30."},
+      {name:"limit",type:"number",value:"<rows>",description:"Page size from 1 to 100. Default 25."},
+      {name:"cursor",type:"string",value:"<value>",description:"Continue with nextCursor."}],
+    examples:["agenticpages analytics dashboard --days 30 --group site","agenticpages analytics dashboard --source measured --limit 90 --days 90 --json"],
+    async run(ctx){
+      const query:Record<string,string>={};
+      for(const k of ["group","source","kind","q","days","limit","cursor"]){
+        const v=k==="days"||k==="limit"?ctx.num(k):ctx.str(k);
+        if(v!==undefined) query[k]=String(v);
+      }
+      type Counts={views:number;matched:number;clicks:number|null};
+      const res=await ctx.api.request<{source:string;days:number;total:Counts|null;previous:Counts|null;items:(Counts & {label:string;openThreads:number|null})[];nextCursor:string|null}>("GET",`/api/workspaces/${ws(ctx)}/dashboard/traffic`,{query});
+      const format=(r:Counts)=>r.clicks===null?`${r.views} opens · ${r.matched} known`:`${r.views} views · ${r.matched} with a click · ${r.clicks} clicks`;
+      ctx.out.data(res,()=>[
+        res.days+" days · "+res.source,res.total&&"Total  "+format(res.total),res.previous&&"Previous  "+format(res.previous),
+        ...res.items.map(r=>r.label+"  "+format(r)+(r.openThreads===null?"":" · "+r.openThreads+" open threads")),
+        res.items.length?"":"No sites.",res.nextCursor?"Continue with --cursor "+res.nextCursor:"",
+      ].filter(Boolean).join("\n"));
+    },
+  },
+  {
     path: "analytics report", summary: "Measured views, clicks and email sign-ins for workspace admins.", ops: ["getVisitorReport"], args: [],
     flags: [wsFlag,
       { name:"group", type:"string", value:"<dimension>", description:"total, day, hour, site, auth, page, version, target, browser, device, platform, country, region, city, language, viewport, source, visitor, session, browserId or timeline." },
