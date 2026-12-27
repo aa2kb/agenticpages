@@ -1,7 +1,7 @@
 # AgenticPages console (compiled)
 
 The pre-built web console of AgenticPages: minified, with no source maps and no settings or secrets baked in.
-It is rebuilt and published here on every production release (this build: `6fa0c4cb1c98` of the private build repo).
+It is rebuilt and published here on every production release (this build: `9c67fe77b536` of the private build repo).
 The console source is private because it uses paid UI kits whose licences forbid publishing their source.
 
 ## Self-hosting
