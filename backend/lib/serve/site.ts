@@ -15,6 +15,7 @@ import type { HostKind } from "../helpers/hosts";
 import type { Bindings } from "../types";
 import { decide, viewerCookie } from "./access";
 import { FRAME_TAG, frameScript } from "./frame";
+import { collect, policy, tracker } from "./measure";
 import { recordHit } from "./analytics";
 import { handleGate } from "./gate";
 import { injectSnippets } from "./inject";
@@ -130,6 +131,8 @@ function signInResponse(request: Request, env: Bindings, site: Site): Response {
 async function internal(request: Request, env: Bindings, db: Db, site: Site, url: URL): Promise<Response> {
   const rest = url.pathname.slice("/__ap/".length);
   if (rest.startsWith("gate/")) return handleGate(rest.slice("gate/".length), { env, db, request, site });
+  if (rest === "measure") return collect(request, env, db, site);
+  if (rest === "measure.js") return new Response(tracker, {headers:{...BASE_HEADERS,"content-type":"text/javascript","cache-control":"public, max-age=300"}});
   if (rest === "file") return signedFile(request, env, db, site, url);
   if (rest === "enter") return enter(request, env, db, site, url);
   if (rest === "frame.js") {
@@ -140,7 +143,7 @@ async function internal(request: Request, env: Bindings, db: Db, site: Site, url
   return plain(env, "not_found");
 }
 
-type EnterClaims = { t: "enter"; sid: string; em: string; ep: number; exp: number };
+type EnterClaims = { challenge?: string; t: "enter"; sid: string; em: string; ep: number; exp: number };
 
 /**
  * The page viewer's hand-off: the app checked who the reader is and that they may see this page, and signed a
@@ -156,7 +159,7 @@ async function enter(request: Request, env: Bindings, db: Db, site: Site, url: U
   await db.insert(viewerActivity).values({ id: newId("va"), email: claims.em, siteId: site.id });
   return new Response(null, {
     status: 302,
-    headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", "set-cookie": await viewerCookie(env, request, site, claims.em) },
+    headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", "set-cookie": await viewerCookie(env, request, site, claims.em, claims.challenge) },
   });
 }
 
@@ -309,15 +312,17 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
   const status = opt.status ?? 200;
   const type = file.contentType || contentTypeFor(file.path);
   const html = isHtml(file.path) || type.startsWith("text/html");
-  // Owner snippets are gone (old stored ones are never applied). Only our frame script is added, and only when the
-  // page loads inside the app's page viewer.
+  const tracking = html && opt.path && status === 200
+    ? await policy(createDb(env.DB), site, request).catch(() => ({ enabled:false, detail:false }))
+    : { enabled:false, detail:false };
+  const measured = tracking.detail && !site.sandbox && file.size <= MAX_INJECT_BYTES;
   const framed = request.headers.get("sec-fetch-dest") === "iframe";
-  const injecting = html && framed && file.size <= MAX_INJECT_BYTES;
+  const injecting = html && (framed || measured) && file.size <= MAX_INJECT_BYTES;
   const isPublic = site.accessLevel === "public" && !opt.forcePrivate;
 
   const headers = new Headers({ ...BASE_HEADERS, "content-type": type, "accept-ranges": injecting ? "none" : "bytes" });
-  headers.set("etag", injecting ? `"${file.hash}.f1"` : `"${file.hash}"`);
-  if (html) headers.set("vary", "sec-fetch-dest");
+  headers.set("etag", measured ? `"${file.hash}.m2.${site.activeVersion}.${Number(framed)}"` : injecting ? `"${file.hash}.f1"` : `"${file.hash}"`);
+  if (html) headers.set("vary", "sec-fetch-dest, sec-gpc, dnt");
   // HTML is always revalidated, so a new version or a rollback shows at once. Other files may be reused for a minute.
   // "no-cache" (not "max-age=0"): it also keeps the host app's page cache, which serves prerendered paths such as "/",
   // from storing a site's page and serving it after a publish or rollback.
@@ -332,12 +337,13 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
     return new Response(null, { status: 304, headers });
   }
 
-  if (status === 200 && html && opt.path && site.analyticsEnabled && request.method === "GET") recordHit(env, ctx, request, site.id, opt.path);
+  if (status === 200 && html && opt.path && tracking.enabled && request.method === "GET") recordHit(env, ctx, request, site.id, opt.path);
 
   if (injecting) {
     const stream = await blobBody(env, ctx, site, file);
     if (!stream) return plain(env, "server_error");
-    const text = injectSnippets(await new Response(stream).text(), FRAME_TAG, "");
+    const tag = measured ? `<script defer src="/__ap/measure.js" data-version="${site.activeVersion}" data-file="${file.id}"></script>` : "";
+    const text = injectSnippets(await new Response(stream).text(), (framed ? FRAME_TAG : "") + tag, "");
     if (request.method === "HEAD") return new Response(null, { status, headers });
     return new Response(text, { status, headers });
   }

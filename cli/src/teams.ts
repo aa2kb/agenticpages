@@ -22,7 +22,7 @@ type Workspace = {
   id: string; name: string; personal: boolean; role: string; current: boolean; memberCount?: number; domain: string | null; domainVerified: boolean;
   domainRecord: { type: string; name: string; value: string } | null;
   settings: {
-    allowJoin: boolean; domainSharing: boolean; clientAccess: boolean; analyticsEnabled: boolean; commentsEnabled: boolean; commentVisibility: string;
+    detailedAnalytics: boolean; allowJoin: boolean; domainSharing: boolean; clientAccess: boolean; analyticsEnabled: boolean; commentsEnabled: boolean; commentVisibility: string;
     headerShowName: boolean; headerLabel: string | null; headerNotice: string | null;
   };
   createdAt: string;
@@ -52,7 +52,7 @@ const wsBlock = (w: Workspace, ctx: Ctx) => {
         ["id", w.id], ["name", w.name + (w.personal ? " (personal)" : "")], ["your role", w.role], ["current", w.current ? "yes" : "no"],
         ["members", w.memberCount ?? "-"], ["domain", w.domain ? `${w.domain} (${w.domainVerified ? "verified" : "not verified"})` : "-"],
         ["join with work email", yesNo(w.settings.allowJoin)], ["share with the domain", yesNo(w.settings.domainSharing)], ["client access", yesNo(w.settings.clientAccess)],
-        ["analytics", yesNo(w.settings.analyticsEnabled)], ["comments", w.settings.commentsEnabled ? `on (${w.settings.commentVisibility})` : "off"],
+        ["analytics", yesNo(w.settings.analyticsEnabled)], ["detailed analytics", yesNo(w.settings.detailedAnalytics)], ["comments", w.settings.commentsEnabled ? `on (${w.settings.commentVisibility})` : "off"],
         ["header", [w.settings.headerShowName ? "page name" : "", w.settings.headerLabel ?? "", w.settings.headerNotice ?? ""].filter(Boolean).join(" | ") || "-"],
         ["created", when(w.createdAt)],
       ],
@@ -82,6 +82,7 @@ const settingsFlags: FlagSpec[] = [
   { name: "allow-join", type: "boolean", negatable: true, description: "Let people with a verified work email join without an invitation." },
   { name: "domain-sharing", type: "boolean", negatable: true, description: "Allow sharing pages with everyone at the work domain." },
   { name: "client-access", type: "boolean", negatable: true, description: "Allow inviting people outside the workspace, and public or email-gated pages." },
+  { name: "detailed-analytics", type: "boolean", negatable: true, description: "Measure views, clicks and sign-ins when page analytics is enabled." },
   { name: "analytics", type: "boolean", negatable: true, description: "Count page views in the viewer." },
   { name: "comments", type: "boolean", negatable: true, description: "Allow comments on pages." },
   { name: "comment-visibility", type: "string", value: "<all|own>", description: "all: everyone sees every comment. own: readers see their own and the team's." },
@@ -134,7 +135,7 @@ export const TEAM_COMMANDS: Command[] = [
       };
       const json = {
         name: ctx.str("name"), allowJoin: ctx.bool("allow-join"), domainSharing: ctx.bool("domain-sharing"), clientAccess: ctx.bool("client-access"),
-        analyticsEnabled: ctx.bool("analytics"), commentsEnabled: ctx.bool("comments"), commentVisibility: vis, headerShowName: ctx.bool("header-name"),
+        analyticsEnabled: ctx.bool("analytics"), detailedAnalytics: ctx.bool("detailed-analytics"), commentsEnabled: ctx.bool("comments"), commentVisibility: vis, headerShowName: ctx.bool("header-name"),
         headerLabel: text("header-label"), headerNotice: text("header-notice"),
       };
       if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass at least one setting flag. See `agenticpages workspaces update --help`.");
@@ -523,6 +524,30 @@ export const TEAM_COMMANDS: Command[] = [
           res.recentComments.length ? `\n${res.recentComments.map((m) => `  ${m.page.name}: ${m.body} ${ctx.out.style.dim(when(m.createdAt))}`).join("\n")}` : "",
         ].filter(Boolean).join("\n"),
       );
+    },
+  },
+  {
+    path: "analytics report", summary: "Measured views, clicks and email sign-ins for workspace admins.", ops: ["getVisitorReport"], args: [],
+    flags: [wsFlag,
+      { name:"group", type:"string", value:"<dimension>", description:"total, day, hour, site, auth, page, version, target, browser, device, platform, country, region, city, language, viewport, source, visitor, session, browserId or timeline." },
+      { name:"days", type:"number", value:"<7|30|90>", description:"UTC days. Default 30. Detail limited to 30." },
+      { name:"limit", type:"number", value:"<rows>", description:"Page size, 1 to 100. Default 25." },
+      ...["site","folder","visitor","session","cursor"].map(name=>({name,type:"string" as const,value:"<value>",description:name==="cursor"?"Continue from nextCursor.":name==="visitor"?"Verified email.":"Filter by "+name+" id."})),
+    ],
+    examples:["agenticpages analytics report --group site --days 30","agenticpages analytics report --group timeline --limit 10 --json"],
+    async run(ctx){
+      const query:Record<string,string>={};
+      for(const k of ["group","site","folder","visitor","session","cursor","limit","days"]){
+        const v=k==="days"||k==="limit"?ctx.num(k):ctx.str(k);
+        if(v!==undefined) query[k]=String(v);
+      }
+      const res=await ctx.api.request<{items:Record<string,string|number|null>[];nextCursor:string|null;days:number;enabled:boolean}>("GET",`/api/workspaces/${ws(ctx)}/reports`,{query});
+      ctx.out.data(res,()=>[
+        res.days+" days · "+(res.enabled?"Measuring":"Paused"),
+        ...res.items.map(item=>details(Object.entries(item).map(([k,v])=>[k,v??"-"] as [string,string|number]),ctx.out.style)),
+        res.items.length?"":"No observations.",
+        res.nextCursor?"Continue with --cursor "+res.nextCursor:"",
+      ].filter(Boolean).join("\n\n"));
     },
   },
   {

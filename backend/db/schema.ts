@@ -315,6 +315,7 @@ export const workspaces = sqliteTable(
     domainSharing: integer("domain_sharing", { mode: "boolean" }).notNull().default(true),
     /** People outside the workspace (clients) may be invited, and pages may be public or email-gated. */
     clientAccess: integer("client_access", { mode: "boolean" }).notNull().default(true),
+    detailedAnalytics: integer("detailed_analytics", { mode: "boolean" }).notNull().default(false),
     analyticsEnabled: integer("analytics_enabled", { mode: "boolean" }).notNull().default(true),
     commentsEnabled: integer("comments_enabled", { mode: "boolean" }).notNull().default(true),
     commentVisibility: text("comment_visibility", { enum: ["all", "own"] }).notNull().default("all"),
@@ -491,3 +492,39 @@ export type Workspace = typeof workspaces.$inferSelect;
 export type WorkspaceMember = typeof workspaceMembers.$inferSelect;
 export type Folder = typeof folders.$inferSelect;
 export type Comment = typeof comments.$inferSelect;
+
+/** First-party observations. A fresh email challenge is one row, updated only on successful verification. */
+export const observations = sqliteTable(
+  "observations",
+  {
+    id: text("id").primaryKey(),
+    workspaceId: text("workspace_id").notNull().references(() => workspaces.id, { onDelete: "cascade" }),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    version: integer("version"),
+    kind: text("kind", { enum: ["view", "click", "auth"] }).notNull(),
+    at: integer("at").notNull(),
+    verified: integer("verified"),
+    challenge: text("challenge"),
+    viewId: text("view_id"),
+    session: text("session"),
+    browserId: text("browser_id"),
+    fileId: text("file_id"),
+    reader: text("reader"),
+    known: integer("known").notNull().default(0),
+    target: text("target"),
+    device: text("device"),
+    browser: text("browser"),
+    platform: text("platform"),
+    country: text("country"),
+    region: text("region"),
+    city: text("city"),
+    language: text("language"),
+    viewport: text("viewport"),
+    source: text("source"),
+  },
+  (t) => [
+    index("obs_time").on(t.at), index("obs_ws").on(t.workspaceId, t.at),
+    index("obs_site").on(t.siteId, t.at), index("obs_reader").on(t.workspaceId, t.reader, t.at),
+    index("obs_parent").on(t.viewId, t.kind, t.at), index("obs_challenge").on(t.challenge),
+  ],
+);

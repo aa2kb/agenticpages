@@ -16,6 +16,7 @@ import { newId } from "../helpers/ids";
 import { clientIp, limitRequest } from "../helpers/ratelimit";
 import { OkSchema } from "../helpers/schemas";
 import { assertSameOrigin } from "../middleware/auth";
+import { challenge, privateRequest, verified } from "../serve/measure";
 import { sendEmail } from "../services/email";
 import { atLeast, pageRole, type PageRole } from "../services/permissions";
 import { siteUrl } from "../services/sites";
@@ -31,11 +32,11 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
 export const readerCookieName = (appUrl: string) => (appUrl.startsWith("https:") ? "__Host-ap_reader" : "ap_reader");
 
-type ReaderClaims = { t: "reader"; em: string; ep: number; exp: number };
+type ReaderClaims = { challenge?:string; t: "reader"; em: string; ep: number; exp: number };
 
 export type Identity =
   | { kind: "user"; userId: string; email: string; name: string | null; platformAdmin: boolean }
-  | { kind: "reader"; userId: null; email: string; name: string | null; platformAdmin: false }
+  | { kind: "reader"; challenge?:string; userId: null; email: string; name: string | null; platformAdmin: false }
   | { kind: "anonymous"; userId: null; email: null; name: null; platformAdmin: false };
 
 const ANONYMOUS: Identity = { kind: "anonymous", userId: null, email: null, name: null, platformAdmin: false };
@@ -51,7 +52,7 @@ export async function identify(c: Context<AppEnv>): Promise<Identity> {
   if (!claims || claims.t !== "reader" || claims.exp < Date.now()) return ANONYMOUS;
   const [row] = await c.get("db").select().from(readers).where(eq(readers.email, claims.em)).limit(1);
   if (!row || row.epoch !== claims.ep) return ANONYMOUS;
-  return { kind: "reader", userId: null, email: row.email, name: row.name, platformAdmin: false };
+  return { kind: "reader", challenge: claims.challenge, userId: null, email: row.email, name: row.name, platformAdmin: false };
 }
 
 export const whoOf = (id: Identity) => ({ userId: id.userId, email: id.email, platformAdmin: id.platformAdmin });
@@ -80,13 +81,13 @@ const day = (d = new Date()) => d.toISOString().slice(0, 10);
 async function track(c: Context<AppEnv>, site: Site, ws: Workspace | null, who: Identity) {
   const db = c.get("db");
   const now = new Date();
+  if (!site.analyticsEnabled || (ws && !ws.analyticsEnabled) || privateRequest(c.req.raw)) return;
   if (who.email) {
     await db
       .insert(pageVisits)
       .values({ siteId: site.id, email: who.email, views: 1, firstAt: now, lastAt: now })
       .onConflictDoUpdate({ target: [pageVisits.siteId, pageVisits.email], set: { views: sql`${pageVisits.views} + 1`, lastAt: now } });
   }
-  if (ws && !ws.analyticsEnabled) return;
   // Anonymous readers count once a day per network and browser, without storing either.
   const visitor = who.email ?? `anon:${(await sha256Hex(`${day(now)}|${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)).slice(0, 16)}`;
   await db
@@ -151,7 +152,7 @@ const readerSendCode = defineOp({
   method: "post", path: "/api/reader/send-code", operationId: "readerSendCode", summary: "Email a reader sign-in code",
   description: "For people without an account who open a shared page in the viewer. Sends a 6-digit code (10 minutes).",
   tags: ["Viewer"], access: "public", noCli: "Browser sign-in for readers without an account. CLI users sign in with `agenticpages login`.",
-  request: { body: jsonBody(z.object({ email: z.string().trim().max(320) })) },
+  request: { body: jsonBody(z.object({ email: z.string().trim().max(320), label:z.string().max(63).optional() })) },
   responses: { 200: jsonResponse(OkSchema) },
 });
 const readerVerify = defineOp({
@@ -199,7 +200,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
   if (allowed) {
     if (site.accessLevel === "public") frameUrl = `${siteUrl(c.env, site)}${to}`;
     else if (who.email && c.env.TOKEN_ENCRYPTION_KEY) {
-      const t = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "enter", sid: site.id, em: who.email, ep: site.viewerEpoch, exp: Date.now() + ENTER_SECONDS * 1000 });
+      const t = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "enter", challenge: who.kind==="reader" ? who.challenge : undefined, sid: site.id, em: who.email, ep: site.viewerEpoch, exp: Date.now() + ENTER_SECONDS * 1000 });
       frameUrl = `${siteUrl(c.env, site)}/__ap/enter?t=${encodeURIComponent(t)}&to=${encodeURIComponent(to)}`;
     }
   }
@@ -261,12 +262,17 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     const code = randomCode();
     await db.delete(readerCodes).where(eq(readerCodes.email, email));
     await db.delete(readerCodes).where(lt(readerCodes.expiresAt, new Date()));
-    await db.insert(readerCodes).values({ id: newId("rc"), email, codeHash: await codeHash(email, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+    const id = newId("rc");
+    await db.insert(readerCodes).values({ id, email, codeHash: await codeHash(email, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
     await sendEmail(c.env, db, {
       to: email,
       subject: `Your AgenticPages code: ${code}`,
       text: `Your code to open shared pages and comment is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
     });
+    const {label} = c.req.valid("json");
+    if(label) await liveSiteByLabel(db,label).then(async site=>{
+      if(site && atLeast(await pageRole(db,site,{email}),"view")) await challenge(db,site,c.req.raw,id);
+    }).catch(()=>{});
     return c.json({ ok: true as const }, 200);
   });
 
@@ -290,13 +296,14 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     if (!timingSafeEqual(await codeHash(email, body.code), row.codeHash)) throw bad();
     const [used] = await db.delete(readerCodes).where(eq(readerCodes.id, row.id)).returning({ id: readerCodes.id });
     if (!used) throw bad();
+    await verified(db,c.req.raw,row.id,email).catch(()=>{});
     const name = body.name?.trim() || null;
     const [reader] = await db
       .insert(readers)
       .values({ email, name, verifiedAt: new Date() })
       .onConflictDoUpdate({ target: readers.email, set: { verifiedAt: new Date(), ...(name ? { name } : {}) } })
       .returning();
-    const token = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "reader", em: email, ep: reader!.epoch, exp: Date.now() + READER_DAYS * 86_400_000 } satisfies ReaderClaims);
+    const token = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "reader", challenge: row.id, em: email, ep: reader!.epoch, exp: Date.now() + READER_DAYS * 86_400_000 } satisfies ReaderClaims);
     setCookie(c, readerCookieName(c.env.APP_URL), token, { httpOnly: true, secure: c.env.APP_URL.startsWith("https:"), sameSite: "Lax", path: "/", maxAge: READER_DAYS * 86_400 });
     return c.json({ me: { kind: "reader" as const, email, name: reader!.name } }, 200);
   });

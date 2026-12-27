@@ -8,6 +8,13 @@ export const cron = "0 21 * * *";
 
 export default defineScheduled(async (_controller, env) => {
   const bindings = env as unknown as Bindings;
+  const day = 86400000;
+  await bindings.DB.batch([
+    bindings.DB.prepare("DELETE FROM observations WHERE at < ?").bind(Date.now() - 90 * day),
+    bindings.DB.prepare(
+      "UPDATE observations SET reader=NULL,browser_id=NULL,city=NULL,region=NULL WHERE at < ? AND (reader IS NOT NULL OR browser_id IS NOT NULL OR city IS NOT NULL OR region IS NOT NULL)",
+    ).bind(Date.now() - 30 * day),
+  ]).catch(() => console.error("Visitor analytics retention failed"));
   const run = await syncAnalytics(bindings, createDb(bindings.DB));
   console.log(`sync-analytics: ${run.processed} rows, ${run.updated} sites updated`);
 });
