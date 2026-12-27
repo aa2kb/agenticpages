@@ -8,6 +8,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { comments, pageViewDays, pageVisits, readers, siteShares, sites, users, workspaceMembers, type Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
+import { registerReports } from "./reports";
 import { notFound } from "../helpers/errors";
 import { requirePage } from "../services/sites";
 import { viewerUrl } from "../services/siteviews";
@@ -57,7 +58,7 @@ const getVisitor = defineOp({
     200: jsonResponse(
       z.object({
         visitor: VisitorSchema,
-        pages: z.array(z.object({ page: PageRef, views: z.number().int(), lastAt: z.string().datetime().nullable(), comments: z.number().int(), invited: z.boolean() })),
+        pages: z.array(z.object({ page: PageRef, views: z.number().int(), lastAt: z.string().datetime().nullable(), comments: z.number().int(), invitedAt: z.string().nullable(), invited: z.boolean() })),
         recentComments: z.array(z.object({ id: z.string(), page: PageRef, body: z.string(), createdAt: z.string().datetime() })),
       }),
     ),
@@ -210,6 +211,7 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string,
 // ---------------------------------------------------------------- routes
 
 export function registerInsights(api: OpenAPIHono<AppEnv>) {
+  registerReports(api);
   api.openapi(listVisitors, async (c) => {
     const { ws: ref } = c.req.valid("param");
     const { status = "all", q } = c.req.valid("query");
@@ -240,18 +242,18 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const byId = new Map(pages.map((p) => [p.id, p]));
     const ids = pages.map((p) => p.id);
     const visits = await db.select().from(pageVisits).where(and(eq(pageVisits.email, email), inArray(pageVisits.siteId, ids.length ? ids : ["-"])));
-    const shares = await db.select({ siteId: siteShares.siteId }).from(siteShares).where(and(eq(sql`lower(${siteShares.email})`, email), inArray(siteShares.siteId, ids.length ? ids : ["-"])));
+    const shares = await db.select({ siteId: siteShares.siteId, createdAt:siteShares.createdAt }).from(siteShares).where(and(eq(sql`lower(${siteShares.email})`, email), inArray(siteShares.siteId, ids.length ? ids : ["-"])));
     const cms = await db
       .select()
       .from(comments)
       .where(and(eq(sql`lower(${comments.authorEmail})`, email), inArray(comments.siteId, ids.length ? ids : ["-"]), isNull(comments.deletedAt)))
       .orderBy(sql`${comments.createdAt} desc`);
     const siteIds = new Set([...visits.map((v) => v.siteId), ...shares.map((s) => s.siteId), ...cms.map((m) => m.siteId)]);
-    const invited = new Set(shares.map((s) => s.siteId));
+    const invited = new Map(shares.map((s) => [s.siteId,s.createdAt.toISOString()]));
     const out = [...siteIds]
       .map((id) => {
         const v = visits.find((x) => x.siteId === id);
-        return { page: pageRef(c.env, byId.get(id)!), views: v?.views ?? 0, lastAt: v?.lastAt.toISOString() ?? null, comments: cms.filter((m) => m.siteId === id).length, invited: invited.has(id) };
+        return { page: pageRef(c.env, byId.get(id)!), views: v?.views ?? 0, lastAt: v?.lastAt.toISOString() ?? null, comments: cms.filter((m) => m.siteId === id).length, invitedAt: invited.get(id) ?? null, invited: invited.has(id) };
       })
       .sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
     const recentComments = cms.slice(0, 10).map((m) => ({ id: m.id, page: pageRef(c.env, byId.get(m.siteId)!), body: m.body, createdAt: m.createdAt.toISOString() }));

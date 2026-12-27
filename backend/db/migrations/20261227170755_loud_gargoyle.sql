@@ -1,0 +1,1 @@
+ALTER TABLE `observations` ADD `file_id` text;

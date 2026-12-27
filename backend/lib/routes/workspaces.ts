@@ -22,6 +22,7 @@ const Settings = z.object({
   allowJoin: z.boolean().optional(),
   domainSharing: z.boolean().optional(),
   clientAccess: z.boolean().optional(),
+  detailedAnalytics: z.boolean().optional(),
   analyticsEnabled: z.boolean().optional(),
   commentsEnabled: z.boolean().optional(),
   commentVisibility: z.enum(["all", "own"]).optional(),

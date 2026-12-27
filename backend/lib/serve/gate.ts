@@ -11,6 +11,7 @@ import { newId } from "../helpers/ids";
 import { rateLimit } from "../helpers/ratelimit";
 import { sendEmail } from "../services/email";
 import type { Bindings } from "../types";
+import { challenge, verified } from "./measure";
 import { clearViewerCookie, mayViewPrivate, viewerCookie, viewerEmail } from "./access";
 
 const CODE_MINUTES = 10;
@@ -81,12 +82,14 @@ async function sendCode({ env, db, request, site }: GateContext): Promise<Respon
   const code = randomCode();
   await db.delete(gateCodes).where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email)));
   await db.delete(gateCodes).where(lt(gateCodes.expiresAt, new Date())); // keep the table small
-  await db.insert(gateCodes).values({ id: newId("gc"), siteId: site.id, email, codeHash: await codeHash(site, email, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+  const id = newId("gc");
+  await db.insert(gateCodes).values({ id, siteId: site.id, email, codeHash: await codeHash(site, email, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
   await sendEmail(env, db, {
     to: email,
     subject: `Your code for ${site.name}: ${code}`,
     text: `Your code to open "${site.name}" is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
   });
+  await challenge(db,site,request,id).catch(() => {});
   return reply;
 }
 
@@ -110,6 +113,7 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
   const [used] = await db.delete(gateCodes).where(eq(gateCodes.id, row.id)).returning({ id: gateCodes.id });
   if (!used) return bad(); // someone else used it first
   if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return bad();
+  await verified(db,request,row.id,email).catch(() => {});
   await db.insert(viewerActivity).values({ id: newId("va"), email, siteId: site.id });
-  return json({ ok: true, email }, 200, { "set-cookie": await viewerCookie(env, request, site, email) });
+  return json({ ok: true, email }, 200, { "set-cookie": await viewerCookie(env, request, site, email, row.id) });
 }

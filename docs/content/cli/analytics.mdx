@@ -29,6 +29,33 @@ Examples:
 agenticpages analytics weekly my-portfolio --weeks 12
 ```
 
+## `agenticpages analytics report`
+
+Measured views, clicks and email sign-ins for workspace admins.
+
+```sh
+agenticpages analytics report [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--group <dimension>` | total, day, hour, site, auth, page, version, target, browser, device, platform, country, region, city, language, viewport, source, visitor, session, browserId or timeline. |
+| `--days <7\|30\|90>` | UTC days. Default 30. Detail limited to 30. |
+| `--limit <rows>` | Page size, 1 to 100. Default 25. |
+| `--site <value>` | Filter by site id. |
+| `--folder <value>` | Filter by folder id. |
+| `--visitor <value>` | Verified email. |
+| `--session <value>` | Filter by session id. |
+| `--cursor <value>` | Continue from nextCursor. |
+
+Examples:
+
+```sh
+agenticpages analytics report --group site --days 30
+agenticpages analytics report --group timeline --limit 10 --json
+```
+
 ## `agenticpages analytics workspace`
 
 Workspace views, readers, top pages, the team and comments (admins).

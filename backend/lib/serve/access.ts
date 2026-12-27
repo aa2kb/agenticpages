@@ -15,7 +15,7 @@ export const isHttps = (request: Request) => new URL(request.url).protocol === "
 /** `__Host-` names can't be set or overwritten from a sibling host (docs/decisions/user-content-domain.md). */
 export const viewerCookieName = (https: boolean) => (https ? "__Host-ap_viewer" : "ap_viewer");
 
-type ViewerClaims = { t: "viewer"; sid: string; em: string; ep: number; exp: number };
+type ViewerClaims = { challenge?: string; t: "viewer"; sid: string; em: string; ep: number; exp: number };
 
 export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get("cookie");
@@ -27,9 +27,9 @@ export function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
-export async function viewerCookie(env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">, request: Request, site: Site, email: string): Promise<string> {
+export async function viewerCookie(env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">, request: Request, site: Site, email: string, challenge?: string): Promise<string> {
   const https = isHttps(request);
-  const token = await signToken(env.TOKEN_ENCRYPTION_KEY!, { t: "viewer", sid: site.id, em: email, ep: site.viewerEpoch, exp: Date.now() + VIEWER_DAYS * 86_400_000 } satisfies ViewerClaims);
+  const token = await signToken(env.TOKEN_ENCRYPTION_KEY!, { t: "viewer", challenge, sid: site.id, em: email, ep: site.viewerEpoch, exp: Date.now() + VIEWER_DAYS * 86_400_000 } satisfies ViewerClaims);
   return `${viewerCookieName(https)}=${token}; Path=/; Max-Age=${VIEWER_DAYS * 86_400}; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`;
 }
 
@@ -39,13 +39,17 @@ export const clearViewerCookie = (request: Request) => {
 };
 
 /** The email proven by the cookie for this site, or null (missing, forged, expired, other site, or signed out by epoch). */
-export async function viewerEmail(env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">, request: Request, site: Site): Promise<string | null> {
+export async function viewerProof(env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">, request: Request, site: Site): Promise<ViewerClaims | null> {
   if (!env.TOKEN_ENCRYPTION_KEY) return null;
   const value = readCookie(request, viewerCookieName(isHttps(request)));
   if (!value) return null;
   const claims = await verifyToken<ViewerClaims>(env.TOKEN_ENCRYPTION_KEY, value);
   if (!claims || claims.t !== "viewer" || claims.sid !== site.id || claims.ep !== site.viewerEpoch) return null;
-  return claims.em;
+  return claims;
+}
+
+export async function viewerEmail(env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">, request: Request, site: Site) {
+  return (await viewerProof(env, request, site))?.em ?? null;
 }
 
 /** Whether `email` may see a non-public page: the same roles as the app (shares, members, folders, domain). */
