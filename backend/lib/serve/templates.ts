@@ -42,9 +42,10 @@ function layout({ title, body, nonce, script }: PageOptions): string {
 
 const MADE_WITH = (baseUrl: string) => `<p class="foot">Hosted on <a href="${escapeHtml(baseUrl)}">AgenticPages</a></p>`;
 
-export type ErrorKind = "not_found" | "forbidden" | "server_error" | "empty" | "method_not_allowed" | "bad_request";
+export type ErrorKind = "missing_home" | "not_found" | "forbidden" | "server_error" | "empty" | "method_not_allowed" | "bad_request";
 
 const ERRORS: Record<ErrorKind, { status: number; title: string; heading: string; message: string }> = {
+  missing_home: { status: 404, title: "No home page", heading: "No home page published", message: "The site owner can select a default page in Files or publish an index.html file at the site root." },
   not_found: { status: 404, title: "Page not found", heading: "Page not found", message: "There is nothing at this address." },
   forbidden: { status: 403, title: "No access", heading: "You don't have access", message: "This page is private and your email isn't on its list. Ask the owner to share it with you." },
   server_error: { status: 500, title: "Something went wrong", heading: "Something went wrong", message: "We couldn't load this page. Try again in a moment." },

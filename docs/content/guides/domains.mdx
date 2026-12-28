@@ -15,6 +15,8 @@ agenticpages domains verify my-site
 2. **Create the DNS record** that `domains list` shows, at your DNS provider. AgenticPages cannot change your DNS for you.
 3. **Verify.** `domains verify` checks the domain now. There is no approval step: the domain goes live as soon as your DNS change is in place and the certificate is issued.
 
+Run `agenticpages sites get my-site --quiet` to get the preferred address. The platform address stays available while the custom domain is pending. Once DNS and HTTPS are active and verification errors have cleared, the custom address takes priority. Opening either address in a browser takes visitors to the viewer with the same sign-in and comment settings.
+
 To remove a domain:
 
 ```sh

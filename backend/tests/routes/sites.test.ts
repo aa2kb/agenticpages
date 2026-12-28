@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
-import { siteShares, sites, viewerActivity } from "../../db/schema";
+import { domains, siteShares, sites, viewerActivity } from "../../db/schema";
+import { addDomain, seedSite } from "../support/testkit";
 import { makeHarness } from "../support/helpers";
 
 async function setup() {
@@ -79,6 +80,44 @@ describe("create site", () => {
   it("needs a sign-in", async () => {
     const { h } = await setup();
     expect((await h.call("POST", "/api/sites", { json: {} })).status).toBe(401);
+  });
+});
+
+describe("active site address", () => {
+  it("keeps the platform address until the approved custom domain has active DNS and HTTPS without errors", async () => {
+    const { h, owner } = await setup();
+    const { site } = await seedSite(h, { ownerEmail: owner.user.email });
+    const read = async () => (await h.call("GET", `/api/sites/${site.id}`, { key: owner.key })).data.site;
+    const base = "https://acme.agenticpages.test";
+    expect(await read()).toMatchObject({ activeDomainUrl: base, hasHomePage: true });
+    await addDomain(h, site.id, "docs.example.org", { sslStatus: "pending" });
+    const update = async (change: Partial<typeof domains.$inferInsert>) =>
+      h.db.update(domains).set(change).where(eq(domains.siteId, site.id));
+    expect((await read()).activeDomainUrl).toBe(base);
+    await update({ sslStatus: "active", verificationErrors: '{"errors":["invalid"]}' });
+    expect((await read()).activeDomainUrl).toBe(base);
+    await update({ verificationErrors: null, dnsStatus: "pending_dns" });
+    expect((await read()).activeDomainUrl).toBe(base);
+    await update({ dnsStatus: "active", approvalStatus: "pending_approval" });
+    expect((await read()).activeDomainUrl).toBe(base);
+    await update({ approvalStatus: "approved" });
+    expect(await read()).toMatchObject({ activeDomainUrl: "https://docs.example.org", url: base, viewerUrl: "https://app.agenticpages.test/p/acme" });
+    await update({ deletedByUser: true });
+    expect((await read()).activeDomainUrl).toBe(base);
+    await h.db.update(sites).set({ archivedAt: new Date() }).where(eq(sites.id, site.id));
+    expect((await read()).activeDomainUrl).toBeNull();
+  });
+
+  it("checks the actual default page or root fallback independently of the domain", async () => {
+    const { h, owner, create } = await setup();
+    const read = async (id: string) => (await h.call("GET", `/api/sites/${id}`, { key: owner.key })).data.site;
+    expect(await read((await create(owner.key)).id)).toMatchObject({ activeDomainUrl: null, hasHomePage: false });
+    const { site } = await seedSite(h, { ownerEmail: owner.user.email, files: { "data.json": "{}" }, defaultPage: "missing.html" });
+    expect(await read(site.id)).toMatchObject({ activeDomainUrl: "https://acme.agenticpages.test", hasHomePage: false });
+    const fallback = await seedSite(h, { ownerEmail: owner.user.email, subdomain: "fallback", defaultPage: null });
+    expect((await read(fallback.site.id)).hasHomePage).toBe(true);
+    const nested = await seedSite(h, { ownerEmail: owner.user.email, subdomain: "nested", files: { "a/start.html": "ok" }, defaultPage: "a/start.html" });
+    expect((await read(nested.site.id)).hasHomePage).toBe(true);
   });
 });
 

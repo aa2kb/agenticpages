@@ -17,7 +17,9 @@ Run `agenticpages versions list my-site` and check which version is active. A pu
 
 ## The wrong page opens at the root
 
-The root shows `index.html`. If there is none, the first HTML file, then the first PDF or PowerPoint file. Set it with `agenticpages versions default-page`.
+Run `agenticpages sites get my-site --json`. The address in `site.activeDomainUrl` and the home page check in `site.hasHomePage` are independent. The published version must contain its selected default file or a root `index.html`.
+
+If the address opens but says **No home page published**, add an `index.html` to the site root and publish, or select a suitable existing file with `agenticpages versions default-page my-site 3 about.html`. Replace `3` and `about.html` with your version number and file path.
 
 ## A file is missing
 

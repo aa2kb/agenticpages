@@ -7,7 +7,7 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
 import { handleRequest } from "../../backend/lib/handle";
-import { fetchHost, makeServeHarness, type ServeHarness } from "../../backend/tests/support/testkit";
+import { addDomain, fetchHost, makeServeHarness, type ServeHarness } from "../../backend/tests/support/testkit";
 import { runCli } from "../src/run";
 import type { Io } from "../src/types";
 
@@ -240,6 +240,11 @@ describe("sites, versions and files", () => {
     const page = await fetchHost(h, "handbook.agenticpages.test", "/");
     expect(page.status).toBe(200);
     expect(page.text).toContain("about");
+    await addDomain(h, siteId, "docs.example.org");
+    expect((await cli(["sites", "get", "handbook", "--quiet"], { key })).stdout.trim()).toBe("https://docs.example.org");
+    expect((await cli(["sites", "get", "handbook", "--json"], { key })).json().site).toMatchObject({
+      activeDomainUrl: "https://docs.example.org", hasHomePage: true,
+    });
 
     expect((await cli(["files", "delete", "handbook", "1", "index.html", "--yes"], { key })).code).toBe(0);
     expect((await cli(["sites", "access", "handbook", "private"], { key })).code).toBe(0);

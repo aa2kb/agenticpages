@@ -86,11 +86,11 @@ export async function seedSite(h: ServeHarness | Harness, opt: SeedOptions = {})
   return { site: site!, owner: user };
 }
 
-export async function addDomain(h: ServeHarness | Harness, siteId: string, hostname: string, o: { dnsStatus?: "active" | "pending"; approvalStatus?: "approved" | "pending_approval"; deletedByUser?: boolean } = {}) {
+export async function addDomain(h: ServeHarness | Harness, siteId: string, hostname: string, o: { sslStatus?: "active" | "pending"; dnsStatus?: "active" | "pending"; approvalStatus?: "approved" | "pending_approval"; deletedByUser?: boolean } = {}) {
   const parts = hostname.split(".");
   await h.db.insert(domains).values({
     id: newId("dm"), siteId, subdomain: parts[0]!, domain: parts.slice(1).join("."), hostname, type: "custom",
-    dnsStatus: o.dnsStatus ?? "active", approvalStatus: o.approvalStatus ?? "approved", deletedByUser: o.deletedByUser ?? false,
+    sslStatus: o.sslStatus ?? "active", dnsStatus: o.dnsStatus ?? "active", approvalStatus: o.approvalStatus ?? "approved", deletedByUser: o.deletedByUser ?? false,
   });
 }
 

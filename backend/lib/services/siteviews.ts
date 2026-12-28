@@ -41,6 +41,10 @@ export const SiteSchema = z
     folderId: z.string().nullable(),
     kind: PageKindSchema,
     source: z.string().nullable().openapi({ example: "claude", description: "Where the page was made (claude, chatgpt, html, cli...)." }),
+    activeDomainUrl: z.string().url().nullable().optional().openapi({
+      description: "Browser address on GET /sites/{id}. Prefers the verified custom domain, otherwise the platform domain. Null for empty or archived sites.",
+    }),
+    hasHomePage: z.boolean().optional().openapi({ description: "On GET /sites/{id}, the live version contains its selected default file or a root index.html." }),
     viewerUrl: z.string().url().openapi({ example: "https://app.agenticpages.dev/p/my-portfolio", description: "Opens the page in the viewer with comments." }),
     archivedAt: z.string().datetime().nullable(),
     activeVersion: z.number().int().nullable(),

@@ -1,6 +1,6 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { domains, folders, sites, versions, workspaces, type Site } from "../../db/schema";
+import { domains, files, folders, sites, versions, workspaces, type Site } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
@@ -8,6 +8,7 @@ import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/rese
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
 import { requirePage, requireSiteAccess, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView } from "../services/siteviews";
+import { hasVerifiedCertificate } from "../services/domains";
 import { ensureDrive, joinDrive } from "../services/drives";
 import { atLeast, folderRole, loadAccess } from "../services/permissions";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
@@ -308,7 +309,27 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     // Other modules own fixed paths like /api/sites/available-domains; let them answer.
     if (!id.startsWith("st_")) return (await next()) as never;
     const { site } = await requirePage(c, id, "view");
-    return c.json({ site: siteView(c.env, site, await currentVersion(c.get("db"), site)) }, 200);
+    // Keep this on the detail read. Match the live version only, including the
+    // index.html fallback used by serveContent. Never expose a file listing.
+    const [live] = site.activeVersion === null ? [] : await c.get("db")
+      .select({
+        version: versions,
+        custom: domains,
+        hasHomePage: sql<number>`exists (select 1 from ${files} where ${files.versionId} = ${versions.id}
+          and ${files.path} in (${versions.defaultPage}, 'index.html'))`,
+      })
+      .from(versions)
+      .leftJoin(domains, and(
+        eq(domains.siteId, versions.siteId), eq(domains.type, "custom"), eq(domains.deletedByUser, false),
+        eq(domains.approvalStatus, "approved"), eq(domains.dnsStatus, "active"),
+      ))
+      .where(and(eq(versions.siteId, site.id), eq(versions.version, site.activeVersion)))
+      .limit(1);
+    const view = siteView(c.env, site, live?.version ?? null);
+    const custom = live?.custom;
+    const address = custom && hasVerifiedCertificate(custom) ? `https://${custom.hostname}` : view.url;
+    const activeDomainUrl = live?.version.fileCount && !site.archivedAt ? address : null;
+    return c.json({ site: { ...view, activeDomainUrl, hasHomePage: !!live?.hasHomePage } }, 200);
   });
 
   api.openapi(updateSite, async (c) => {

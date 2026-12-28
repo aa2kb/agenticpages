@@ -36,6 +36,11 @@ const parseMeta = (raw: string | null): Meta => {
 };
 const metaFromState = (s: SaasState): string => JSON.stringify({ errors: s.errors, records: s.records } satisfies Meta);
 
+/** Apply the same certificate and verification checks when linking and serving. */
+export function hasVerifiedCertificate(domain: Pick<Domain, "sslStatus" | "verificationErrors">) {
+  return domain.sslStatus === "active" && parseMeta(domain.verificationErrors).errors.length === 0;
+}
+
 export const availableDomains = (env: Pick<Bindings, "BASE_DOMAIN">) => [env.BASE_DOMAIN];
 
 export function domainView(env: Pick<Bindings, "SAAS_CNAME_TARGET"|"ROUTES"|"PUBLISHED_SITES">, d: Domain) {

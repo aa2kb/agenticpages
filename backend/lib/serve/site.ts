@@ -13,6 +13,7 @@ import { isHiddenEntry, normalizePath } from "../helpers/paths";
 import { isReservedLabel } from "../helpers/reserved";
 import type { HostKind } from "../helpers/hosts";
 import type { Bindings } from "../types";
+import { hasVerifiedCertificate } from "../services/domains";
 import { decide, viewerCookie } from "./access";
 import { FRAME_TAG, frameScript } from "./frame";
 import { collect, policy, tracker } from "./measure";
@@ -47,7 +48,7 @@ async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Si
     if (site) return site;
   }
   const [row] = await db
-    .select({ site: sites })
+    .select({ site: sites, sslStatus: domains.sslStatus, verificationErrors: domains.verificationErrors })
     .from(domains)
     .innerJoin(sites, eq(sites.id, domains.siteId))
     .where(
@@ -61,6 +62,7 @@ async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Si
       ),
     )
     .limit(1);
+  if (row && host.kind === "custom" && !hasVerifiedCertificate(row)) return null;
   return row?.site ?? null;
 }
 
@@ -73,7 +75,7 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   try {
     if (url.pathname.startsWith("/__ap/")) return await internal(request, env, db, site, url);
     if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
-    if (host.kind === "site" && opensInViewer(request, url)) {
+    if (opensInViewer(request, url)) {
       const to = `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
       return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", vary: "sec-fetch-dest" } });
     }
@@ -92,9 +94,8 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
 }
 
 /**
- * A person opening a page of a platform address in a browser tab goes to the page viewer in the app (header and
- * comments around the page). Frames, scripts, files and tools such as curl keep getting the page itself; so do
- * customer domains. See docs/features/team-workspaces.md ("Page viewer").
+ * Browser navigation on either domain opens the app viewer with comments.
+ * Frames and assets keep using the normal content access checks.
  */
 function opensInViewer(request: Request, url: URL): boolean {
   if (request.method !== "GET") return false;
@@ -216,15 +217,15 @@ async function serveContent(request: Request, env: Bindings, ctx: Ctx, db: Db, s
       return new Response(null, { status: 301, headers: { ...BASE_HEADERS, location: `${url.pathname}/${url.search}`, "cache-control": "public, max-age=0, must-revalidate" } });
     }
   }
-  if (!file) return notFoundPage(request, env, ctx, db, site, version);
+  if (!file) return notFoundPage(request, env, ctx, db, site, version, !trimmed);
   return respondWithFile(request, env, ctx, site, file, { path: decoded || "/" });
 }
 
-async function notFoundPage(request: Request, env: Bindings, ctx: Ctx, db: Db, site: Site, version: Version): Promise<Response> {
+async function notFoundPage(request: Request, env: Bindings, ctx: Ctx, db: Db, site: Site, version: Version, home = false): Promise<Response> {
   const found = await findFiles(db, version.id, ["404.html"]);
   const custom = found.get("404.html");
   if (custom) return respondWithFile(request, env, ctx, site, custom, { status: 404, path: "" });
-  return plain(env, "not_found");
+  return plain(env, home ? "missing_home" : "not_found");
 }
 
 function presentation(env: Bindings, site: Site, version: Version, file: FileRow, url: URL): Promise<Response> | Response {

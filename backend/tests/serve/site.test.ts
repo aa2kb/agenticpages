@@ -147,9 +147,10 @@ describe("hosts", () => {
     await addDomain(h, site.id, "www.customer.example");
     await addDomain(h, site.id, "pending.customer.example", { approvalStatus: "pending_approval" });
     await addDomain(h, site.id, "dns.customer.example", { dnsStatus: "pending" });
+    await addDomain(h, site.id, "ssl.customer.example", { sslStatus: "pending" });
     await addDomain(h, site.id, "gone.customer.example", { deletedByUser: true });
     expect((await fetchHost(h, "www.customer.example", "/")).text).toContain("hello");
-    for (const host of ["pending.customer.example", "dns.customer.example", "gone.customer.example", "unknown.customer.example"]) {
+    for (const host of ["pending.customer.example", "dns.customer.example", "ssl.customer.example", "gone.customer.example", "unknown.customer.example"]) {
       expect((await fetchHost(h, host, "/")).status, host).toBe(404);
     }
   });
@@ -182,6 +183,32 @@ describe("viewer frame", () => {
     expect((await fetchHost(h, HOST, "/deck.pdf", { headers: nav })).status).toBe(200);
     expect((await fetchHost(h, HOST, "/?ap_raw=1", { headers: nav })).status).toBe(200);
     expect((await fetchHost(h, HOST, "/")).status).toBe(200);
+  });
+
+  it("opens the same viewer on a custom address and checks access before serving frame content", async () => {
+    const h = makeServeHarness();
+    const { site } = await seedSite(h, { access: "private" });
+    const custom = "docs.example.org";
+    await addDomain(h, site.id, custom);
+    await addDomain(h, site.id, "pending.example.org", { dnsStatus: "pending" });
+    const opened = await fetchHost(h, custom, "/", { headers: nav });
+    expect(opened.status).toBe(302);
+    expect(opened.headers.get("location")).toBe("https://app.agenticpages.test/p/acme");
+    expect((await fetchHost(h, custom, "/", { headers: framed })).status).toBe(401);
+    expect((await fetchHost(h, "pending.example.org", "/", { headers: nav })).status).toBe(404);
+  });
+
+  it("explains a missing home page without listing data files or replacing a custom 404", async () => {
+    const h = makeServeHarness();
+    await seedSite(h, { files: { "private-name.json": "sample" } });
+    const home = await fetchHost(h, HOST, "/", { headers: framed });
+    expect(home.status).toBe(404);
+    expect(home.text).toContain("No home page published");
+    expect(home.text).not.toContain("private-name");
+    expect((await fetchHost(h, HOST, "/missing", { headers: framed })).text).toContain("Page not found");
+    const own = makeServeHarness();
+    await seedSite(own, { files: { "404.html": page("custom missing") } });
+    expect((await fetchHost(own, HOST, "/", { headers: framed })).text).toContain("custom missing");
   });
 
   it("adds the frame script only to HTML loaded in a frame, with its own ETag", async () => {

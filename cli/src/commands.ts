@@ -26,6 +26,7 @@ const pageFlags: FlagSpec[] = [
 
 type Page = { total: number; page: number; limit: number; pages: number };
 type Site = {
+  activeDomainUrl?: string | null; hasHomePage?: boolean;
   id: string; name: string; description: string | null; subdomain: string; host: string; url: string; viewerUrl: string; accessLevel: string; activeVersion: number | null;
   analyticsEnabled: boolean; sandbox: boolean; kind: string; source: string | null; archivedAt: string | null; createdAt: string; updatedAt: string;
 };
@@ -60,7 +61,8 @@ const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
 const siteBlock = (s: Site, ctx: Ctx) =>
   details(
     [
-      ["id", s.id], ["name", s.name], ["type", s.kind], ["open", s.viewerUrl], ["url", s.url], ["access", s.accessLevel],
+      ["id", s.id], ["name", s.name], ["type", s.kind], ["open", s.activeDomainUrl ?? s.viewerUrl], ["url", s.url], ["access", s.accessLevel],
+      ...(s.hasHomePage === false && s.activeDomainUrl ? [["home page", "Missing. Set a default page or publish index.html."]] as Array<[string, string]> : []),
       ...(s.archivedAt ? ([["archived", when(s.archivedAt)]] as Array<[string, string]>) : []),
       ["live version", s.activeVersion === null ? "none" : s.activeVersion],
       ["description", s.description ?? "-"], ["analytics", s.analyticsEnabled ? "on" : "off"], ["sandbox", s.sandbox ? "on" : "off"],
@@ -266,7 +268,7 @@ export const COMMANDS: Command[] = [
     examples: ["agenticpages sites get my-portfolio", "agenticpages sites get st_a1b2c3d4e5f6g7h8 --json"],
     async run(ctx) {
       const res = await ctx.api.request<{ site: Site }>("GET", `/api/sites/${await sid(ctx)}`);
-      ctx.out.data(res, () => siteBlock(res.site, ctx), () => res.site.url);
+      ctx.out.data(res, () => siteBlock(res.site, ctx), () => res.site.activeDomainUrl ?? res.site.url);
     },
   },
   {
