@@ -27,6 +27,8 @@ agenticpages publish ./dist --site my-site --activate
 
 - Each publish creates a new numbered version. `--activate` makes it live straight away.
 - Files that did not change since the last version are not uploaded again.
+- The CLI uploads up to six files at once. It retries temporary server and connection errors up to four times per file. A failure leaves the other uploads running.
+- If any file still fails, the CLI keeps the draft unpublished. Run the command again with the site ID from the error to send just the missing files.
 - Hidden files and folders (names starting with a dot) are skipped.
 - The command prints the live address when it finishes.
 

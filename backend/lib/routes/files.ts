@@ -2,7 +2,7 @@ import { and, asc, eq } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { files, sites, versions } from "../../db/schema";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { defineOp, ErrorBody, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { HttpError, badRequest, notFound, unauthorized } from "../helpers/errors";
 import { sha256Hex } from "../helpers/hash";
 import { MAX_PATH_LENGTH, normalizePath, isHiddenEntry } from "../helpers/paths";
@@ -56,7 +56,7 @@ const presign = defineOp({
   path: "/api/sites/{id}/versions/{version}/presign",
   operationId: "presignUploads",
   summary: "Get upload URLs",
-  description: "One signed URL per file. `PUT` the raw bytes to it (no other auth needed). Valid for 1 hour and only for that exact version and path.",
+  description: "One signed URL per file, valid for 1 hour for that exact version and path. PUT the raw bytes without cookies. If the console sends its session cookie, the same-origin write checks still apply.",
   tags: ["Files"],
   access: "user",
   cli: "publish",
@@ -78,7 +78,7 @@ const putFile = defineOp({
   summary: "Upload one file",
   description:
     `Send the raw bytes as the body (up to ${MAX_FILE_BYTES / 1024 / 1024} MB). Authenticate with an API key or with the \`token\` query parameter from \`presign\`. ` +
-    "Send `x-content-sha256` to have the server check the bytes it received.",
+    "Send `x-content-sha256` to have the server check the bytes it received. Browser requests with a console session cookie require the console origin and `x-ap-csrf: 1`, even on a signed link. Independent paths may upload in parallel. Repeating the same PUT replaces only that path.",
   tags: ["Files"],
   access: "public",
   cli: "publish",
@@ -86,10 +86,15 @@ const putFile = defineOp({
   request: {
     params: filePathParam,
     query: z.object({ token: z.string().max(2048).optional().openapi({ description: "Signed upload token. Not needed with an API key." }) }),
-    headers: z.object({ "x-content-sha256": Sha256.optional() }),
+    headers: z.object({ "x-content-sha256": Sha256.optional(), "x-ap-csrf": z.literal("1").optional().openapi({ description: "Required for console session writes." }) }),
     body: { required: true, content: { "application/octet-stream": { schema: z.string().openapi({ format: "binary" }) } } },
   },
-  responses: { 200: jsonResponse(z.object({ file: FileSchema, version: VersionSchema })), 401: jsonResponse(z.object({ error: z.object({ code: z.string(), message: z.string() }) }), "No key and no valid token") },
+  responses: {
+    200: jsonResponse(z.object({ file: FileSchema, version: VersionSchema })),
+    401: jsonResponse(ErrorBody, "No valid upload link, key or session"),
+    403: jsonResponse(ErrorBody, "Missing console write proof or insufficient permissions"),
+    409: jsonResponse(ErrorBody, "File list changed during upload"),
+  },
 });
 
 const manifest = defineOp({

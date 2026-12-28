@@ -76,15 +76,30 @@ export function extractZip(zip: Uint8Array): { files: Incoming[]; skipped: strin
   return { files: list, skipped };
 }
 
-/** Hashes and stores the bytes (skipping blobs the site already has), then writes the file rows. */
-export async function saveFiles(
-  env: Pick<Bindings, "SITES">,
-  db: Db,
-  site: { id: string },
-  version: Version,
-  incoming: Incoming[],
-): Promise<{ version: Version; files: StoredFile[] }> {
-  const existing = await db.select({ path: files.path }).from(files).where(eq(files.versionId, version.id));
+// Use the (version_id, path) index instead of fetching every file for each PUT.
+// In binary order "dir/" through (but excluding) "dir0" covers exactly the descendants.
+function singleFileGuard(versionId: string, path: string) {
+  const parents: string[] = [];
+  for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) parents.push(path.slice(0, i));
+  const parentConflict = parents.length
+    ? sql`exists (select 1 from files where version_id = ${versionId} and path in ${parents})`
+    : sql`0`;
+  return sql`case
+    when ${parentConflict} or exists (select 1 from files where version_id = ${versionId}
+      and path >= ${path + "/"} and path < ${path + "0"}) then 'path_conflict'
+    when not exists (select 1 from files where version_id = ${versionId} and path = ${path})
+      and (select count(*) from files where version_id = ${versionId}) >= ${MAX_FILES_PER_VERSION} then 'too_many_files'
+    else null end`;
+}
+
+async function checkSingleFile(db: Db, guard: ReturnType<typeof singleFileGuard>, path: string) {
+  const [row] = await db.all<{ problem: string | null }>(sql`select ${guard} as problem`);
+  if (row?.problem === "path_conflict") throw badRequest("A file and folder share a path in " + path, "path_conflict");
+  if (row?.problem === "too_many_files") throw tooLarge(`A version can hold up to ${MAX_FILES_PER_VERSION} files`, "too_many_files");
+}
+
+async function checkBatch(db: Db, versionId: string, incoming: Incoming[]) {
+  const existing = await db.select({ path: files.path }).from(files).where(eq(files.versionId, versionId));
   const paths = new Set(existing.map(f => f.path));
   const additions = new Set(incoming.map(f => f.path));
   if (additions.size !== incoming.length) throw badRequest("A file was selected twice", "duplicate_path");
@@ -100,6 +115,19 @@ export async function saveFiles(
   if (paths.size > MAX_FILES_PER_VERSION) {
     throw tooLarge(`A version can hold up to ${MAX_FILES_PER_VERSION} files`, "too_many_files");
   }
+}
+
+/** Hashes and stores the bytes (skipping blobs the site already has), then writes the file rows. */
+export async function saveFiles(
+  env: Pick<Bindings, "SITES">,
+  db: Db,
+  site: { id: string },
+  version: Version,
+  incoming: Incoming[],
+): Promise<{ version: Version; files: StoredFile[] }> {
+  const guard = incoming.length === 1 ? singleFileGuard(version.id, incoming[0]!.path) : null;
+  if (guard) await checkSingleFile(db, guard, incoming[0]!.path);
+  else await checkBatch(db, version.id, incoming);
   const byPath = new Map<string, StoredFile>();
   for (const f of incoming) {
     assertFileSize(f.path, f.bytes.byteLength);
@@ -110,7 +138,20 @@ export async function saveFiles(
     byPath.set(f.path, { path: f.path, size: f.bytes.byteLength, contentType, hash });
   }
   const stored = [...byPath.values()];
-  await upsertRows(db, version.id, stored);
+  if (guard) {
+    // Another PUT can finish during the storage write. Check again atomically with the insert.
+    const f = stored[0]!;
+    const result = await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at)
+      select ${newId("fl")}, ${version.id}, ${f.path}, ${f.hash}, ${f.size}, ${f.contentType}, ${Date.now()}
+      where (${guard}) is null
+      on conflict(version_id, path) do update set hash = excluded.hash, size = excluded.size, content_type = excluded.content_type`);
+    if (!result.meta.changes) {
+      await checkSingleFile(db, guard, f.path);
+      throw new HttpError(409, "upload_conflict", "The file list changed. Retry this upload.");
+    }
+  } else {
+    await upsertRows(db, version.id, stored);
+  }
   await recalcTotals(db, version.id);
   const fresh = await ensureDefaultPage(db, (await db.select().from(versions).where(eq(versions.id, version.id)).limit(1))[0]!);
   return { version: fresh, files: stored };

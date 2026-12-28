@@ -1,9 +1,9 @@
 import { zipSync, strToU8 } from "fflate";
 import { describe, expect, it } from "vitest";
-import { eq } from "drizzle-orm";
-import { files, versions } from "../../db/schema";
+import { eq, sql } from "drizzle-orm";
+import { files, sessions, versions } from "../../db/schema";
 import { sha256Hex, signToken } from "../../lib/helpers/hash";
-import { MAX_FILE_BYTES } from "../../lib/services/files";
+import { MAX_FILE_BYTES, MAX_FILES_PER_VERSION } from "../../lib/services/files";
 import { blobKey } from "../../lib/services/sites";
 import { makeHarness } from "../support/helpers";
 
@@ -153,6 +153,53 @@ describe("presigned upload URLs", () => {
     return { ...s, res };
   }
   const local = (url: string) => url.replace("https://app.agenticpages.test", "");
+
+  it("accepts concurrent console uploads and retries without dropping the session write checks", async () => {
+    const { h, site, owner } = await setup();
+    const cookie = "console-upload-test";
+    await h.db.insert(sessions).values({ id: await sha256Hex(cookie), userId: owner.user.id, expiresAt: new Date(Date.now() + 3600000) });
+    const browser = { cookie: `__Host-ap_session=${cookie}`, origin: h.env.APP_URL };
+    const headers = { ...browser, "x-ap-csrf": "1" };
+    const base = `/api/sites/${site.id}/versions/0`;
+    const paths = ["app.js", "index.html", "css/site.css"];
+    const signed = await h.call("POST", base + "/presign", { headers, json: { files: paths.map(path => ({ path })) } });
+    expect(signed.status).toBe(200);
+    const put = (i: number, proof: Record<string, string>) =>
+      h.call("PUT", local(signed.data.urls[i].url), { headers: proof, body: paths[i] });
+    expect((await put(0, browser)).status).toBe(403);
+    expect((await put(0, { ...headers, origin: "https://other.agenticpages.test" })).status).toBe(403);
+    const results = await Promise.all(paths.map((_, i) => put(i, headers)));
+    expect(results.map(r => r.status)).toEqual([200, 200, 200]);
+    expect(results[0]!.data.file.contentType).toMatch(/^text\/javascript/);
+    // Simulate a lost acknowledgement. The signed URL alone also works without a cookie.
+    expect((await put(0, {})).status).toBe(200);
+    const listed = await h.call("GET", base + "/files", { headers });
+    expect(listed.data.files.map((f: { path: string }) => f.path)).toEqual([...paths].sort());
+    expect(listed.data.version).toMatchObject({ fileCount: 3, totalSize: paths.join("").length, defaultPage: "index.html" });
+  });
+
+  it("never registers a file and a directory at the same path during parallel PUTs", async () => {
+    const { h, owner, site } = await setup();
+    const base = `/api/sites/${site.id}/versions/0/files`;
+    const results = await Promise.all(["js", "js/app.js"].map(path => h.call("PUT", base + "/" + path, { key: owner.key, body: path })));
+    expect(results.map(r => r.status).sort()).toEqual([200, 400]);
+    expect(results.find(r => r.status === 400)?.data.error.code).toBe("path_conflict");
+    expect((await h.call("GET", base, { key: owner.key })).data.version.fileCount).toBe(1);
+  });
+
+  it("allows one last addition and exact replacements at the limit under concurrent PUTs", async () => {
+    const { h, owner, site } = await setup();
+    const [draft] = await h.db.select().from(versions).where(eq(versions.siteId, site.id));
+    await h.db.run(sql`with recursive n(i) as (select 1 union all select i+1 from n where i < ${MAX_FILES_PER_VERSION - 1})
+      insert into files (id, version_id, path, hash, size, content_type, created_at)
+      select 'fl_' || i, ${draft!.id}, 'file' || i, 'test', 1, 'text/plain', 0 from n`);
+    const put = (path: string) => h.call("PUT", `/api/sites/${site.id}/versions/0/files/${path}`, { key: owner.key, body: path });
+    const results = await Promise.all(["app.js", "nested/app.js", "app.js.map"].map(put));
+    expect(results.map(r => r.status).sort()).toEqual([200, 413, 413]);
+    const replacement = await put("file1");
+    expect(replacement.status).toBe(200);
+    expect(replacement.data.version.fileCount).toBe(MAX_FILES_PER_VERSION);
+  });
 
   it("hands out signed PUT URLs that work without any other credentials", async () => {
     const { h, res, site } = await presigned();

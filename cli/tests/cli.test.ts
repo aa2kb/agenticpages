@@ -466,32 +466,53 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
     expect(quiet.stderr).toBe("");
   });
 
-  it("can be run again after a failed upload and only sends what is missing", async () => {
+  it("drains the queue after an early failure and reuses the successful files on rerun", async () => {
     const { key } = await h.user();
     const files: Record<string, string> = { "index.html": "<p>home</p>" };
-    for (let i = 0; i < 8; i++) files[`a${i}.txt`] = `a${i}`;
-    files["z-last.txt"] = "the one that fails";
+    for (let i = 0; i < 16; i++) files[`z${i}.txt`] = `z${i}`;
+    files["app.js"] = "the one that fails";
     const dir = await folder(files);
     let puts = 0;
     const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input instanceof Request ? input.url : input);
       if ((init?.method ?? "GET") === "PUT" && url.includes("/files/")) {
         puts++;
-        if (url.includes("z-last.txt")) return new Response(JSON.stringify({ error: { code: "bad_request", message: "broken" } }), { status: 400, headers: { "content-type": "application/json" } });
+        if (url.includes("app.js")) return new Response(JSON.stringify({ error: { code: "bad_request", message: "broken" } }), { status: 400, headers: { "content-type": "application/json" } });
       }
       return serverFetch(input, init);
     }) as typeof fetch;
     const first = await cli(["publish", dir, "--subdomain", "rerun", "--access", "public"], { key, io: { fetch: flaky } });
     expect(first.code).toBe(1);
-    expect(first.stderr).toContain("Uploading z-last.txt failed");
+    expect(first.stderr).toContain("Uploading app.js failed");
     expect(first.stderr).toMatch(/--site st_/);
-    expect(puts).toBe(10);
+    expect(puts).toBe(18);
     expect((await fetchHost(h, "rerun.agenticpages.test", "/")).status).not.toBe(200);
 
     const again = await cli(["publish", dir, "--site", "rerun", "--json"], { key });
     expect(again.code).toBe(0);
-    expect(again.json()).toMatchObject({ created: false, files: 10, uploaded: 1, reused: 9, activated: true });
-    expect((await fetchHost(h, "rerun.agenticpages.test", "/z-last.txt")).text).toBe("the one that fails");
+    expect(again.json()).toMatchObject({ created: false, files: 18, uploaded: 1, reused: 17, activated: true });
+    expect((await fetchHost(h, "rerun.agenticpages.test", "/app.js")).text).toBe("the one that fails");
+  });
+
+  it("retries app.js three times without resending successful files or publishing early", async () => {
+    const { key } = await h.user();
+    const dir = await folder({ "app.js": "app()", "index.html": "home", "site.css": "body{}" });
+    let attempts = 0;
+    let otherPuts = 0;
+    let activatedAt = 0;
+    const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const path = new URL(input instanceof Request ? input.url : input).pathname;
+      if (init?.method === "PUT" && path.includes("/files/")) {
+        if (path.endsWith("/app.js")) {
+          if (++attempts <= 3) return new Response(null, { status: 503 });
+        } else otherPuts++;
+      }
+      if (path.endsWith("/active-version")) activatedAt = attempts;
+      return serverFetch(input, init);
+    }) as typeof fetch;
+    const result = await cli(["publish", dir, "--subdomain", "retry-file", "--access", "public"], { key, io: { fetch: flaky } });
+    expect(result.code).toBe(0);
+    expect({ attempts, otherPuts, activatedAt }).toEqual({ attempts: 4, otherPuts: 2, activatedAt: 4 });
   });
 
   it("retries rate-limited requests, waiting as long as Retry-After says", async () => {

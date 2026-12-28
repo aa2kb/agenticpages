@@ -204,19 +204,35 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
       }
       let done = 0;
       let sent = 0;
+      const failures: CliError[] = [];
       await pool(missing, CONCURRENCY, async (file) => {
-        const url = links.get(file.path);
-        if (!url) throw new CliError(`The server gave no upload link for ${file.path}`, { code: "no_upload_url" });
-        // No API key here: the signed link is the credential. PUT is retried on 429, 5xx and network errors.
-        const res = await ctx.api.external(url, { method: "PUT", headers: { "x-content-sha256": file.sha256 }, body: await readFile(file.abs) });
-        if (!res.ok) {
-          const err = await errorFromResponse(res);
-          throw new CliError(`Uploading ${file.path} failed: ${err.message}`, { code: err.code, status: err.status, exit: 1 });
+        try {
+          const url = links.get(file.path);
+          if (!url) throw new CliError("The server gave no upload link", { code: "no_upload_url" });
+          // Only send the signed link. The client retries this PUT independently.
+          const res = await ctx.api.external(url, { method: "PUT", headers: { "x-content-sha256": file.sha256 }, body: await readFile(file.abs) });
+          if (!res.ok) throw await errorFromResponse(res);
+          await res.arrayBuffer().catch(() => null);
+          sent += file.size;
+        } catch (err) {
+          // Keep this worker available for the next file. Never activate an incomplete draft.
+          const message = err instanceof Error ? err.message : "Upload interrupted";
+          failures.push(new CliError(`Uploading ${file.path} failed: ${message}`, {
+            code: err instanceof CliError ? err.code : "upload_failed",
+            status: err instanceof CliError ? err.status : null,
+            hint: err instanceof CliError ? err.hint : null,
+            exit: 1,
+          }));
         }
-        await res.arrayBuffer().catch(() => null);
-        sent += file.size;
         ctx.out.progress(`Uploading ${++done}/${missing.length} files, ${bytes(sent)} of ${bytes(total)}`);
       });
+      if (failures.length) {
+        const first = failures[0]!;
+        const messages = failures.slice(0, 5).map(e => e.message);
+        if (failures.length > 5) messages.push(`${failures.length - 5} more files failed.`);
+        first.message = messages.join("\n");
+        throw first;
+      }
       ctx.out.progressDone();
     }
 
