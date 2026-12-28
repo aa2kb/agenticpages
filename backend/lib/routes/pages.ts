@@ -9,7 +9,6 @@ import { comments, folderMembers, folders, pageViewDays, pageVisits, siteShares,
 import type { Db } from "../helpers/db";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
-import { coverRecipe } from "../brand/cover";
 import { defaultDrive, ensureDrive, joinDrive } from "../services/drives";
 import { newId } from "../helpers/ids";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
@@ -29,7 +28,7 @@ export const PageItemSchema = z
     id: z.string().openapi({ example: "st_a1b2c3d4e5f6g7h8" }),
     name: z.string(),
     activity: siteActivity.optional(),
-    artwork: z.object({ seed: z.number().int(), hue: z.number(), variant: z.number().int(), remote: z.boolean() }),
+    artwork: z.object({ seed: z.number().int(), hue: z.number(), variant: z.number().int(), remote: z.boolean() }).openapi({ deprecated: true, description: "Fixed values for older clients. No image is generated." }),
     subdomain: z.string(),
     url: z.string().url(),
     viewerUrl: z.string().url(),
@@ -220,10 +219,8 @@ async function pageBatch(c: Context<AppEnv>, rows: Array<{ site: Site; role: Pag
   return rows.map(({ site: s, role }) => ({
     id: s.id,
     name: s.name,
-    artwork: {
-      ...coverRecipe(s.name, atLeast(role, "edit") ? s.description : null),
-      remote: atLeast(role, "edit") && c.env.COVER_GENERATION === "enabled",
-    },
+    // Keep older clients compatible without deriving artwork from site details.
+    artwork: { seed: 0, hue: 0, variant: 0, remote: false },
     subdomain: s.subdomain,
     url: `https://${siteHost(c.env, s)}`,
     viewerUrl: viewerUrl(c.env, s),

@@ -8,7 +8,6 @@ import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/rese
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
 import { requirePage, requireSiteAccess, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView } from "../services/siteviews";
-import { makeCover, coverKey } from "../services/covers";
 import { ensureDrive, joinDrive } from "../services/drives";
 import { atLeast, folderRole, loadAccess } from "../services/permissions";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
@@ -209,14 +208,16 @@ async function folderForWrite(c: Context<AppEnv>, workspaceId: string, folderId:
 
 const cover = defineOp({
   method:"get",path:"/api/sites/{id}/cover",operationId:"siteCover",tags:["Sites"],access:"user",
-  summary:"Site tile image",noCli:"Browser decoration for the workspace drive grid.",
+  summary:"Read a previously stored site image", deprecated: true,
+  description:"Only editors can read existing images. Creating a site never generates an image.",
+  noCli:"Read-only compatibility for older console versions.",
   request:{params:siteId},responses:{200:{description:"Title illustration",content:{"image/png":{schema:z.string()}}}}
 });
 
 export function registerSites(api: OpenAPIHono<AppEnv>) {
   api.openapi(cover,async c=>{
     const site=await requireSiteAccess(c,c.req.valid("param").id,"edit");
-    const object=await c.env.SITES.get(coverKey(site.id));
+    const object=await c.env.SITES.get("covers/" + site.id + ".png");
     if(!object) throw notFound("No cover");
     return c.body(object.body,200,{"Content-Type":"image/png","Cache-Control":"private, no-store","X-Content-Type-Options":"nosniff"});
   });
@@ -252,9 +253,6 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     }
     const [v0] = await db.insert(versions).values({ id: newId("vr"), siteId: id, version: 0, createdBy: user.id }).returning();
     await logActivity(db, ws.workspace.id, user.email, "created a page", "page", id, site.name);
-    if(c.env.COVER_GENERATION==="enabled" && c.env.COVER_API_KEY) {
-      c.executionCtx.waitUntil(makeCover(c.env,site).catch(()=>console.warn("Site cover unavailable")));
-    }
     return c.json({ site: siteView(c.env, site, v0) }, 201);
   });
 

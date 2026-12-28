@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
 import { siteShares, sites, viewerActivity } from "../../db/schema";
 import { makeHarness } from "../support/helpers";
@@ -13,6 +13,30 @@ async function setup() {
 }
 
 describe("create site", () => {
+  it("creates a site without an outbound request or stored image even with obsolete settings", async () => {
+    const { h, owner } = await setup();
+    Object.assign(h.env, { COVER_GENERATION: "enabled", COVER_API_KEY: "unused-test-value" });
+    const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(new Response(null, { status: 503 }));
+    try {
+      const res = await h.call("POST", "/api/sites", { key: owner.key, json: { name: "Review", description: "Draft" } });
+      expect(res.status).toBe(201);
+      expect(request).not.toHaveBeenCalled();
+      expect((await h.r2.list()).objects).toEqual([]);
+      expect((await h.call("GET", "/api/sites/" + res.data.site.id + "/cover", { key: owner.key })).status).toBe(404);
+    } finally {
+      request.mockRestore();
+    }
+  });
+
+  it("keeps pre-existing site images private and readable by the owner", async () => {
+    const { h, owner, other, create } = await setup();
+    const site = await create(owner.key, { name: "Archive" });
+    const path = "/api/sites/" + site.id + "/cover";
+    await h.env.SITES.put("covers/" + site.id + ".png", "existing");
+    expect((await h.call("GET", path, { key: owner.key })).data).toBe("existing");
+    expect([403, 404]).toContain((await h.call("GET", path, { key: other.key })).status);
+  });
+
   it("makes a site with version 0 live and a name-based address", async () => {
     const { h, owner } = await setup();
     const res = await h.call("POST", "/api/sites", { key: owner.key, json: { name: "My Portfolio!" } });

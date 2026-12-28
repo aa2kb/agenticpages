@@ -30,8 +30,6 @@ export type Bindings = {
   SERVICE_ACCOUNT_API_TOKEN?: string;
   CF_ANALYTICS_TOKEN?: string;
   CF_SAAS_TOKEN?: string;
-  COVER_API_KEY?: string;
-  COVER_GENERATION?: string;
   /** Git commit of the deployed build, shown by /api/health (set by the deploy). */
   GIT_SHA?: string;
 };

@@ -7,7 +7,6 @@ import { readerCodes } from "../../db/schema";
 import { sha256Hex } from "../../lib/helpers/hash";
 import { makeHarness } from "../support/helpers";
 
-import { coverRecipe } from "../../lib/brand/cover";
 
 async function team() {
   const h = makeHarness();
@@ -93,10 +92,10 @@ describe("pages, folders and stars", () => {
     const { h, ws, owner, mia, outsider, page } = await team();
     const p = await page(owner.key, { name: "Roadmap", description: "Blue ocean", accessLevel: "workspace" });
     const theirs = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: mia.key });
-    expect(theirs.data.pages.find((x: any) => x.id === p.id)).toMatchObject({ role: "comment", artwork: { ...coverRecipe("Roadmap"), remote: false } });
+    expect(theirs.data.pages.find((x: any) => x.id === p.id)).toMatchObject({ role: "comment", artwork: { seed: 0, hue: 0, variant: 0, remote: false } });
     const mine = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
     const card = mine.data.pages.find((x: any) => x.id === p.id);
-    expect(card.artwork).toEqual({ ...coverRecipe("Roadmap", "Blue ocean"), remote: false });
+    expect(card.artwork).toEqual({ seed: 0, hue: 0, variant: 0, remote: false });
     expect(card).not.toHaveProperty("description");
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("allow");
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: outsider.key })).data.access).toBe("forbidden");

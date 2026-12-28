@@ -4,7 +4,6 @@ import { FakeR2 } from "../support/env";
 import { makeHarness } from "../support/helpers";
 import { serve, validPath, type Route } from "../../lib/hosting/router";
 import { syncRoutes } from "../../lib/hosting/sync";
-import { makeCover, coverKey } from "../../lib/services/covers";
 import { verifySiteDomains } from "../../lib/services/domains";
 
 function fixture() {
@@ -138,18 +137,6 @@ it("publishes last, retains the old page on failure, retries KV, checks both DNS
   expect(f.records.size).toBe(0);
   expect((await h.call("DELETE", path + "/domains/" + alias.id, { key })).status).toBe(200);
   expect((await h.call("POST", path + "/domains", { key, json: { fqdn: alias.hostname } })).status).toBe(409);
-});
-it("requests only title art after opt-in and stores the result privately", async () => {
-  const h = makeHarness({ COVER_API_KEY: "mock" });
-  const send = vi.fn(async () => Response.json({ data: [{ b64_json: "iVBORw0KGgo=" }] }));
-  const site = { id: "st_private", name: "Sample" };
-  await makeCover(h.env, site, send);
-  expect(send).not.toHaveBeenCalled();
-  h.env.COVER_GENERATION = "enabled";
-  await makeCover(h.env, site, send);
-  expect(JSON.stringify(send.mock.calls)).toContain("Sample");
-  expect(JSON.stringify(send.mock.calls)).not.toContain(site.id);
-  expect(await h.env.SITES.head(coverKey(site.id))).toBeTruthy();
 });
 
 it("rejects symlinks and conflicting normalized paths in a ZIP", async () => {
