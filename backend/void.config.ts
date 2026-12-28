@@ -20,6 +20,7 @@ const buildVars = process.env.GITHUB_SHA ? { GIT_SHA: process.env.GITHUB_SHA.sli
 
 const productionVars = {
   BASE_DOMAIN: "agenticpages.dev",
+  ...(process.env.WORKSPACE_HTTPS ? { WORKSPACE_HTTPS: process.env.WORKSPACE_HTTPS } : {}),
   PUBLIC_URL: "https://agenticpages.dev",
   APP_URL: "https://app.agenticpages.dev",
   CLERK_AUTHORIZED_PARTIES: "https://app.agenticpages.dev",

@@ -6,7 +6,8 @@ import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import { ensureDrive } from "../services/drives";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { activity, sites, users, workspaceMembers, workspaces } from "../../db/schema";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { updateAddress } from "../services/subdomains";
+import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { newId, randomId } from "../helpers/ids";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../helpers/schemas";
@@ -18,6 +19,7 @@ import {
 import type { AppEnv, Bindings } from "../types";
 
 const Settings = z.object({
+  workspaceSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ description: "Workspace address label, unique across the platform. Once every five minutes. Does not affect email verification." }),
   name: z.string().trim().min(1).max(60).optional(),
   allowJoin: z.boolean().optional(),
   domainSharing: z.boolean().optional(),
@@ -64,7 +66,7 @@ const getWorkspace = defineOp({
 const updateWorkspace = defineOp({
   method: "patch", path: "/api/workspaces/{ws}", operationId: "updateWorkspace", summary: "Change workspace settings", description: "Owners and admins only.",
   tags: ["Workspaces"], access: "user", cli: "workspaces update", cliExample: 'agenticpages workspaces update --header-label "Acme" --comment-visibility own',
-  request: { params: wsParam, body: jsonBody(Settings) }, responses: { 200: jsonResponse(wsOut) },
+  request: { params: wsParam, body: jsonBody(Settings) }, responses: { 200: jsonResponse(wsOut), 409: jsonResponse(ErrorBody, "Name taken") },
 });
 const deleteWorkspace = defineOp({
   method: "delete", path: "/api/workspaces/{ws}", operationId: "deleteWorkspace", summary: "Delete an empty team workspace",
@@ -188,7 +190,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const user = c.get("user");
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(workspaces).where(and(eq(workspaces.ownerId, user.id), eq(workspaces.personal, false)));
     if (n >= 20) throw conflict("You can own up to 20 team workspaces", "too_many_workspaces");
-    const [ws] = await db.insert(workspaces).values({ id: newId("ws"), name: c.req.valid("json").name, ownerId: user.id, headerLabel: c.req.valid("json").name.slice(0, 34) }).returning();
+    const [ws] = await db.insert(workspaces).values({ id: newId("ws"), workspaceSubdomain: "ws-" + randomId(16), name: c.req.valid("json").name, ownerId: user.id, headerLabel: c.req.valid("json").name.slice(0, 34) }).returning();
     await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
     await db.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));
     await ensureDrive(db, ws!);
@@ -207,7 +209,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     if (Object.keys(body).length === 0) throw badRequest("Send at least one setting to change");
     const a = await requireWsAdmin(c, c.req.valid("param").ws);
     const db = c.get("db");
-    const [ws] = await db.update(workspaces).set(body).where(eq(workspaces.id, a.workspace.id)).returning();
+    const ws = await updateAddress(db, c.env, a.workspace, body);
     // Access rules changed: everyone viewing the workspace's pages on their own host signs in again.
     if (body.clientAccess !== undefined || body.domainSharing !== undefined) {
       await db.update(sites).set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` }).where(eq(sites.workspaceId, ws!.id));

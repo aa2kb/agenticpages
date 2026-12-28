@@ -11,6 +11,7 @@ export type Bindings = {
   EMAIL: SendEmail;
   HITS?: AnalyticsEngineDataset;
   BASE_DOMAIN: string;
+  WORKSPACE_HTTPS?: string;
   PUBLIC_URL: string;
   APP_URL: string;
   SAAS_CNAME_TARGET: string;

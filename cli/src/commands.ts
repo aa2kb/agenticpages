@@ -26,6 +26,7 @@ const pageFlags: FlagSpec[] = [
 
 type Page = { total: number; page: number; limit: number; pages: number };
 type Site = {
+  workspaceSiteUrl?: string | null; workspaceSiteReady?: boolean; subdomainChangeAllowedAt?: string | null;
   activeDomainUrl?: string | null; hasHomePage?: boolean;
   id: string; name: string; description: string | null; subdomain: string; host: string; url: string; viewerUrl: string; accessLevel: string; activeVersion: number | null;
   analyticsEnabled: boolean; sandbox: boolean; kind: string; source: string | null; archivedAt: string | null; createdAt: string; updatedAt: string;
@@ -62,6 +63,7 @@ const siteBlock = (s: Site, ctx: Ctx) =>
   details(
     [
       ["id", s.id], ["name", s.name], ["type", s.kind], ["open", s.activeDomainUrl ?? s.viewerUrl], ["url", s.url], ["access", s.accessLevel],
+      ...(s.workspaceSiteUrl ? [[s.workspaceSiteReady ? "workspace address" : "address preview", s.workspaceSiteUrl], ["next rename", s.subdomainChangeAllowedAt ?? "now"]] as Array<[string, string]> : []),
       ...(s.hasHomePage === false && s.activeDomainUrl ? [["home page", "Missing. Set a default page or publish index.html."]] as Array<[string, string]> : []),
       ...(s.archivedAt ? ([["archived", when(s.archivedAt)]] as Array<[string, string]>) : []),
       ["live version", s.activeVersion === null ? "none" : s.activeVersion],
@@ -277,7 +279,8 @@ export const COMMANDS: Command[] = [
     ops: ["updateSite"],
     args: [siteArg],
     flags: [
-      { name: "name", type: "string", value: "<text>", description: "New display name. The address never changes." },
+      { name: "name", type: "string", value: "<text>", description: "New display name." },
+      { name: "subdomain", type: "string", value: "<label>", description: "Change the site label in this workspace once every five minutes. The original flat address stays available." },
       { name: "description", type: "string", value: "<text>", description: "New description." },
       { name: "clear-description", type: "boolean", description: "Remove the description." },
       { name: "analytics", type: "boolean", negatable: true, description: "Count visitors." },
@@ -291,7 +294,7 @@ export const COMMANDS: Command[] = [
       if (ctx.has("description") && ctx.bool("clear-description")) throw new UsageError("Use either --description or --clear-description");
       const folder = ctx.str("folder");
       const json = {
-        name: ctx.str("name"),
+        siteSubdomain: ctx.str("subdomain"), name: ctx.str("name"),
         description: ctx.bool("clear-description") ? null : ctx.str("description"),
         analyticsEnabled: ctx.bool("analytics"),
         sandbox: ctx.bool("sandbox"),
@@ -299,7 +302,7 @@ export const COMMANDS: Command[] = [
         source: ctx.str("source"),
         folderId: folder === undefined ? undefined : folder.trim() === "" ? null : folder,
       };
-      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --name, --description, --clear-description, --analytics, --sandbox, --kind, --source or --folder.");
+      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --name, --subdomain, --description, --clear-description, --analytics, --sandbox, --kind, --source or --folder.");
       const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}`, { json });
       ctx.out.data(res, () => `Updated.\n\n${siteBlock(res.site, ctx)}`);
     },

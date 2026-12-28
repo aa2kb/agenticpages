@@ -6,7 +6,7 @@ import { ensureDrive } from "./drives";
 import { activity, users, workspaceMembers, workspaces, type User, type Workspace, type WorkspaceMember } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { forbidden, notFound } from "../helpers/errors";
-import { newId } from "../helpers/ids";
+import { newId, randomId } from "../helpers/ids";
 import { idParam } from "../helpers/openapi";
 import type { AppEnv } from "../types";
 import type { WsRole } from "./permissions";
@@ -17,6 +17,8 @@ export const WorkspaceSchema = z
   .object({
     id: z.string().openapi({ example: "ws_a1b2c3d4e5f6g7h8" }),
     name: z.string().openapi({ example: "Acme" }),
+    workspaceSubdomain: z.string().nullable(),
+    subdomainChangeAllowedAt: z.string().datetime().nullable(),
     personal: z.boolean(),
     role: z.enum(["owner", "admin", "member"]).openapi({ description: "Your role here." }),
     current: z.boolean(),
@@ -62,6 +64,8 @@ export function workspaceView(ws: Workspace, role: WsRole, current: boolean, mem
   return {
     id: ws.id,
     name: ws.name,
+    workspaceSubdomain: ws.workspaceSubdomain,
+    subdomainChangeAllowedAt: ws.subdomainChangeAllowedAt?.toISOString() ?? null,
     personal: ws.personal,
     role,
     current,
@@ -106,7 +110,7 @@ export function memberView(m: WorkspaceMember, u?: User | null) {
 export async function ensurePersonalWorkspace(db: Db, user: User): Promise<Workspace> {
   const [found] = await db.select().from(workspaces).where(and(eq(workspaces.ownerId, user.id), eq(workspaces.personal, true))).limit(1);
   if (found) return found;
-  const [ws] = await db.insert(workspaces).values({ id: newId("ws"), name: "Personal", ownerId: user.id, personal: true }).returning();
+  const [ws] = await db.insert(workspaces).values({ id: newId("ws"), workspaceSubdomain: "ws-" + randomId(16), name: "Personal", ownerId: user.id, personal: true }).returning();
   await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
   await ensureDrive(db, ws!);
   if (!user.currentWorkspaceId) await db.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));

@@ -112,6 +112,16 @@ describe("permissions", () => {
     expect(r.stderr).toContain("(unauthorized)");
   });
 
+  it("changes workspace and site labels independently without changing the original lookup", async () => {
+    const { key } = await h.user();
+    const made = (await cli(["sites", "create", "Handbook", "--json"], { key })).json();
+    const ws = await cli(["workspaces", "update", "--subdomain", "acme", "--json"], { key });
+    expect(ws.json().workspace.workspaceSubdomain).toBe("acme");
+    const changed = await cli(["sites", "update", made.site.id, "--subdomain", "guides", "--json"], { key });
+    expect(changed.json().site.workspaceSiteUrl).toBe("https://guides.acme.agenticpages.test");
+    expect((await cli(["sites", "get", "handbook", "--json"], { key })).json().site.siteSubdomain).toBe("guides");
+  });
+
   it("does not show another user's site", async () => {
     const a = await h.user();
     const b = await h.user();

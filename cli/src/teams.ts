@@ -19,6 +19,7 @@ const yesNo = (b: boolean) => (b ? "on" : "off");
 const none = (ctx: Ctx, text: string) => ctx.out.style.dim(text);
 
 type Workspace = {
+  workspaceSubdomain?: string | null; subdomainChangeAllowedAt?: string | null;
   id: string; name: string; personal: boolean; role: string; current: boolean; memberCount?: number; domain: string | null; domainVerified: boolean;
   domainRecord: { type: string; name: string; value: string } | null;
   settings: {
@@ -50,6 +51,7 @@ const wsBlock = (w: Workspace, ctx: Ctx) => {
     details(
       [
         ["id", w.id], ["name", w.name + (w.personal ? " (personal)" : "")], ["your role", w.role], ["current", w.current ? "yes" : "no"],
+        ["workspace subdomain", w.workspaceSubdomain ?? "-"], ["next rename", w.subdomainChangeAllowedAt ?? "now"],
         ["members", w.memberCount ?? "-"], ["domain", w.domain ? `${w.domain} (${w.domainVerified ? "verified" : "not verified"})` : "-"],
         ["join with work email", yesNo(w.settings.allowJoin)], ["share with the domain", yesNo(w.settings.domainSharing)], ["client access", yesNo(w.settings.clientAccess)],
         ["analytics", yesNo(w.settings.analyticsEnabled)], ["detailed analytics", yesNo(w.settings.detailedAnalytics)], ["comments", w.settings.commentsEnabled ? `on (${w.settings.commentVisibility})` : "off"],
@@ -78,6 +80,7 @@ const threadsText = (threads: Thread[], ctx: Ctx) =>
     .join("\n\n");
 
 const settingsFlags: FlagSpec[] = [
+  { name: "subdomain", type: "string", value: "<label>", description: "Change the workspace address label once every five minutes." },
   { name: "name", type: "string", value: "<text>", description: "New workspace name." },
   { name: "allow-join", type: "boolean", negatable: true, description: "Let people with a verified work email join without an invitation." },
   { name: "domain-sharing", type: "boolean", negatable: true, description: "Allow sharing pages with everyone at the work domain." },
@@ -134,7 +137,7 @@ export const TEAM_COMMANDS: Command[] = [
         return v === undefined ? undefined : v.trim() === "" ? null : v;
       };
       const json = {
-        name: ctx.str("name"), allowJoin: ctx.bool("allow-join"), domainSharing: ctx.bool("domain-sharing"), clientAccess: ctx.bool("client-access"),
+        workspaceSubdomain: ctx.str("subdomain"), name: ctx.str("name"), allowJoin: ctx.bool("allow-join"), domainSharing: ctx.bool("domain-sharing"), clientAccess: ctx.bool("client-access"),
         analyticsEnabled: ctx.bool("analytics"), detailedAnalytics: ctx.bool("detailed-analytics"), commentsEnabled: ctx.bool("comments"), commentVisibility: vis, headerShowName: ctx.bool("header-name"),
         headerLabel: text("header-label"), headerNotice: text("header-notice"),
       };

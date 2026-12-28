@@ -1,7 +1,8 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { domains, files, folders, sites, versions, workspaces, type Site } from "../../db/schema";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { updateAddress, workspaceAddress } from "../services/subdomains";
+import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
 import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/reserved";
@@ -125,7 +126,7 @@ const updateSite = defineOp({
   path: "/api/sites/{id}",
   operationId: "updateSite",
   summary: "Update a site",
-  description: "The address (subdomain) never changes. `name` is the display name.",
+  description: "Managers can change siteSubdomain once every five minutes. The original flat address stays available. `name` is the display name.",
   tags: ["Sites"],
   access: "user",
   cli: "sites update",
@@ -137,6 +138,7 @@ const updateSite = defineOp({
         name: z.string().trim().min(1).max(80).optional(),
         description: z.string().trim().max(500).nullable().optional().openapi({ description: "`null` clears it." }),
         analyticsEnabled: z.boolean().optional(),
+        siteSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ description: "Address label within this workspace." }),
         sandbox: z.boolean().optional().openapi({ description: "Serve pages with a sandboxed Content-Security-Policy." }),
         kind: PageKindSchema.optional(),
         source: z.string().trim().toLowerCase().max(30).nullable().optional(),
@@ -144,7 +146,7 @@ const updateSite = defineOp({
       }),
     ),
   },
-  responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
+  responses: { 200: jsonResponse(z.object({ site: SiteSchema })), 409: jsonResponse(ErrorBody, "Name taken") },
 });
 
 const deleteSite = defineOp({
@@ -244,7 +246,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       [site] = await db
         .insert(sites)
         .values({
-          id, ownerId: user.id, name: body.name ?? label, description: body.description ?? null, subdomain: label, activeVersion: 0, analyticsEnabled: body.analyticsEnabled ?? true,
+          id, ownerId: user.id, name: body.name ?? label, description: body.description ?? null, subdomain: label, siteSubdomain: label, activeVersion: 0, analyticsEnabled: body.analyticsEnabled ?? true,
           workspaceId: ws.workspace.id, folderId, kind: body.kind ?? "website", source: body.source ?? (c.get("via") === "api_key" ? "cli" : null), accessLevel: body.accessLevel ?? "private",
         })
         .returning() as [Site];
@@ -254,7 +256,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     }
     const [v0] = await db.insert(versions).values({ id: newId("vr"), siteId: id, version: 0, createdBy: user.id }).returning();
     await logActivity(db, ws.workspace.id, user.email, "created a page", "page", id, site.name);
-    return c.json({ site: siteView(c.env, site, v0) }, 201);
+    return c.json({ site: { ...siteView(c.env, site, v0), ...workspaceAddress(c.env, site, ws.workspace) } }, 201);
   });
 
   api.openapi(listSites, async (c) => {
@@ -308,7 +310,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const id = c.req.valid("param").id;
     // Other modules own fixed paths like /api/sites/available-domains; let them answer.
     if (!id.startsWith("st_")) return (await next()) as never;
-    const { site } = await requirePage(c, id, "view");
+    const { site, workspace } = await requirePage(c, id, "view");
     // Keep this on the detail read. Match the live version only, including the
     // index.html fallback used by serveContent. Never expose a file listing.
     const [live] = site.activeVersion === null ? [] : await c.get("db")
@@ -327,15 +329,18 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       .limit(1);
     const view = siteView(c.env, site, live?.version ?? null);
     const custom = live?.custom;
-    const address = custom && hasVerifiedCertificate(custom) ? `https://${custom.hostname}` : view.url;
+    const nested = workspaceAddress(c.env, site, workspace);
+    const address = custom && hasVerifiedCertificate(custom) ? `https://${custom.hostname}` :
+      nested.workspaceSiteReady ? nested.workspaceSiteUrl : view.url;
     const activeDomainUrl = live?.version.fileCount && !site.archivedAt ? address : null;
-    return c.json({ site: { ...view, activeDomainUrl, hasHomePage: !!live?.hasHomePage } }, 200);
+    return c.json({ site: { ...view, ...nested, activeDomainUrl, hasHomePage: !!live?.hasHomePage } }, 200);
   });
 
   api.openapi(updateSite, async (c) => {
     const body = c.req.valid("json");
     if (Object.keys(body).length === 0) throw badRequest("Send at least one field to change");
-    const { site, role } = await requirePage(c, c.req.valid("param").id, "edit");
+    const { site, role, workspace } = await requirePage(c, c.req.valid("param").id, body.siteSubdomain === undefined ? "edit" : "manage");
+    if (body.siteSubdomain !== undefined && !workspace) throw badRequest("This site needs a workspace first");
     const set: Partial<Site> = { ...body, folderId: undefined };
     if (body.folderId !== undefined) {
       if (role !== "manage") throw forbidden("Only managers can move sites between drives");
@@ -343,9 +348,9 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       const ws = await resolveWorkspace(c,site.workspaceId);
       set.folderId = await folderForWrite(c, site.workspaceId, body.folderId || await ensureDrive(c.get("db"),ws.workspace), ws.admin);
     }
-    const [row] = await c.get("db").update(sites).set(set).where(eq(sites.id, site.id)).returning();
+    const row = await updateAddress(c.get("db"), c.env, site, set);
     if (body.folderId !== undefined) await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "moved a page", "page", site.id, site.name);
-    return c.json({ site: siteView(c.env, row!, await currentVersion(c.get("db"), row!)) }, 200);
+    return c.json({ site: { ...siteView(c.env, row, await currentVersion(c.get("db"), row)), ...workspaceAddress(c.env, row, workspace) } }, 200);
   });
 
   api.openapi(deleteSite, async (c) => {

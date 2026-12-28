@@ -113,6 +113,9 @@ export const sites = sqliteTable(
     description: text("description"),
     /** The host label: `<subdomain>.agenticpages.dev`. Unique, also after a soft delete. */
     subdomain: text("subdomain").notNull(),
+    /** Editable label in the workspace. The original flat address remains stable. */
+    siteSubdomain: text("site_subdomain"),
+    subdomainChangeAllowedAt: integer("subdomain_change_allowed_at", { mode: "timestamp_ms" }),
     status: text("status", { enum: ["active", "deleted"] }).notNull().default("active"),
     /**
      * Who can open the page (docs/features/team-workspaces.md): public (anyone), gated (any verified email),
@@ -148,7 +151,7 @@ export const sites = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("sites_subdomain_idx").on(t.subdomain), index("sites_owner_idx").on(t.ownerId), index("sites_workspace_idx").on(t.workspaceId), index("sites_folder_idx").on(t.folderId)],
+  (t) => [uniqueIndex("sites_workspace_label_idx").on(t.workspaceId, t.siteSubdomain), uniqueIndex("sites_subdomain_idx").on(t.subdomain), index("sites_owner_idx").on(t.ownerId), index("sites_workspace_idx").on(t.workspaceId), index("sites_folder_idx").on(t.folderId)],
 );
 
 export const versions = sqliteTable(
@@ -304,6 +307,9 @@ export const workspaces = sqliteTable(
     id: text("id").primaryKey(),
     name: text("name").notNull(),
     ownerId: text("owner_id").notNull().references(() => users.id),
+    /** Address namespace, independent of email domain ownership. */
+    workspaceSubdomain: text("workspace_subdomain"),
+    subdomainChangeAllowedAt: integer("subdomain_change_allowed_at", { mode: "timestamp_ms" }),
     personal: integer("personal", { mode: "boolean" }).notNull().default(false),
     /** Work domain (`example.com`); verified by a DNS TXT record. */
     domain: text("domain"),
@@ -325,7 +331,7 @@ export const workspaces = sqliteTable(
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [index("workspaces_owner_idx").on(t.ownerId), index("workspaces_domain_idx").on(t.domain)],
+  (t) => [uniqueIndex("workspaces_label_idx").on(t.workspaceSubdomain), index("workspaces_owner_idx").on(t.ownerId), index("workspaces_domain_idx").on(t.domain)],
 );
 
 /** Members and invitations. `userId` is set once the person signs in; until then the row is an invitation. */

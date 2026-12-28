@@ -21,7 +21,7 @@ export async function requireSiteAccess(c: Context<AppEnv>, id: string, min: Pag
   return (await requirePage(c, id, min)).site;
 }
 
-export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole = "view"): Promise<{ site: Site; role: PageRole }> {
+export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole = "view"): Promise<{ site: Site; role: PageRole; workspace: Workspace | null }> {
   const user = c.get("user");
   const [site] = await c
     .get("db")
@@ -38,7 +38,7 @@ export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole 
   if (role === "none") throw notFound("No such site");
   if (!atLeast(role, min) && !access.wsRole && atLeast(min, "edit")) throw notFound("No such site");
   if (!atLeast(role, min)) throw forbidden(min === "manage" ? "Only the page's owner and workspace admins can do this" : "You can't change this page");
-  return { site, role };
+  return { site, role, workspace: ws };
 }
 
 /** R2 key of a file's bytes. Content-addressed, shared by every version of the site that has the same file. */

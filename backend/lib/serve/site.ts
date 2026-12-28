@@ -3,7 +3,8 @@
  * domain. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { domains, files, sites, versions, viewerActivity, type FileRow, type Site, type Version } from "../../db/schema";
+import { workspaceAddress, labelProblem } from "../services/subdomains";
+import { domains, files, sites, workspaces, versions, viewerActivity, type FileRow, type Site, type Version } from "../../db/schema";
 import { createDb, type Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { signToken, verifyToken } from "../helpers/hash";
@@ -66,19 +67,36 @@ async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Si
   return row?.site ?? null;
 }
 
+function openViewer(env: Bindings, site: Site, url: URL) {
+  const to = `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
+  return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", vary: "sec-fetch-dest" } });
+}
+
 export async function handleSiteRequest(request: globalThis.Request, env: Bindings, ctx: Ctx, host: UserHost): Promise<Response> {
   const url = new URL(request.url);
   const db = createDb(env.DB);
+  // Workspace hosts are viewer entry points only. Never serve files, cookies or gate endpoints here.
+  const suffix = "." + env.BASE_DOMAIN.toLowerCase();
+  if (host.kind === "custom" && host.hostname.endsWith(suffix)) {
+    const parts = host.hostname.slice(0, -suffix.length).split(".");
+    const [name, workspace] = parts;
+    if (parts.length !== 2 || !name || !workspace || labelProblem(name, env) || labelProblem(workspace, env) ||
+        url.pathname.startsWith("/__ap/") || url.protocol !== "https:") return plain(env, "not_found");
+    if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
+    const [row] = await db.select({ site: sites, workspace: workspaces }).from(workspaces)
+      .innerJoin(sites, eq(sites.workspaceId, workspaces.id))
+      .where(and(eq(workspaces.workspaceSubdomain, workspace), eq(sites.siteSubdomain, name),
+        eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
+    if (!row || !workspaceAddress(env, row.site, row.workspace).workspaceSiteReady) return plain(env, "not_found");
+    return openViewer(env, row.site, url);
+  }
   const site = await resolveSite(db, host, url.hostname.toLowerCase());
   if (!site) return plain(env, "not_found");
 
   try {
     if (url.pathname.startsWith("/__ap/")) return await internal(request, env, db, site, url);
     if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
-    if (opensInViewer(request, url)) {
-      const to = `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
-      return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", vary: "sec-fetch-dest" } });
-    }
+    if (opensInViewer(request, url)) return openViewer(env, site, url);
 
     const decision = await decide(env, db, request, site);
     if (decision === "forbidden") return plain(env, "forbidden");
