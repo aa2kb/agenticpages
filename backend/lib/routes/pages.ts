@@ -19,6 +19,8 @@ import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/sitevi
 import { displayName, logActivity, resolveWorkspace, wsParam, type WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
+import { directoryActivity, siteActivity } from "../services/directory-activity";
+
 const Role = z.enum(["view", "comment", "edit", "manage"]);
 const Person = z.object({ id: z.string(), email: z.string(), name: z.string().nullable(), imageUrl: z.string().nullable() }).openapi("Person");
 
@@ -26,6 +28,7 @@ export const PageItemSchema = z
   .object({
     id: z.string().openapi({ example: "st_a1b2c3d4e5f6g7h8" }),
     name: z.string(),
+    activity: siteActivity.optional(),
     artwork: z.object({ seed: z.number().int(), hue: z.number(), variant: z.number().int(), remote: z.boolean() }),
     subdomain: z.string(),
     url: z.string().url(),
@@ -86,6 +89,7 @@ const listPages = defineOp({
       mine: z.enum(["true", "false"]).optional().openapi({ description: "Only items you own." }),
       type: ItemType.optional(),
       q: z.string().trim().max(100).optional(),
+      activity: z.literal("30").optional().openapi({description:"Thirty UTC days for editable sites. Measured sessions and clicks require workspace administration."}),
       sort: z.enum(["recent", "name"]).optional(),
     }),
   },
@@ -400,6 +404,12 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const breadcrumb: Array<{ id: string; name: string; kind: "folder" | "drive" }> = [];
     for (let f: Folder | undefined = open ?? undefined; f; f = f.parentId ? visibleFolders.find((p) => p.id === f!.parentId) : undefined) breadcrumb.unshift({ id: f.id, name: f.name, kind: f.kind });
     const folder = open ? (await folderItems(c, ctx, [open]))[0]! : null;
+    if (q.activity) {
+      const scope = outPages.filter(p => atLeast(p.role, "edit")).map(p => p.id);
+      const source = !ws.workspace.analyticsEnabled ? "off" : ws.admin && ws.workspace.detailedAnalytics ? "measured" : "viewer";
+      const map = await directoryActivity(c.env.DB, ws.workspace.id, scope, source);
+      return c.json({folder, breadcrumb, folders:outFolders, pages:outPages.map(p => ({...p, activity:map.get(p.id)}))},200);
+    }
     return c.json({ folder, breadcrumb, folders: outFolders, pages: outPages }, 200);
   });
 

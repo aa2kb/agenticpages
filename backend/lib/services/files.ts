@@ -84,8 +84,20 @@ export async function saveFiles(
   version: Version,
   incoming: Incoming[],
 ): Promise<{ version: Version; files: StoredFile[] }> {
-  const [{ n } = { n: 0 }] = await db.select({ n: sql<number>`count(*)` }).from(files).where(eq(files.versionId, version.id));
-  if (n + new Set(incoming.map((f) => f.path)).size > MAX_FILES_PER_VERSION) {
+  const existing = await db.select({ path: files.path }).from(files).where(eq(files.versionId, version.id));
+  const paths = new Set(existing.map(f => f.path));
+  const additions = new Set(incoming.map(f => f.path));
+  if (additions.size !== incoming.length) throw badRequest("A file was selected twice", "duplicate_path");
+  for (const path of additions) paths.add(path);
+  for (const path of paths) {
+    for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) {
+      const parent = path.slice(0, i);
+      if (paths.has(parent) && (additions.has(path) || additions.has(parent))) {
+        throw badRequest("A file and folder share this path: " + parent, "path_conflict");
+      }
+    }
+  }
+  if (paths.size > MAX_FILES_PER_VERSION) {
     throw tooLarge(`A version can hold up to ${MAX_FILES_PER_VERSION} files`, "too_many_files");
   }
   const byPath = new Map<string, StoredFile>();
