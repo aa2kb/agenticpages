@@ -110,7 +110,7 @@ async function collectUploads(ctx: Ctx, paths: string[], prefix: string | undefi
     if (!info) throw new UsageError(`${p} does not exist`);
     if (info.isDirectory()) {
       const { files } = await walk(abs);
-      for (const f of files) out.push({ name: f.path, abs: f.abs, size: f.size });
+      for (const f of files) out.push({ name: ctx.bool("keep-folders") ? basename(abs) + "/" + f.path : f.path, abs: f.abs, size: f.size });
     } else out.push({ name: basename(abs), abs, size: info.size });
   }
   const seen = new Set<string>();
@@ -423,10 +423,10 @@ export const COMMANDS: Command[] = [
   // --- versions ---
   {
     path: "versions create", summary: "Start a new version. It is not live until you activate it.", ops: ["createVersion"], args: [siteArg],
-    flags: [{ name: "empty", type: "boolean", description: "Start with no files instead of a copy of the newest version." }],
+    flags: [{ name: "base-version", type: "number", value: "<n>", description: "Copy this live version or fail if it changed." }, { name: "empty", type: "boolean", description: "Start with no files instead of a copy of the newest version." }],
     examples: ["agenticpages versions create my-portfolio", "agenticpages versions create my-portfolio --empty"],
     async run(ctx) {
-      const res = await ctx.api.request<{ version: Version }>("POST", `/api/sites/${await sid(ctx)}/versions`, { query: { empty: ctx.bool("empty") ? "true" : undefined } });
+      const res = await ctx.api.request<{ version: Version }>("POST", `/api/sites/${await sid(ctx)}/versions`, { query: { baseVersion: ctx.num("base-version"), empty: ctx.bool("empty") ? "true" : undefined } });
       ctx.out.data(res, () => `Created version ${res.version.version} with ${plural(res.version.fileCount, "file")}. It is not live yet.`, () => String(res.version.version));
     },
   },
@@ -438,10 +438,10 @@ export const COMMANDS: Command[] = [
     },
   },
   {
-    path: "versions activate", summary: "Make a version live. Activating an older one is a rollback.", ops: ["setActiveVersion"], args: [siteArg, versionArg], flags: [],
+    path: "versions activate", summary: "Make a version live. Activating an older one is a rollback.", ops: ["setActiveVersion"], args: [siteArg, versionArg], flags: [{ name: "expected-active", type: "number", value: "<n>", description: "Fail if the live version changed." }],
     examples: ["agenticpages versions activate my-portfolio 3"],
     async run(ctx) {
-      const res = await ctx.api.request<{ activeVersion: number }>("PUT", `/api/sites/${await sid(ctx)}/active-version`, { json: { version: intArg(ctx, "version") } });
+      const res = await ctx.api.request<{ activeVersion: number }>("PUT", `/api/sites/${await sid(ctx)}/active-version`, { json: { version: intArg(ctx, "version"), expectedActive: ctx.num("expected-active") } });
       ctx.out.data(res, () => `Version ${res.activeVersion} is live.`);
     },
   },
@@ -472,7 +472,7 @@ export const COMMANDS: Command[] = [
   {
     path: "files upload", summary: "Upload files, folders or one .zip into a version.", ops: ["uploadFiles"],
     args: [siteArg, versionArg, { name: "paths", required: true, variadic: true, description: "Files, folders or a single .zip." }],
-    flags: [{ name: "prefix", type: "string", value: "<folder>", description: "Store everything under this folder in the site." }],
+    flags: [{ name: "keep-folders", type: "boolean", description: "Include each selected directory name in the uploaded path." }, { name: "prefix", type: "string", value: "<folder>", description: "Store everything under this folder in the site." }],
     examples: ["agenticpages files upload my-portfolio 3 ./index.html ./style.css", "agenticpages files upload my-portfolio 3 ./site.zip", "agenticpages files upload my-portfolio 3 ./img --prefix assets"],
     run: uploadFiles,
   },

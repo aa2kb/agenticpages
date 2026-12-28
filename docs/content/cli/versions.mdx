@@ -21,6 +21,7 @@ agenticpages versions create <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--base-version <n>` | Copy this live version or fail if it changed. |
 | `--empty` | Start with no files instead of a copy of the newest version. |
 
 Examples:
@@ -53,13 +54,17 @@ agenticpages versions list my-portfolio
 Make a version live. Activating an older one is a rollback.
 
 ```sh
-agenticpages versions activate <site> <version>
+agenticpages versions activate <site> <version> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
 | `<version>` | Version number. |
+
+| Flag | Description |
+| --- | --- |
+| `--expected-active <n>` | Fail if the live version changed. |
 
 Examples:
 

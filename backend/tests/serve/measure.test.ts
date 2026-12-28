@@ -27,6 +27,7 @@ async function fixture(access: "public" | "gated" = "public") {
     enable,
     send,
     report,
+    directory: () => h.call("GET", base + "/pages?activity=30&view=sites", {key}),
     dashboard: (q: string, k = key) => h.call("GET", base + "/dashboard/traffic?" + q, { key: k }),
     site,
     view: { ...common, kind: "view", file, viewport: "Small", source: "Direct" },
@@ -34,7 +35,7 @@ async function fixture(access: "public" | "gated" = "public") {
   };
 }
 it("limits collection, counts clicked views once and paginates reports", async () => {
-  const { h, enable, send, report, dashboard, view, click } = await fixture();
+  const { h, enable, send, report, dashboard, directory, view, click } = await fixture();
   expect((await send(view)).status).toBe(403);
   expect((await enable(true)).status).toBe(200);
   const html = (await fetchHost(h, host)).text;
@@ -47,6 +48,10 @@ it("limits collection, counts clicked views once and paginates reports", async (
   for (const data of [click, view, view, click, click, { ...click, id: crypto.randomUUID() }, { ...view, view: crypto.randomUUID() }]) {
     expect((await send(data)).status).toBe(204);
   }
+  const activity = (await directory()).data.pages[0].activity;
+  expect(activity).toMatchObject({source:"measured",sessions:1,clickedViews:1,clicks:2,comments:0});
+  expect(activity.daily).toHaveLength(30);
+  expect(activity.daily.at(-1)).toBe(2);
   const dash = await dashboard("days=7&limit=3");
   expect(dash.data).toMatchObject({
     source: "measured",

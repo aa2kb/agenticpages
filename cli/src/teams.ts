@@ -259,6 +259,7 @@ export const TEAM_COMMANDS: Command[] = [
     path: "pages list", summary: "Browse pages and folders: all, starred, archive or shared.", ops: ["listPages"], args: [],
     flags: [
       wsFlag,
+      { name: "activity", type: "boolean", description: "Include permitted 30-day activity in JSON." },
       { name: "view", type: "string", value: "<view>", description: "all (default), sites (across drives), starred, archive, shared, shared-with-me or shared-by-me." },
       { name: "folder", type: "string", value: "<id>", description: "Open a folder or drive (fd_...)." },
       { name: "mine", type: "boolean", description: "Only items you own." },
@@ -269,7 +270,7 @@ export const TEAM_COMMANDS: Command[] = [
     examples: ["agenticpages pages list", "agenticpages pages list --view starred", "agenticpages pages list --folder fd_a1b2c3d4e5f6g7h8 --type presentation"],
     async run(ctx) {
       const res = await ctx.api.request<{ breadcrumb: Array<{ name: string }>; folders: FolderItem[]; pages: PageItem[] }>("GET", `/api/workspaces/${ws(ctx)}/pages`, {
-        query: { view: ctx.str("view"), folder: ctx.str("folder"), mine: ctx.bool("mine") ? "true" : undefined, type: ctx.str("type"), q: ctx.str("search"), sort: ctx.str("sort") },
+        query: { activity: ctx.bool("activity") ? "30" : undefined, view: ctx.str("view"), folder: ctx.str("folder"), mine: ctx.bool("mine") ? "true" : undefined, type: ctx.str("type"), q: ctx.str("search"), sort: ctx.str("sort") },
       });
       ctx.out.data(
         res,

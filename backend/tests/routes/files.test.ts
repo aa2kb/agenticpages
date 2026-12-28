@@ -22,6 +22,28 @@ async function setup() {
 }
 
 describe("multipart upload", () => {
+  it("copies only the live version, merges exact paths, refuses collisions and keeps rollback intact", async () => {
+    const { h, owner, site, upload } = await setup();
+    const key = owner.key;
+    const url = "/api/sites/" + site.id;
+    await upload(key, [["index.html","home"],["images/logo.svg","old"],["images/keep.svg","keep"],["archive/logo.svg","archive"]]);
+    const draft = async () => (await h.call("POST", url + "/versions?baseVersion=0", {key})).data.version.version;
+    const interrupted = await draft();
+    await upload(key, [["partial.svg","partial"]], interrupted);
+    const v = await draft();
+    expect((await upload(key, [["images","collision"]],v)).status).toBe(400);
+    expect((await upload(key, [["index.html/x","collision"]],v)).status).toBe(400);
+    const merged = await upload(key, [["images/logo.svg","new"],["images/icons/star.svg","star"]],v);
+    expect(merged.data.version.fileCount).toBe(5);
+    const activate = (version: number, expectedActive: number) => h.call("PUT", url + "/active-version", {key, json:{version, expectedActive}});
+    expect((await activate(v,0)).status).toBe(200);
+    expect((await activate(interrupted,0)).status).toBe(409);
+    const read = async (n: number) => Object.fromEntries((await h.call("GET", url + "/versions/" + n + "/files", {key})).data.files.map((f: {path:string;hash:string}) => [f.path,f.hash]));
+    expect(await read(v)).toEqual({"index.html":await sha256Hex("home"),"images/logo.svg":await sha256Hex("new"),"images/keep.svg":await sha256Hex("keep"),"archive/logo.svg":await sha256Hex("archive"),"images/icons/star.svg":await sha256Hex("star")});
+    expect((await activate(0,v)).status).toBe(200);
+    expect((await read(0))["images/logo.svg"]).toBe(await sha256Hex("old"));
+  });
+
   it("stores files in R2 and D1, detects the default page and keeps totals right", async () => {
     const { h, owner, site, upload } = await setup();
     const res = await upload(owner.key, [["index.html", "<h1>Hello</h1>", "text/html"], ["css/site.css", "body{}"], ["data.bin", "xx", "application/x-custom"]]);
