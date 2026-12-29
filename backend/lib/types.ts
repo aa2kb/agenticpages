@@ -12,6 +12,7 @@ export type Bindings = {
   HITS?: AnalyticsEngineDataset;
   BASE_DOMAIN: string;
   WORKSPACE_HTTPS?: string;
+  SOURCE_SITES?: string;
   PUBLIC_URL: string;
   APP_URL: string;
   SAAS_CNAME_TARGET: string;

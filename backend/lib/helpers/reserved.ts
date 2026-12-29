@@ -3,7 +3,7 @@
  * that already has a DNS record on the zone is refused at runtime through `RESERVED_EXTRA` (set at deploy).
  */
 export const RESERVED_LABELS: readonly string[] = [
-  "app", "www", "docs", "api", "clerk", "accounts", "mail", "status", "admin", "blog", "edge", "cdn", "static", "assets",
+  "app", "source", "www", "docs", "api", "clerk", "accounts", "mail", "status", "admin", "blog", "edge", "cdn", "static", "assets",
   "auth", "login", "signin", "sign-in", "signup", "sign-up", "console", "dashboard", "dev", "staging", "prod", "production",
   "test", "demo", "help", "support", "about", "abuse", "security", "privacy", "terms", "legal", "billing", "pay", "payments",
   "root", "system", "ftp", "smtp", "imap", "pop", "ns", "ns1", "ns2", "mx", "webmail", "autodiscover", "cpanel", "git",

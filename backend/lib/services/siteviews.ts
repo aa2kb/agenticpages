@@ -1,6 +1,7 @@
 /** Public shapes of sites and versions (OpenAPI schemas and the functions that build them). */
 import { z } from "@hono/zod-openapi";
 import type { Site, Version } from "../../db/schema";
+import { usesSource } from "../serve/viewer-shell";
 import { siteHost, siteUrl } from "./sites";
 import type { Bindings } from "../types";
 
@@ -50,7 +51,7 @@ export const SiteSchema = z
       description: "Browser address on GET /sites/{id}. Prefers the verified custom domain, otherwise the platform domain. Null for empty or archived sites.",
     }),
     hasHomePage: z.boolean().optional().openapi({ description: "On GET /sites/{id}, the live version contains its selected default file or a root index.html." }),
-    viewerUrl: z.string().url().openapi({ example: "https://app.agenticpages.dev/p/my-portfolio", description: "Opens the page in the viewer with comments." }),
+    viewerUrl: z.string().url().openapi({ example: "https://my-portfolio.agenticpages.dev", description: "Opens the page in the viewer with comments." }),
     archivedAt: z.string().datetime().nullable(),
     activeVersion: z.number().int().nullable(),
     analyticsEnabled: z.boolean(),
@@ -83,7 +84,8 @@ export const versionView = (v: Version, activeVersion: number | null) => ({
   createdAt: v.createdAt.toISOString(),
 });
 
-export const viewerUrl = (env: Pick<Bindings, "APP_URL">, site: Pick<Site, "subdomain">) => `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}`;
+export const viewerUrl = (env: Pick<Bindings, "APP_URL" | "BASE_DOMAIN" | "SOURCE_SITES">, site: Pick<Site, "subdomain">) =>
+  usesSource(env, site.subdomain) ? siteUrl(env, site) : `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}`;
 
 export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL">, site: Site, currentVersion?: Version | null) {
   return {

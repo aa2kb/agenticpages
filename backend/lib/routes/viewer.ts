@@ -1,5 +1,5 @@
 /**
- * The page viewer (`app.<base>/p/<name>`): who is reading, whether they may open the page, the frame address,
+ * The page viewer on an enabled domain: who is reading, whether they may open the page, the frame address,
  * the workspace header and the comments switch. Also reader sign-in: people without an account verify their email
  * with a code on the app host so they can open shared pages and comment. See docs/features/team-workspaces.md.
  */
@@ -20,6 +20,8 @@ import { challenge, privateRequest, verified } from "../serve/measure";
 import { sendEmail } from "../services/email";
 import { atLeast, pageRole, type PageRole } from "../services/permissions";
 import { siteUrl } from "../services/sites";
+import { viewerParent, usesSource } from "../serve/viewer-shell";
+import { frameEntry } from "../serve/source";
 import { PageKindSchema, viewerUrl } from "../services/siteviews";
 import { displayName } from "../services/workspaces";
 import type { AppEnv } from "../types";
@@ -36,7 +38,7 @@ type ReaderClaims = { challenge?:string; t: "reader"; em: string; ep: number; ex
 
 export type Identity =
   | { kind: "user"; userId: string; email: string; name: string | null; platformAdmin: boolean }
-  | { kind: "reader"; challenge?:string; userId: null; email: string; name: string | null; platformAdmin: false }
+  | { kind: "reader"; epoch:number; expires:number; challenge?:string; userId: null; email: string; name: string | null; platformAdmin: false }
   | { kind: "anonymous"; userId: null; email: null; name: null; platformAdmin: false };
 
 const ANONYMOUS: Identity = { kind: "anonymous", userId: null, email: null, name: null, platformAdmin: false };
@@ -52,7 +54,7 @@ export async function identify(c: Context<AppEnv>): Promise<Identity> {
   if (!claims || claims.t !== "reader" || claims.exp < Date.now()) return ANONYMOUS;
   const [row] = await c.get("db").select().from(readers).where(eq(readers.email, claims.em)).limit(1);
   if (!row || row.epoch !== claims.ep) return ANONYMOUS;
-  return { kind: "reader", challenge: claims.challenge, userId: null, email: row.email, name: row.name, platformAdmin: false };
+  return { kind: "reader", epoch:claims.ep, expires:claims.exp, challenge: claims.challenge, userId: null, email: row.email, name: row.name, platformAdmin: false };
 }
 
 export const whoOf = (id: Identity) => ({ userId: id.userId, email: id.email, platformAdmin: id.platformAdmin });
@@ -120,6 +122,7 @@ const ViewSchema = z
       })
       .nullable()
       .openapi({ description: "Only when access is `allow`." }),
+    domainViewer:z.boolean().optional(),
     frameUrl: z.string().url().nullable().openapi({ description: "What the viewer loads in its frame. Private pages get a short-lived sign-in link." }),
     header: z.object({ workspaceName: z.string().nullable(), showName: z.boolean(), label: z.string().nullable(), notice: z.string().nullable() }),
     comments: z.object({
@@ -143,6 +146,7 @@ const viewPage = defineOp({
     query: z.object({
       path: z.string().max(1024).optional().openapi({ description: "Path inside the page, such as `/pricing`." }),
       track: z.enum(["true", "false"]).optional(),
+      proof:z.string().max(1024).optional().openapi({description:"Only for the embedded viewer."}),
     }),
   },
   responses: { 200: jsonResponse(ViewSchema), 404: jsonResponse(z.object({ error: z.object({ code: z.string(), message: z.string() }) }), "No such page") },
@@ -189,7 +193,7 @@ function randomCode(): string {
   return String(buf[0]! % 1_000_000).padStart(6, "0");
 }
 
-export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, path = "/") {
+export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, path = "/", proof?:string) {
   const db = c.get("db");
   const ws = await workspaceOf(db, site);
   const role: PageRole = await pageRole(db, site, whoOf(who));
@@ -197,10 +201,36 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
   const access = allowed ? "allow" : who.kind === "anonymous" ? "sign_in" : "forbidden";
   let frameUrl: string | null = null;
   const to = path.startsWith("/") && !path.startsWith("//") ? path : "/";
-  if (allowed) {
+  if (allowed && usesSource(c.env, site.subdomain)) {
+    if (proof) {
+      const parent = await viewerParent(c.env, site, proof);
+      if (!parent) throw notFound("No such page");
+      if (parent !== new URL(siteUrl(c.env, site)).hostname) throw notFound("No such page");
+      const session = c.get("session"),
+        key = c.get("apiKey");
+      const credential =
+        who.kind === "reader"
+          ? { readerEpoch: who.epoch, expires: who.expires, challenge: who.challenge }
+          : session
+            ? { session: session.id }
+            : key
+              ? { apiKey: key.id }
+              : null;
+      if (who.kind === "user" && !credential) throw notFound("No such session");
+      frameUrl = await frameEntry(db, c.env, site, parent, who.email, to, credential);
+      if (!frameUrl) throw notFound("No such page");
+    }
+  } else if (allowed) {
     if (site.accessLevel === "public") frameUrl = `${siteUrl(c.env, site)}${to}`;
     else if (who.email && c.env.TOKEN_ENCRYPTION_KEY) {
-      const t = await signToken(c.env.TOKEN_ENCRYPTION_KEY, { t: "enter", challenge: who.kind==="reader" ? who.challenge : undefined, sid: site.id, em: who.email, ep: site.viewerEpoch, exp: Date.now() + ENTER_SECONDS * 1000 });
+      const t = await signToken(c.env.TOKEN_ENCRYPTION_KEY, {
+        t: "enter",
+        challenge: who.kind === "reader" ? who.challenge : undefined,
+        sid: site.id,
+        em: who.email,
+        ep: site.viewerEpoch,
+        exp: Date.now() + ENTER_SECONDS * 1000,
+      });
       frameUrl = `${siteUrl(c.env, site)}/__ap/enter?t=${encodeURIComponent(t)}&to=${encodeURIComponent(to)}`;
     }
   }
@@ -225,6 +255,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
           updatedAt: site.updatedAt.toISOString(),
         }
       : null,
+    ...(usesSource(c.env,site.subdomain) ? {domainViewer:true} : {}),
     frameUrl,
     header: { workspaceName: ws?.name ?? null, showName: ws?.headerShowName ?? true, label: ws?.headerLabel ?? null, notice: ws?.headerNotice ?? null },
     comments: {
@@ -245,8 +276,8 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     const site = await liveSiteByLabel(c.get("db"), label);
     if (!site) throw notFound("No such page");
     const who = await identify(c);
-    const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/");
-    if (view.access === "allow" && q.track !== "false") await track(c, site, ws, who);
+    const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/",q.proof ?? c.req.header("X-AP-Viewer-Proof"));
+    if (view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who);
     c.header("cache-control", "private, no-store");
     return c.json(view, 200);
   });

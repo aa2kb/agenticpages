@@ -9,7 +9,8 @@ describe("database diagram", () => {
 
   it("includes every table, key and relation", () => {
     const diagram = toMermaid(tables);
-    expect(tables).toHaveLength(29);
+    expect(tables).toHaveLength(30);
+    expect(diagram).toContain('sites ||--o{ frame_tickets : "site_id"');
     expect(diagram).toContain('sites ||--o{ observations : "site_id"');
     expect(diagram).toContain("    users {");
     expect(diagram).toContain("text id PK");

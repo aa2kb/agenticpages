@@ -1,0 +1,152 @@
+import { and, eq, gt, lt } from "drizzle-orm";
+import { apiKeys, frameTickets, readers, sessions, type Site } from "../../db/schema";
+import type { Db } from "../helpers/db";
+import { sha256Hex, encryptText, decryptText } from "../helpers/hash";
+import { randomSecret } from "../helpers/ids";
+import { atLeast, pageRole } from "../services/permissions";
+import type { Bindings } from "../types";
+import { readCookie } from "./access";
+
+const cookieName = "__Host-ap_frame";
+const lifetime = 1800;
+type Credential = (typeof frameTickets.$inferSelect)["credential"];
+type Grant = { credential: Credential; t: "frame"; sid: string; ep: number; parent: string; email: string | null; exp: number };
+
+function cleanPath(target: string) {
+  if (
+    !/^\/(?!\/)/.test(target) ||
+    target.includes("\\") ||
+    Array.from(target).some((c) => c.charCodeAt(0) < 32 || c.charCodeAt(0) === 127)
+  )
+    return "/";
+  const url = new URL(target, "https://frame.invalid");
+  if (url.pathname.startsWith("//") || url.pathname.startsWith("/__ap/")) return "/";
+  return url.pathname + url.search + url.hash;
+}
+
+async function mayRead(db: Db, site: Site, email: string | null, credential: Credential) {
+  if (credential && "readerEpoch" in credential) {
+    if (!email || credential.expires <= Date.now()) return false;
+    const [reader] = await db.select({ epoch: readers.epoch }).from(readers).where(eq(readers.email, email));
+    if (reader?.epoch !== credential.readerEpoch) return false;
+  } else if (credential && "session" in credential) {
+    const [session] = await db
+      .select({ expires: sessions.expiresAt })
+      .from(sessions)
+      .where(eq(sessions.id, credential.session));
+    if (!session || session.expires.getTime() <= Date.now()) return false;
+  } else if (credential && "apiKey" in credential) {
+    const [key] = await db.select({ revoked: apiKeys.revokedAt }).from(apiKeys).where(eq(apiKeys.id, credential.apiKey));
+    if (!key || key.revoked) return false;
+  }
+  return atLeast(await pageRole(db, site, { email }), "view");
+}
+
+/** Called only after the viewer has resolved the enabled parent host and identified the reader.
+ * The opaque ticket is exchanged once. No email or reusable credential appears in the URL. */
+export async function frameEntry(
+  db: Db,
+  env: Bindings,
+  site: Site,
+  parent: string,
+  email: string | null,
+  path: string,
+  credential: Credential = null,
+) {
+  if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, site, email, credential))) return null;
+  const ticket = randomSecret(32);
+  const now = Date.now();
+  await db.delete(frameTickets).where(lt(frameTickets.expiresAt, new Date(now)));
+  await db.insert(frameTickets).values({
+    digest: await sha256Hex(ticket),
+    siteId: site.id,
+    epoch: site.viewerEpoch,
+    parent,
+    email,
+    credential,
+    target: cleanPath(path),
+    expiresAt: new Date(now + 60_000),
+  });
+  return "https://" + site.subdomain + ".source." + env.BASE_DOMAIN + "/__ap/start?t=" + encodeURIComponent(ticket);
+}
+
+export async function sourceAccess(
+  request: Request,
+  db: Db,
+  env: Bindings,
+  site: Site,
+) {
+  const key = env.TOKEN_ENCRYPTION_KEY;
+  const url = new URL(request.url);
+  const dest = request.headers.get("sec-fetch-dest");
+  const mode = request.headers.get("sec-fetch-mode");
+  const app = new URL(env.APP_URL).origin;
+  const ref = request.headers.get("referer");
+  if (!key || dest === "document" || (mode === "navigate" && dest !== "iframe") || url.protocol !== "https:" || !dest || !mode)
+    return null;
+  const frame = dest === "iframe" && mode === "navigate";
+  if (url.pathname === "/__ap/start") {
+    const ticket = url.searchParams.get("t");
+    if (!ticket || request.method !== "GET" || !frame || !ref?.startsWith(app + "/")) return null;
+    const [row] = await db
+      .delete(frameTickets)
+      .where(
+        and(
+          eq(frameTickets.digest, await sha256Hex(ticket)),
+          eq(frameTickets.siteId, site.id),
+          eq(frameTickets.epoch, site.viewerEpoch),
+          gt(frameTickets.expiresAt, new Date()),
+        ),
+      )
+      .returning();
+    if (!row || row.parent !== site.subdomain + "." + env.BASE_DOMAIN || !(await mayRead(db, site, row.email, row.credential))) return null;
+    const token = await encryptText(
+      key,
+      JSON.stringify({
+        t: "frame",
+        sid: site.id,
+        ep: site.viewerEpoch,
+        parent: row.parent,
+        credential: row.credential,
+        email: row.email,
+        exp: Date.now() + lifetime * 1000,
+      } satisfies Grant),
+    );
+    return new Response(null, {
+      status: 303,
+      headers: {
+        location: row.target,
+        "cache-control": "private, no-store",
+        "referrer-policy": "origin",
+        "set-cookie": cookieName + "=" + token + "; Path=/; Secure; HttpOnly; SameSite=None; Partitioned; Max-Age=" + lifetime,
+      },
+    });
+  }
+  // Never accept top-level navigation, including one carrying a valid reader cookie.
+  const local = ref?.startsWith(url.origin + "/");
+  if (
+    frame
+      ? !local && !ref?.startsWith(app + "/")
+      : !local || mode === "navigate" || dest === "document" || dest === "serviceworker"
+  )
+    return null;
+  const value = readCookie(request, cookieName);
+  if (!value) return null;
+  let grant: Grant;
+  try {
+    grant = JSON.parse(await decryptText(key, value));
+  } catch {
+    return null;
+  }
+  if (
+    !grant ||
+    !(grant.exp > Date.now()) ||
+    grant.t !== "frame" ||
+    grant.sid !== site.id ||
+    grant.ep !== site.viewerEpoch ||
+    grant.parent !== site.subdomain + "." + env.BASE_DOMAIN ||
+    !(await mayRead(db, site, grant.email, grant.credential))
+  )
+    return null;
+  return grant;
+}

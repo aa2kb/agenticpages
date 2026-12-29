@@ -154,6 +154,22 @@ export const sites = sqliteTable(
   (t) => [uniqueIndex("sites_workspace_label_idx").on(t.workspaceId, t.siteSubdomain), uniqueIndex("sites_subdomain_idx").on(t.subdomain), index("sites_owner_idx").on(t.ownerId), index("sites_workspace_idx").on(t.workspaceId), index("sites_folder_idx").on(t.folderId)],
 );
 
+/** One-use iframe bootstrap. Only the hash is stored. */
+export const frameTickets = sqliteTable(
+  "frame_tickets",
+  {
+    digest: text("digest").primaryKey(),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    epoch: integer("epoch").notNull(),
+    parent: text("parent").notNull(),
+    email: text("email"),
+    credential: text("credential",{mode:"json"}).$type<{session:string}|{readerEpoch:number;expires:number;challenge?:string}|{apiKey:string}>(),
+    target: text("target").notNull(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+  },
+  (t) => [index("frame_expiry").on(t.expiresAt)],
+);
+
 export const versions = sqliteTable(
   "versions",
   {

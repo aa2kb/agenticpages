@@ -117,14 +117,15 @@ const body = z.discriminatedUnion("kind", [
   ids.extend({ kind: z.literal("click"), id: z.string().uuid(), target: z.string().regex(/^(Link|Button) #[1-9]\d{0,4}$/) }).strict(),
 ]);
 
-export async function collect(req: Request, env: Bindings, db: Db, site: Site) {
+// An isolated frame has already passed sourceAccess, including current site membership.
+export async function collect(req: Request, env: Bindings, db: Db, site: Site, frame?: {em:string|null;challenge?:string}) {
   const end = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
   if (req.method !== "POST" || req.headers.get("origin") !== new URL(req.url).origin || req.headers.get("content-type") !== "application/json")
     return end(403);
   if (!(Number(req.headers.get("content-length")) > 0 && Number(req.headers.get("content-length")) <= 1024)) return end(413);
   const result = body.safeParse(await req.json().catch(() => null));
   if (!result.success || result.data.version !== site.activeVersion) return end(400);
-  if (!site.workspaceId || site.sandbox || !(await policy(db, site, req)).detail || (await decide(env, db, req, site)) !== "allow") return end(403);
+  if (!site.workspaceId || site.sandbox || !(await policy(db, site, req)).detail || (!frame && (await decide(env, db, req, site)) !== "allow")) return end(403);
   const ip = req.headers.get("cf-connecting-ip") || "unknown";
   const key = await sha256Hex([env.TOKEN_ENCRYPTION_KEY, site.id, Math.floor(Date.now() / 60000), ip].join("|"));
   try {
@@ -133,7 +134,7 @@ export async function collect(req: Request, env: Bindings, db: Db, site: Site) {
     return end(429);
   }
   const event = result.data;
-  const proof = site.accessLevel === "public" ? null : await viewerProof(env, req, site);
+  const proof = site.accessLevel === "public" ? null : frame ?? await viewerProof(env, req, site);
   const email = proof?.em ?? null;
   const scope = [site.workspaceId, site.id, email, event.browser].join("|");
   const browserId = (await sha256Hex(scope)).slice(0, 24);

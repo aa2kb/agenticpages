@@ -12,6 +12,8 @@ import { newId, randomSecret } from "../helpers/ids";
 import { contentTypeFor, isHtml } from "../helpers/mime";
 import { isHiddenEntry, normalizePath } from "../helpers/paths";
 import { isReservedLabel } from "../helpers/reserved";
+import { viewerShell, usesSource } from "./viewer-shell";
+import { sourceAccess } from "./source";
 import type { HostKind } from "../helpers/hosts";
 import type { Bindings } from "../types";
 import { hasVerifiedCertificate } from "../services/domains";
@@ -75,6 +77,46 @@ function openViewer(env: Bindings, site: Site, url: URL) {
 export async function handleSiteRequest(request: globalThis.Request, env: Bindings, ctx: Ctx, host: UserHost): Promise<Response> {
   const url = new URL(request.url);
   const db = createDb(env.DB);
+  // Source hosts must never fall through to legacy customer domain routing.
+  const sourceSuffix = ".source." + env.BASE_DOMAIN.toLowerCase();
+  if (url.hostname.endsWith(sourceSuffix)) {
+    const label = url.hostname.slice(0, -sourceSuffix.length);
+    if (!usesSource(env, label) || !label || label.includes(".") || isReservedLabel(label)) return plain(env, "not_found");
+    const [source] = await db
+      .select()
+      .from(sites)
+      .where(and(eq(sites.subdomain, label), eq(sites.status, "active"), isNull(sites.archivedAt)))
+      .limit(1);
+    if (!source) return plain(env, "not_found");
+    const grant = await sourceAccess(request, db, env, source);
+    if (!grant)
+      return plain(env, "not_found", {
+        "x-robots-tag": "noindex",
+        "content-security-policy": "default-src 'none'; frame-ancestors 'none'",
+      });
+    if (grant instanceof Response) return grant;
+    const system = url.pathname.startsWith("/__ap/");
+    if (system && !["/__ap/frame.js", "/__ap/measure.js", "/__ap/measure"].includes(url.pathname)) return plain(env, "not_found");
+    if (!system && !["GET", "HEAD"].includes(request.method)) return plain(env, "method_not_allowed");
+    const res =
+      url.pathname === "/__ap/measure"
+        ? await collect(request, env, db, source, {
+            em: grant.email,
+            challenge: grant.credential && "readerEpoch" in grant.credential ? grant.credential.challenge : undefined,
+          })
+        : system
+          ? await internal(request, env, db, source, url)
+          : await serveContent(request, env, ctx, db, source, url);
+    const out = new Response(res.body, res);
+    out.headers.set("cache-control", "private, no-store");
+    out.headers.set("x-robots-tag", "noindex, nofollow");
+    const policy = (out.headers.get("content-security-policy") ?? "")
+      .split(";")
+      .filter((p) => p.trim() && !p.trim().startsWith("frame-ancestors"));
+    policy.push("frame-ancestors " + new URL(env.APP_URL).origin + " https://" + grant.parent + " 'self'");
+    out.headers.set("content-security-policy", policy.join("; "));
+    return out;
+  }
   // Workspace hosts are viewer entry points only. Never serve files, cookies or gate endpoints here.
   const suffix = "." + env.BASE_DOMAIN.toLowerCase();
   if (host.kind === "custom" && host.hostname.endsWith(suffix)) {
@@ -88,12 +130,23 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
       .where(and(eq(workspaces.workspaceSubdomain, workspace), eq(sites.siteSubdomain, name),
         eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
     if (!row || !workspaceAddress(env, row.site, row.workspace).workspaceSiteReady) return plain(env, "not_found");
+    if (usesSource(env,row.site.subdomain)) {
+      return Response.redirect("https://"+row.site.subdomain+suffix+url.pathname+url.search,302);
+    }
     return openViewer(env, row.site, url);
   }
   const site = await resolveSite(db, host, url.hostname.toLowerCase());
   if (!site) return plain(env, "not_found");
 
   try {
+    if (usesSource(env,site.subdomain)) {
+      if (!["GET","HEAD"].includes(request.method)) return plain(env,"method_not_allowed");
+      if (url.pathname.startsWith("/__ap/")) return plain(env,"not_found");
+      if (url.hostname !== site.subdomain + suffix) {
+        return Response.redirect("https://" + site.subdomain + suffix + url.pathname + url.search, 302);
+      }
+      return viewerShell(request,env,site);
+    }
     if (url.pathname.startsWith("/__ap/")) return await internal(request, env, db, site, url);
     if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
     if (opensInViewer(request, url)) return openViewer(env, site, url);

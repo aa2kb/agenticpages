@@ -1,5 +1,5 @@
 /**
- * The small script added to HTML pages when they load inside the app's page viewer (`app.<base>/p/<name>`).
+ * The small script added to HTML pages when they load inside the app's page viewer.
  * It reports where the reader is (path, title, size) to the viewer, keeps links inside the frame (external links
  * open a new tab), draws comment pins the viewer sends, and lets the reader pick a spot for a new pin.
  * Messages go only to the app origin; messages are accepted only from the parent window on the app origin.
