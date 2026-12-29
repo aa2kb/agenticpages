@@ -17,6 +17,7 @@ import { clientIp, limitRequest } from "../helpers/ratelimit";
 import { OkSchema } from "../helpers/schemas";
 import { assertSameOrigin } from "../middleware/auth";
 import { challenge, privateRequest, verified } from "../serve/measure";
+import { clearInvites, invitationPage, invitedReader, redeemPageLink } from "../services/page-invites";
 import { sendEmail } from "../services/email";
 import { atLeast, pageRole, type PageRole } from "../services/permissions";
 import { siteUrl } from "../services/sites";
@@ -38,7 +39,7 @@ type ReaderClaims = { challenge?:string; t: "reader"; em: string; ep: number; ex
 
 export type Identity =
   | { kind: "user"; userId: string; email: string; name: string | null; platformAdmin: boolean }
-  | { kind: "reader"; epoch:number; expires:number; challenge?:string; userId: null; email: string; name: string | null; platformAdmin: false }
+  | { kind: "reader"; inviteRole?: "view" | "comment"; inviteSession?: string; epoch:number; expires:number; challenge?:string; userId: null; email: string; name: string | null; platformAdmin: false }
   | { kind: "anonymous"; userId: null; email: null; name: null; platformAdmin: false };
 
 const ANONYMOUS: Identity = { kind: "anonymous", userId: null, email: null, name: null, platformAdmin: false };
@@ -57,7 +58,12 @@ export async function identify(c: Context<AppEnv>): Promise<Identity> {
   return { kind: "reader", epoch:claims.ep, expires:claims.exp, challenge: claims.challenge, userId: null, email: row.email, name: row.name, platformAdmin: false };
 }
 
-export const whoOf = (id: Identity) => ({ userId: id.userId, email: id.email, platformAdmin: id.platformAdmin });
+export async function pageIdentity(c: Context<AppEnv>, site: Site): Promise<Identity> {
+  const who = await identify(c);
+  return who.kind === "anonymous" ? (await invitedReader(c, site)) ?? who : who;
+}
+
+export const whoOf = (id: Identity) => ({ inviteRole: id.kind === "reader" ? id.inviteRole : undefined, userId: id.userId, email: id.email, platformAdmin: id.platformAdmin });
 
 /** A page by its name, if it is live (not deleted, suspended or archived). */
 export async function liveSiteByLabel(db: Db, label: string): Promise<Site | null> {
@@ -152,6 +158,17 @@ const viewPage = defineOp({
   responses: { 200: jsonResponse(ViewSchema), 404: jsonResponse(z.object({ error: z.object({ code: z.string(), message: z.string() }) }), "No such page") },
 });
 
+const openInvite = defineOp({
+  method: "get", path: "/api/reader/invite", operationId: "openPageInvite", summary: "Open a personal page invitation",
+  tags: ["Viewer"], access: "public", noCli: "Browser landing page for a personal email link.",
+  responses: { 200: { description: "Page sign-in", content: { "text/html": { schema: z.string() } } } },
+});
+const useInvite = defineOp({
+  method: "post", path: "/api/reader/invite", operationId: "redeemPageInvite", summary: "Use a personal invitation once",
+  tags: ["Viewer"], access: "public", noCli: "Sets a page-only browser cookie. CLI users sign in with agenticpages login.",
+  request: { body: jsonBody(z.object({ token: z.string().length(43).regex(/^[a-zA-Z0-9_-]{43}$/) })) },
+  responses: { 200: jsonResponse(z.object({ viewerUrl: z.string().url() })) },
+});
 const readerSendCode = defineOp({
   method: "post", path: "/api/reader/send-code", operationId: "readerSendCode", summary: "Email a reader sign-in code",
   description: "For people without an account who open a shared page in the viewer. Sends a 6-digit code (10 minutes).",
@@ -210,7 +227,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
         key = c.get("apiKey");
       const credential =
         who.kind === "reader"
-          ? { readerEpoch: who.epoch, expires: who.expires, challenge: who.challenge }
+          ? { readerEpoch: who.epoch, expires: who.expires, challenge: who.challenge, inviteSession: who.inviteSession }
           : session
             ? { session: session.id }
             : key
@@ -225,6 +242,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
     else if (who.email && c.env.TOKEN_ENCRYPTION_KEY) {
       const t = await signToken(c.env.TOKEN_ENCRYPTION_KEY, {
         t: "enter",
+        inviteSession: who.kind === "reader" ? who.inviteSession : undefined,
         challenge: who.kind === "reader" ? who.challenge : undefined,
         sid: site.id,
         em: who.email,
@@ -235,7 +253,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
     }
   }
   const [owner] = await db.select().from(users).where(eq(users.id, site.ownerId)).limit(1);
-  const enabled = ws ? ws.commentsEnabled : true;
+  const enabled = site.commentsEnabled && (ws?.commentsEnabled ?? true);
   const [{ n }] = allowed && enabled
     ? await db.select({ n: sql<number>`count(*)` }).from(comments).where(and(eq(comments.siteId, site.id), isNull(comments.deletedAt), isNull(comments.parentId), isNull(comments.resolvedAt)))
     : [{ n: 0 }];
@@ -270,12 +288,17 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
 }
 
 export function registerViewer(api: OpenAPIHono<AppEnv>) {
+  api.openapi(openInvite, (c) => c.html(invitationPage(c), 200));
+  api.openapi(useInvite, async (c) => {
+    const who = await identify(c);
+    return c.json(await redeemPageLink(c, c.req.valid("json").token, who.email), 200);
+  });
   api.openapi(viewPage, async (c) => {
     const { label } = c.req.valid("param");
     const q = c.req.valid("query");
     const site = await liveSiteByLabel(c.get("db"), label);
     if (!site) throw notFound("No such page");
-    const who = await identify(c);
+    const who = await pageIdentity(c, site);
     const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/", c.req.header("X-AP-Viewer-Proof"));
     if (view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who);
     c.header("cache-control", "private, no-store");
@@ -343,6 +366,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     sameOrigin(c);
     const who = await identify(c);
     if (who.kind === "reader") await c.get("db").update(readers).set({ epoch: sql`${readers.epoch} + 1` }).where(eq(readers.email, who.email));
+    await clearInvites(c);
     deleteCookie(c, readerCookieName(c.env.APP_URL), { path: "/", secure: c.env.APP_URL.startsWith("https:") });
     return c.json({ ok: true as const }, 200);
   });

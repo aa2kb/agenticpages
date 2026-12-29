@@ -5,7 +5,7 @@ import { sha256Hex, encryptText, decryptText } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { atLeast, pageRole } from "../services/permissions";
 import type { Bindings } from "../types";
-import { readCookie } from "./access";
+import { readCookie, validInviteSession } from "./access";
 
 const cookieName = "__Host-ap_frame";
 const lifetime = 1800;
@@ -27,6 +27,7 @@ function cleanPath(target: string) {
 async function mayRead(db: Db, site: Site, email: string | null, credential: Credential) {
   if (credential && "readerEpoch" in credential) {
     if (!email || credential.expires <= Date.now()) return false;
+    if (credential.inviteSession) return validInviteSession(db, site, email, credential.inviteSession);
     const [reader] = await db.select({ epoch: readers.epoch }).from(readers).where(eq(readers.email, email));
     if (reader?.epoch !== credential.readerEpoch) return false;
   } else if (credential && "session" in credential) {

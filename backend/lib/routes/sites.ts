@@ -176,7 +176,8 @@ const setAccess = defineOp({
     params: siteId,
     body: jsonBody(
       z.object({
-        accessLevel: AccessLevel,
+        accessLevel: AccessLevel.optional(),
+        commentsEnabled: z.boolean().optional(),
         audienceRole: z.enum(["view", "comment"]).optional().openapi({ description: "What the audience may do. Default: unchanged." }),
         commentVisibility: z.enum(["all", "own"]).nullable().optional().openapi({ description: "Override the workspace's comment visibility for this page (`null`: follow the workspace)." }),
       }),
@@ -361,7 +362,8 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
   });
 
   api.openapi(setAccess, async (c) => {
-    const { accessLevel, audienceRole, commentVisibility } = c.req.valid("json");
+    const { accessLevel, audienceRole, commentVisibility, commentsEnabled } = c.req.valid("json");
+    if ([accessLevel, audienceRole, commentVisibility, commentsEnabled].every((v) => v === undefined)) throw badRequest("Choose an access or comment setting");
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
     const db = c.get("db");
     if (site.workspaceId) {
@@ -369,10 +371,10 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       if (ws && !ws.clientAccess && (accessLevel === "public" || accessLevel === "gated")) throw forbidden("Client access is off in this workspace: pages can't be public or open to any email");
       if (ws && accessLevel === "domain" && !(ws.domainVerifiedAt && ws.domainSharing)) throw badRequest("Verify the workspace's domain and turn on domain sharing first", "domain_sharing_off");
     } else if (accessLevel === "workspace" || accessLevel === "domain") throw badRequest("This page isn't in a workspace");
-    const changed = site.accessLevel !== accessLevel;
+    const changed = accessLevel !== undefined && site.accessLevel !== accessLevel;
     const [row] = await db
       .update(sites)
-      .set({ accessLevel, ...(audienceRole ? { audienceRole } : {}), ...(commentVisibility !== undefined ? { commentVisibility } : {}), ...(changed ? { viewerEpoch: sql`${sites.viewerEpoch} + 1` } : {}) })
+      .set({ accessLevel, commentsEnabled, ...(audienceRole ? { audienceRole } : {}), ...(commentVisibility !== undefined ? { commentVisibility } : {}), ...(changed ? { viewerEpoch: sql`${sites.viewerEpoch} + 1` } : {}) })
       .where(eq(sites.id, site.id))
       .returning();
     if (changed) await logActivity(db, site.workspaceId, c.get("user").email, `changed access to ${accessLevel}`, "page", site.id, site.name);

@@ -129,6 +129,7 @@ export const sites = sqliteTable(
     source: text("source"),
     /** What the general audience (scope other than private) may do: view or comment. */
     audienceRole: text("audience_role", { enum: ["view", "comment"] }).notNull().default("comment"),
+    commentsEnabled: integer("comments_enabled", { mode: "boolean" }).notNull().default(true),
     /** Null follows the workspace setting. */
     commentVisibility: text("comment_visibility", { enum: ["all", "own"] }),
     archivedAt: integer("archived_at", { mode: "timestamp_ms" }),
@@ -163,7 +164,7 @@ export const frameTickets = sqliteTable(
     epoch: integer("epoch").notNull(),
     parent: text("parent").notNull(),
     email: text("email"),
-    credential: text("credential",{mode:"json"}).$type<{session:string}|{readerEpoch:number;expires:number;challenge?:string}|{apiKey:string}>(),
+    credential: text("credential",{mode:"json"}).$type<{session:string}|{readerEpoch:number;expires:number;challenge?:string;inviteSession?:string}|{apiKey:string}>(),
     target: text("target").notNull(),
     expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
   },
@@ -213,6 +214,22 @@ export const siteShares = sqliteTable(
     createdAt: createdAt(),
   },
   (t) => [uniqueIndex("site_shares_site_email_idx").on(t.siteId, t.email), index("site_shares_email_idx").on(t.email)],
+);
+
+/** One current invitation per share. Email links and browser sessions use different random secrets. */
+export const pageInvites = sqliteTable(
+  "page_invites",
+  {
+    shareId: text("share_id").primaryKey().references(() => siteShares.id, { onDelete: "cascade" }),
+    tokenHash: text("token_hash").notNull(),
+    createdAt: createdAt(),
+    expiresAt: integer("expires_at", { mode: "timestamp_ms" }).notNull(),
+    usedAt: integer("used_at", { mode: "timestamp_ms" }),
+    sessionHash: text("session_hash"),
+    sessionExpiresAt: integer("session_expires_at", { mode: "timestamp_ms" }),
+    readerEpoch: integer("reader_epoch"),
+  },
+  (t) => [uniqueIndex("page_invites_token_idx").on(t.tokenHash), uniqueIndex("page_invites_session_idx").on(t.sessionHash)],
 );
 
 export const viewerActivity = sqliteTable(

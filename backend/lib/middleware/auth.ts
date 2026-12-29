@@ -37,8 +37,8 @@ const PUBLIC: Array<[method: string, pattern: RegExp]> = [
   ["GET", /^\/api\/connect\/authorize$/],
   // The page viewer works for readers without an account; each handler checks who is reading (lib/routes/viewer.ts).
   ["GET", /^\/api\/view\/[^/]+$/],
-  ["GET", /^\/api\/reader\/me$/],
-  ["POST", /^\/api\/reader\/(send-code|verify|logout)$/],
+  ["GET", /^\/api\/reader\/(me|invite)$/],
+  ["POST", /^\/api\/reader\/(send-code|verify|logout|invite)$/],
   ["GET", /^\/api\/sites\/[^/]+\/comments$/],
   ["POST", /^\/api\/sites\/[^/]+\/comments$/],
   ["PATCH", /^\/api\/comments\/[^/]+$/],

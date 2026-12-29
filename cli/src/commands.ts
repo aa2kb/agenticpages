@@ -26,6 +26,7 @@ const pageFlags: FlagSpec[] = [
 
 type Page = { total: number; page: number; limit: number; pages: number };
 type Site = {
+  commentsEnabled: boolean;
   workspaceSiteUrl?: string | null; workspaceSiteReady?: boolean; subdomainChangeAllowedAt?: string | null;
   activeDomainUrl?: string | null; hasHomePage?: boolean;
   id: string; name: string; description: string | null; subdomain: string; host: string; url: string; viewerUrl: string; accessLevel: string; activeVersion: number | null;
@@ -333,23 +334,26 @@ export const COMMANDS: Command[] = [
     ops: ["setSiteAccess"],
     args: [
       siteArg,
-      { name: "level", required: true, description: "private (invited people and folder members), workspace (every member), domain (everyone at the work domain), gated (anyone who verifies an email) or public (anyone with the link)." },
+      { name: "level", required: false, description: "private (invited people and folder members), workspace (every member), domain (everyone at the work domain), gated (anyone who verifies an email) or public (anyone with the link)." },
     ],
     flags: [
+      { name: "comments", type: "boolean", negatable: true, description: "Allow comments on this page. Use --no-comments to turn them off without changing access." },
       { name: "audience-role", type: "string", value: "<view|comment>", description: "What that audience may do. Default: unchanged." },
       { name: "comment-visibility", type: "string", value: "<all|own|workspace>", description: "Who sees comments on this page; workspace follows the workspace setting." },
     ],
-    examples: ["agenticpages sites access my-portfolio workspace --audience-role comment", "agenticpages sites access my-portfolio public --comment-visibility own"],
+    examples: ["agenticpages sites access my-portfolio --no-comments", "agenticpages sites access my-portfolio workspace --audience-role comment", "agenticpages sites access my-portfolio public --comment-visibility own"],
     async run(ctx) {
-      const level = ctx.arg("level");
-      if (!LEVELS.includes(level)) throw new UsageError(`<level> must be ${LEVELS.join(", ")} (got "${level}")`);
+      const level = ctx.optArg("level");
+      if (level !== undefined && !LEVELS.includes(level)) throw new UsageError(`<level> must be ${LEVELS.join(", ")} (got "${level}")`);
       const role = ctx.str("audience-role");
       if (role !== undefined && role !== "view" && role !== "comment") throw new UsageError(`--audience-role must be view or comment (got "${role}")`);
       const vis = ctx.str("comment-visibility");
       if (vis !== undefined && !["all", "own", "workspace"].includes(vis)) throw new UsageError(`--comment-visibility must be all, own or workspace (got "${vis}")`);
-      const json = { accessLevel: level, audienceRole: role, commentVisibility: vis === undefined ? undefined : vis === "workspace" ? null : vis };
+      const commentsEnabled = ctx.bool("comments");
+      if ([level, commentsEnabled, vis, role].every((v) => v === undefined)) throw new UsageError("Choose an access or comment setting");
+      const json = { accessLevel: level, commentsEnabled, audienceRole: role, commentVisibility: vis === undefined ? undefined : vis === "workspace" ? null : vis };
       const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}/access`, { json });
-      ctx.out.data(res, () => `${res.site.name} is now ${res.site.accessLevel}. Everyone was signed out of it.`);
+      ctx.out.data(res, () => `${res.site.name} is now ${res.site.accessLevel}. Comments: ${res.site.commentsEnabled ? "on" : "off"}.`);
     },
   },
   {
@@ -378,6 +382,20 @@ export const COMMANDS: Command[] = [
     },
   },
   {
+    path: "shares send", summary: "Send or resend a one-use link to each visitor. Existing roles stay unchanged.", ops: ["sendShares"],
+    args: [siteArg, { name: "emails", required: true, variadic: true, description: "Up to 50 emails, separated by spaces, commas or semicolons." }],
+    flags: [{ name: "role", type: "string", value: "<view|comment>", description: "Role for new visitors. Default comment." }],
+    examples: ["agenticpages shares send my-portfolio friend@example.com colleague@example.com"],
+    async run(ctx) {
+      const role = ctx.str("role");
+      if (role !== undefined && role !== "view" && role !== "comment") throw new UsageError("--role must be view or comment");
+      const emails = ctx.rest("emails").flatMap((part) => part.split(/[,;\s]+/)).filter(Boolean);
+      if (emails.length < 1 || emails.length > 50) throw new UsageError("Enter 1 to 50 emails");
+      const res = await ctx.api.request<{ results: { email: string; status: string; reason: string | null }[] }>("POST", "/api/sites/" + await sid(ctx) + "/shares/send", { json: { emails, role } });
+      ctx.out.data(res, () => res.results.map((r) => [r.email, r.status, r.reason].filter(Boolean).join("  ")).join("\n"));
+    },
+  },
+  {
     path: "shares add", summary: "Invite someone to a page. They get an email with the link.", ops: ["addShare"],
     args: [siteArg, { name: "email", required: true, description: "Email address to invite." }],
     flags: [
@@ -388,8 +406,8 @@ export const COMMANDS: Command[] = [
     async run(ctx) {
       const role = ctx.str("role");
       if (role !== undefined && role !== "view" && role !== "comment") throw new UsageError(`--role must be view or comment (got "${role}")`);
-      const res = await ctx.api.request<{ share: { id: string; email: string; role: string } }>("POST", `/api/sites/${await sid(ctx)}/shares`, { json: { email: ctx.arg("email"), role, notify: ctx.bool("notify") } });
-      ctx.out.data(res, () => `Shared with ${res.share.email} as ${res.share.role} (${res.share.id}).`, () => res.share.id);
+      const res = await ctx.api.request<{ delivery: string; share: { id: string; email: string; role: string } }>("POST", `/api/sites/${await sid(ctx)}/shares`, { json: { email: ctx.arg("email"), role, notify: ctx.bool("notify") } });
+      ctx.out.data(res, () => `Shared with ${res.share.email} as ${res.share.role} (${res.share.id}). Email: ${res.delivery}.`, () => res.share.id);
     },
   },
   {
