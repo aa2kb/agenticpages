@@ -18,7 +18,7 @@ import { atLeast, loadAccess, pageRole, visiblePages, type PageRole } from "../s
 import { viewerUrl } from "../services/siteviews";
 import { displayName, resolveWorkspace, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
-import { commentVisibilityFor, identify, whoOf, workspaceOf, type Identity } from "./viewer";
+import { commentVisibilityFor, pageIdentity, whoOf, workspaceOf, type Identity } from "./viewer";
 
 const ROOT_MAX = 450;
 const REPLY_MAX = 360;
@@ -123,7 +123,7 @@ async function team(db: Db, ws: Workspace | null, site: Site) {
 }
 
 const isTeam = (v: Pick<Viewer, "teamIds" | "teamEmails">, c: Comment) => Boolean((c.authorUserId && v.teamIds.has(c.authorUserId)) || v.teamEmails.has(c.authorEmail.toLowerCase()));
-const isMine = (who: Identity, c: Comment) => Boolean(who.email && c.authorEmail.toLowerCase() === who.email);
+const isMine = (who: Identity, c: Comment) => Boolean(who.email && c.authorEmail.toLowerCase() === who.email && !(who.kind === "reader" && who.inviteRole && c.authorUserId));
 
 function author(v: Viewer, c: Comment) {
   return { email: c.authorEmail, name: c.authorName, team: isTeam(v, c), you: isMine(v.who, c) };
@@ -183,7 +183,7 @@ async function openPage(c: Context<AppEnv>, ref: string) {
     .where(and(ref.startsWith("st_") ? eq(sites.id, ref) : eq(sites.subdomain, ref.toLowerCase()), eq(sites.status, "active")))
     .limit(1);
   if (!site) throw notFound("No such page");
-  const who = await identify(c);
+  const who = await pageIdentity(c, site);
   const ws = await workspaceOf(db, site);
   const role = await pageRole(db, site, whoOf(who));
   if (!atLeast(role, "view")) throw notFound("No such page");
@@ -214,7 +214,7 @@ export function registerComments(api: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const { status = "all" } = c.req.valid("query");
     const { site, ws, viewer } = await openPage(c, id);
-    const enabled = ws ? ws.commentsEnabled : true;
+    const enabled = site.commentsEnabled && (ws?.commentsEnabled ?? true);
     const visibility = commentVisibilityFor(site, ws);
     c.header("cache-control", "private, no-store");
     if (!enabled) return c.json({ enabled, visibility, hidden: 0, threads: [] }, 200);
@@ -229,6 +229,7 @@ export function registerComments(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     const { site, ws, who, role, viewer } = await openPage(c, id);
     if (who.kind === "anonymous") throw unauthorized("Verify your email to comment");
+    if (!site.commentsEnabled) throw forbidden("Comments are turned off for this page");
     if (ws && !ws.commentsEnabled) throw forbidden("Comments are turned off for this workspace");
     if (!atLeast(role, "comment")) throw forbidden("You can view this page but not comment on it");
     if (body.internal && !atLeast(role, "edit")) throw forbidden("Only people who can edit the page can leave internal notes");
@@ -268,7 +269,8 @@ export function registerComments(api: OpenAPIHono<AppEnv>) {
     const patch = c.req.valid("json");
     const db = c.get("db");
     const row = await loadThread(db, id);
-    const { who, role, viewer } = await openPage(c, row.siteId);
+    const { site, ws, who, role, viewer } = await openPage(c, row.siteId);
+    if (!site.commentsEnabled || ws?.commentsEnabled === false || !atLeast(role, "comment")) throw forbidden("Commenting is unavailable");
     if (who.kind === "anonymous") throw unauthorized("Verify your email first");
     if (row.internal && !atLeast(role, "edit")) throw notFound("No such comment");
     const set: Partial<Comment> = {};

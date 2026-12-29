@@ -7,10 +7,10 @@ Every site has one of five access levels. New sites are `private` until you chan
 
 | Level | Who can see it |
 | --- | --- |
-| `private` | Only the emails you list and the members of its folder, checked with a 6-digit code. This is the default. |
+| `private` | Only the emails you list and the members of its folder, verified by email. This is the default. |
 | `workspace` | Every member of the site's workspace. |
 | `domain` | Anyone with a verified email address at the workspace's domain. The workspace needs a verified domain with domain sharing turned on. |
-| `gated` | Anyone who proves their email address with a 6-digit code. |
+| `gated` | Anyone who verifies their email address. |
 | `public` | Anyone with the link. |
 
 `workspace` and `domain` need a site that is in a workspace. A workspace can also turn off client access, which rules out `public` and `gated` for its sites.
@@ -37,7 +37,25 @@ agenticpages sites access my-site gated
 agenticpages sites access my-site public
 ```
 
-## Share a private site
+## Invite visitors
+
+Choose **Public** to let anyone open the page. Choose **Private** to require email verification. Turn on **Restrict access to specific users** to limit outside visitors to the invitation list. These two private options correspond to `gated` and `private` in the CLI.
+
+Send up to 50 addresses at once. Each person gets a separate email. Each link signs the visitor into one page for up to 30 days without a second code. It works once within 24 hours. Anyone with the unused link can use it, so keep it private. A visitor signed in with another email can open the link in a private window.
+
+```sh title="Invite two people to comment"
+agenticpages shares send my-site person@example.com colleague@example.com --role comment
+```
+
+Sending again replaces the previous link and keeps the existing role. Check each result. A failed email can still leave an invitation on the page. Retry the failed address or remove the invitation. A visitor with access can also use the ordinary page address and verify their email with a code.
+
+Remove an invitation to revoke its link and associated page session. Public or broader workspace access may still allow the visitor to see the page.
+
+## Manage comments
+
+Use `agenticpages sites access my-site --no-comments` to turn off comments without changing the page audience. Use `--comments` to turn them back on. Workspace restrictions still apply.
+
+## Manage individual invitations
 
 ```sh title="Add"
 agenticpages shares add my-site person@example.com

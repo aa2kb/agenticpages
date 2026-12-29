@@ -22,7 +22,7 @@ const max = (a: PageRole, b: PageRole): PageRole => (ROLE_RANK[a] >= ROLE_RANK[b
 export type WsRole = "owner" | "admin" | "member";
 
 /** Who is asking. `email` alone (site host cookie, reader cookie) is enough: members are found by email. */
-export type Who = { userId?: string | null; email?: string | null; platformAdmin?: boolean };
+export type Who = { inviteRole?: "view" | "comment"; userId?: string | null; email?: string | null; platformAdmin?: boolean };
 
 /** Everything needed to work out roles for the pages of one workspace, loaded once. */
 export type AccessCtx = {
@@ -130,7 +130,11 @@ export function roleFor(ctx: AccessCtx, site: Pick<Site, "id" | "ownerId" | "sta
 export async function pageRole(db: Db, site: Site, who: Who): Promise<PageRole> {
   let ws: Workspace | null = null;
   if (site.workspaceId) [ws = null] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
-  return roleFor(await loadAccess(db, ws, who, [site.id]), site);
+  const ctx = await loadAccess(db, ws, who, [site.id]);
+  const role = roleFor(ctx, site);
+  // An email link never inherits account, drive or workspace privileges.
+  if (who.inviteRole) return role === "none" || site.archivedAt ? "none" : ctx.shareRoles.get(site.id) ?? "none";
+  return role;
 }
 
 /** Pages the caller can open in a workspace, with their role. Admins see every page. */

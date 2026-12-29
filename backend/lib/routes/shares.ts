@@ -1,11 +1,11 @@
-import { and, asc, count, eq, sql } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { siteShares, sites, workspaceMembers, workspaces } from "../../db/schema";
+import { siteShares, sites, workspaceMembers, workspaces, type Site } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { conflict, forbidden, notFound } from "../helpers/errors";
-import { sendEmail } from "../services/email";
+import { HttpError, conflict, forbidden, notFound } from "../helpers/errors";
+import { sendPageLink } from "../services/page-invites";
+import type { Context } from "hono";
 import { emailDomain } from "../services/permissions";
-import { viewerUrl } from "../services/siteviews";
 import { logActivity } from "../services/workspaces";
 import { newId } from "../helpers/ids";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../helpers/schemas";
@@ -51,6 +51,22 @@ const listShares = defineOp({
   responses: { 200: jsonResponse(z.object({ shares: z.array(ShareSchema), page: PageMetaSchema })) },
 });
 
+const delivery = z.enum(["sent", "failed", "skipped"]);
+const sendShares = defineOp({
+  method: "post", path: "/api/sites/{id}/shares/send", operationId: "sendShares",
+  summary: "Send or resend personal page invitations",
+  description: "Managers only. One result per distinct email. Existing access roles are preserved. A failed email can be retried without adding a second share.",
+  tags: ["Shares"], access: "user", cli: "shares send",
+  cliExample: "agenticpages shares send my-page anna@example.com lee@example.com",
+  request: { params: siteParam, body: jsonBody(z.object({
+    emails: z.array(z.string().trim().toLowerCase().email().max(254)).min(1).max(50),
+    role: z.enum(["view", "comment"]).default("comment"),
+  })) },
+  responses: { 200: jsonResponse(z.object({
+    results: z.array(z.object({ email: z.string(), status: delivery, share: ShareSchema.nullable(), reason: z.string().nullable() })),
+  })) },
+});
+
 const addShare = defineOp({
   method: "post",
   path: "/api/sites/{id}/shares",
@@ -67,7 +83,7 @@ const addShare = defineOp({
     params: siteParam,
     body: jsonBody(z.object({ email: z.string().trim().toLowerCase().email().max(254), role: z.enum(["view", "comment"]).default("comment"), notify: z.boolean().default(true) })),
   },
-  responses: { 201: jsonResponse(z.object({ share: ShareSchema }), "Created") },
+  responses: { 201: jsonResponse(z.object({ share: ShareSchema, delivery }), "Created") },
 });
 
 const removeShare = defineOp({
@@ -111,6 +127,32 @@ const listViewers = defineOp({
   responses: { 200: jsonResponse(z.object({ viewers: z.array(ViewerSchema), page: PageMetaSchema })) },
 });
 
+async function invite(c: Context<AppEnv>, site: Site, email: string, role: "view" | "comment", notify: boolean, resend: boolean) {
+  const db = c.get("db");
+  const user = c.get("user");
+  if (site.workspaceId) {
+    const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
+    if (!ws) throw forbidden();
+    if (!ws.clientAccess) {
+      const [member] = await db.select({ id: workspaceMembers.id }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active"))).limit(1);
+      const sameDomain = ws.domainVerifiedAt && ws.domain === emailDomain(email);
+      if (!member && !sameDomain) throw forbidden(`Client access is off in this workspace: only members${ws.domainVerifiedAt ? ` and @${ws.domain} addresses` : ""} can be invited`);
+    }
+  }
+  // Check the cap and insert in one statement, even when managers invite concurrently.
+  const id = newId("sh");
+  await db.run(sql`insert into site_shares (id,site_id,email,role,invited_by,created_at)
+    select ${id},${site.id},${email},${role},${user.email},${Date.now()}
+    where (select count(*) from site_shares where site_id=${site.id}) < ${MAX_SHARES_PER_SITE}
+    on conflict(site_id,email) do nothing`);
+  const [row] = await db.select().from(siteShares).where(and(eq(siteShares.siteId, site.id), eq(siteShares.email, email)));
+  if (!row) throw conflict(`A site can be shared with up to ${MAX_SHARES_PER_SITE} emails`, "too_many_shares");
+  if (row.id !== id && !resend) throw conflict(`${email} already has access`, "already_shared");
+  if (row.id === id) await logActivity(db, site.workspaceId, user.email, `invited ${email} to a page (${role})`, "page", site.id, site.name);
+  const status: z.infer<typeof delivery> = !notify ? "skipped" : await sendPageLink(c, site, row) ? "sent" : "failed";
+  return { email, status, share: toShare(row), reason: status === "failed" ? "Access saved. Email could not be sent. Try again later." : null };
+}
+
 export function registerShares(api: OpenAPIHono<AppEnv>) {
   api.openapi(listShares, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
@@ -122,34 +164,27 @@ export function registerShares(api: OpenAPIHono<AppEnv>) {
   api.openapi(addShare, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
     const { email, role, notify } = c.req.valid("json");
-    const db = c.get("db");
-    const user = c.get("user");
-    if (site.workspaceId) {
-      const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
-      if (ws && !ws.clientAccess) {
-        const [member] = await db.select({ id: workspaceMembers.id }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, email))).limit(1);
-        const sameDomain = ws.domainVerifiedAt && ws.domain === emailDomain(email);
-        if (!member && !sameDomain) throw forbidden(`Client access is off in this workspace: only members${ws.domainVerifiedAt ? ` and @${ws.domain} addresses` : ""} can be invited`);
-      }
+    const result = await invite(c, site, email, role, notify, false);
+    return c.json({ share: result.share, delivery: result.status }, 201);
+  });
+
+  api.openapi(sendShares, async (c) => {
+    const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
+    const { emails, role } = c.req.valid("json");
+    const unique = Array.from(new Set(emails));
+    const results = [];
+    for (let i = 0; i < unique.length; i += 4) {
+      results.push(...await Promise.all(unique.slice(i, i + 4).map(async (email) => {
+        try {
+          return await invite(c, site, email, role, true, true);
+        } catch (e) {
+          if (e instanceof HttpError && (e.status === 403 || e.status === 409))
+            return { email, status: "skipped" as const, share: null, reason: e.message };
+          return { email, status: "failed" as const, share: null, reason: "Could not confirm access. Check the visitor list before retrying." };
+        }
+      })));
     }
-    const [dup] = await db.select({ id: siteShares.id }).from(siteShares).where(and(eq(siteShares.siteId, site.id), eq(siteShares.email, email))).limit(1);
-    if (dup) throw conflict(`${email} already has access`, "already_shared");
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(siteShares).where(eq(siteShares.siteId, site.id));
-    if (n >= MAX_SHARES_PER_SITE) throw conflict(`A site can be shared with up to ${MAX_SHARES_PER_SITE} emails`, "too_many_shares");
-    const [row] = await db.insert(siteShares).values({ id: newId("sh"), siteId: site.id, email, role, invitedBy: user.email }).returning();
-    await logActivity(db, site.workspaceId, user.email, `invited ${email} to a page (${role})`, "page", site.id, site.name);
-    if (notify) {
-      try {
-        await sendEmail(c.env, db, {
-          to: email,
-          subject: `${user.email} shared "${site.name}" with you`,
-          text: `${user.email} shared "${site.name}" with you on AgenticPages.\n\nOpen it: ${viewerUrl(c.env, site)}\n\nYou'll confirm your email with a short code the first time.`,
-        });
-      } catch {
-        // The invitation stands without the email.
-      }
-    }
-    return c.json({ share: toShare(row!) }, 201);
+    return c.json({ results }, 200);
   });
 
   api.openapi(updateShare, async (c) => {

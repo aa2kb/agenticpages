@@ -17,7 +17,7 @@ import { sourceAccess } from "./source";
 import type { HostKind } from "../helpers/hosts";
 import type { Bindings } from "../types";
 import { hasVerifiedCertificate } from "../services/domains";
-import { decide, viewerCookie } from "./access";
+import { decide, validInviteSession, viewerCookie } from "./access";
 import { FRAME_TAG, frameScript } from "./frame";
 import { collect, policy, tracker } from "./measure";
 import { recordHit } from "./analytics";
@@ -215,7 +215,7 @@ async function internal(request: Request, env: Bindings, db: Db, site: Site, url
   return plain(env, "not_found");
 }
 
-type EnterClaims = { challenge?: string; t: "enter"; sid: string; em: string; ep: number; exp: number };
+type EnterClaims = { inviteSession?: string; challenge?: string; t: "enter"; sid: string; em: string; ep: number; exp: number };
 
 /**
  * The page viewer's hand-off: the app checked who the reader is and that they may see this page, and signed a
@@ -226,12 +226,13 @@ async function enter(request: Request, env: Bindings, db: Db, site: Site, url: U
   const token = url.searchParams.get("t");
   const claims = env.TOKEN_ENCRYPTION_KEY && token ? await verifyToken<EnterClaims>(env.TOKEN_ENCRYPTION_KEY, token) : null;
   if (!claims || claims.t !== "enter" || claims.sid !== site.id || claims.ep !== site.viewerEpoch || claims.exp < Date.now()) return plain(env, "forbidden");
+  if (claims.inviteSession && !(await validInviteSession(db, site, claims.em, claims.inviteSession))) return plain(env, "forbidden");
   const wanted = url.searchParams.get("to") ?? "/";
   const to = wanted.startsWith("/") && !wanted.startsWith("//") && !wanted.includes("\\") ? wanted : "/";
   await db.insert(viewerActivity).values({ id: newId("va"), email: claims.em, siteId: site.id });
   return new Response(null, {
     status: 302,
-    headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", "set-cookie": await viewerCookie(env, request, site, claims.em, claims.challenge) },
+    headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", "set-cookie": await viewerCookie(env, request, site, claims.em, claims.challenge, claims.inviteSession) },
   });
 }
 

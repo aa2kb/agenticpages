@@ -12,22 +12,24 @@ Background and walkthroughs: [Access guide](/docs/access). Every command also ta
 Choose who can open a page: private, workspace, domain, gated or public.
 
 ```sh
-agenticpages sites access <site> <level> [flags]
+agenticpages sites access <site> [level] [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
-| `<level>` | private (invited people and folder members), workspace (every member), domain (everyone at the work domain), gated (anyone who verifies an email) or public (anyone with the link). |
+| `[level]` | private (invited people and folder members), workspace (every member), domain (everyone at the work domain), gated (anyone who verifies an email) or public (anyone with the link). |
 
 | Flag | Description |
 | --- | --- |
+| `--[no-]comments` | Allow comments on this page. Use --no-comments to turn them off without changing access. |
 | `--audience-role <view\|comment>` | What that audience may do. Default: unchanged. |
 | `--comment-visibility <all\|own\|workspace>` | Who sees comments on this page; workspace follows the workspace setting. |
 
 Examples:
 
 ```sh
+agenticpages sites access my-portfolio --no-comments
 agenticpages sites access my-portfolio workspace --audience-role comment
 agenticpages sites access my-portfolio public --comment-visibility own
 ```
@@ -48,6 +50,29 @@ Examples:
 
 ```sh
 agenticpages shares list my-portfolio
+```
+
+## `agenticpages shares send`
+
+Send or resend a one-use link to each visitor. Existing roles stay unchanged.
+
+```sh
+agenticpages shares send <site> <emails...> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<site>` | Site id (st_...) or its address, e.g. my-site. |
+| `<emails...>` | Up to 50 emails, separated by spaces, commas or semicolons. |
+
+| Flag | Description |
+| --- | --- |
+| `--role <view\|comment>` | Role for new visitors. Default comment. |
+
+Examples:
+
+```sh
+agenticpages shares send my-portfolio friend@example.com colleague@example.com
 ```
 
 ## `agenticpages shares add`
