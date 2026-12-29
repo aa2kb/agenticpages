@@ -29,7 +29,7 @@ const viewer=document.querySelector('iframe'), app=${JSON.stringify(app)};
 const path=()=>location.pathname+location.search+location.hash;
 viewer.src=app+'/viewer/${encodeURIComponent(site.subdomain)}#'+new URLSearchParams({proof:'${proof}',path:path()});
 addEventListener('message',e=>{
-  if(e.source!==viewer.contentWindow||e.origin!==app||e.data?.type!=='ap:viewer-location')return;
+  if(e.source!==viewer.contentWindow||e.origin!==app||!['ap:location','ap:viewer-location'].includes(e.data?.type))return;
   const p=e.data.path;
   if(typeof p!=='string'||!p.startsWith('/')||p.startsWith('//')||new URL(p,location.href).origin!==location.origin)return;
   if(p!==path())history.replaceState(null,'',p);

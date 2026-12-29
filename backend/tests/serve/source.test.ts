@@ -63,18 +63,18 @@ it("keeps approved aliases on the canonical viewer and isolates asset URLs", asy
     expect(shell.text).not.toContain("secret drawing");
     expect(shell.text).not.toContain(source);
     const proof = shell.text.match(/proof:'([^']+)'/)![1];
-    return "/api/view/acme?path=/assets/logo.svg&proof=" + proof;
+    return () => h.call("GET", "/api/view/acme?path=/assets/logo.svg", { headers: { "X-AP-Viewer-Proof": proof } });
   };
   const primaryRequest = await read(primary);
   expect((await fetchHost(h, custom, "/nested/?abc=1", { headers: top })).headers.get("location")).toBe(
     "https://" + primary + "/nested/?abc=1",
   );
-  expect((await h.call("GET", primaryRequest)).status).toBe(200);
+  expect((await primaryRequest()).status).toBe(200);
   const plain = await h.call("GET", "/api/view/acme");
   expect(plain.data.frameUrl).toBeNull();
   expect(plain.data.page.viewerUrl).toBe("https://" + primary);
-  expect((await h.call("GET", "/api/view/acme?proof=wrong")).status).toBe(404);
-  const embedded = await h.call("GET", primaryRequest);
+  expect((await h.call("GET", "/api/view/acme", { headers: { "X-AP-Viewer-Proof": "wrong" } })).status).toBe(404);
+  const embedded = await primaryRequest();
   expect(embedded.data.page.viewerUrl).toBe("https://" + primary);
   const ticket = new URL(embedded.data.frameUrl);
   expect(ticket.hostname).toBe(source);
@@ -101,10 +101,11 @@ it.each(["domain", "workspace"] as const)("revokes %s access on the next asset r
       .values({ id: "membership", workspaceId: "test-workspace", email: user.email, userId: user.id, status: "active" });
   const shell = await fetchHost(h, primary, "/", { headers: top });
   const proof = shell.text.match(/proof:'([^']+)'/)![1];
-  const endpoint = "/api/view/acme?proof=" + proof;
-  expect((await h.call("GET", endpoint)).data.access).toBe("sign_in");
-  expect((await h.call("GET", endpoint, { key: outsider.key })).data.access).toBe("forbidden");
-  const view = await h.call("GET", endpoint, { key });
+  const endpoint = "/api/view/acme";
+  const headers = { "X-AP-Viewer-Proof": proof };
+  expect((await h.call("GET", endpoint, { headers })).data.access).toBe("sign_in");
+  expect((await h.call("GET", endpoint, { headers, key: outsider.key })).data.access).toBe("forbidden");
+  const view = await h.call("GET", endpoint, { headers, key });
   expect(view.data.access).toBe("allow");
   const url = new URL(view.data.frameUrl);
   const init = await fetchHost(h, source, url.pathname + url.search, { headers: frame });
@@ -114,7 +115,7 @@ it.each(["domain", "workspace"] as const)("revokes %s access on the next asset r
   if (access === "workspace") await h.db.delete(workspaceMembers);
   else await h.db.update(workspaces).set({ domainSharing: false });
   expect((await open()).status).toBe(404);
-  expect((await h.call("GET", endpoint, { key })).data.frameUrl).toBeNull();
+  expect((await h.call("GET", endpoint, { headers, key })).data.frameUrl).toBeNull();
   expect(site.id).toBe(view.data.page.id);
 });
 

@@ -146,8 +146,8 @@ const viewPage = defineOp({
     query: z.object({
       path: z.string().max(1024).optional().openapi({ description: "Path inside the page, such as `/pricing`." }),
       track: z.enum(["true", "false"]).optional(),
-      proof:z.string().max(1024).optional().openapi({description:"Only for the embedded viewer."}),
     }),
+    headers: z.object({ "x-ap-viewer-proof": z.string().max(1024).optional().openapi({ description: "Site proof supplied only by the embedded viewer." }) }),
   },
   responses: { 200: jsonResponse(ViewSchema), 404: jsonResponse(z.object({ error: z.object({ code: z.string(), message: z.string() }) }), "No such page") },
 });
@@ -276,7 +276,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     const site = await liveSiteByLabel(c.get("db"), label);
     if (!site) throw notFound("No such page");
     const who = await identify(c);
-    const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/",q.proof ?? c.req.header("X-AP-Viewer-Proof"));
+    const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/", c.req.header("X-AP-Viewer-Proof"));
     if (view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who);
     c.header("cache-control", "private, no-store");
     return c.json(view, 200);
