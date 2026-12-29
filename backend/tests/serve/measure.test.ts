@@ -27,6 +27,7 @@ async function fixture(access: "public" | "gated" = "public") {
     enable,
     send,
     report,
+    metric: (name: string) => h.call("GET", base + "/pages/metrics/" + name + "?ids=" + site.id, { key }),
     directory: () => h.call("GET", base + "/pages?activity=30&view=sites", {key}),
     dashboard: (q: string, k = key) => h.call("GET", base + "/dashboard/traffic?" + q, { key: k }),
     site,
@@ -35,7 +36,7 @@ async function fixture(access: "public" | "gated" = "public") {
   };
 }
 it("limits collection, counts clicked views once and paginates reports", async () => {
-  const { h, enable, send, report, dashboard, directory, view, click } = await fixture();
+  const { h, enable, send, report, dashboard, directory, metric, site, view, click } = await fixture();
   expect((await send(view)).status).toBe(403);
   expect((await enable(true)).status).toBe(200);
   const html = (await fetchHost(h, host)).text;
@@ -52,6 +53,11 @@ it("limits collection, counts clicked views once and paginates reports", async (
   expect(activity).toMatchObject({source:"measured",sessions:1,clickedViews:1,clicks:2,comments:0});
   expect(activity.daily).toHaveLength(30);
   expect(activity.daily.at(-1)).toBe(2);
+  const results = await Promise.all(["daily", "visits", "clicks", "clicked-views"].map(metric));
+  expect(results.map(r => r.data.items)).toEqual([
+    [{ id: site.id, daily: activity.daily }], [{ id: site.id, visits: 1 }],
+    [{ id: site.id, clicks: 2 }], [{ id: site.id, clickedViews: 1, views: 2 }],
+  ]);
   const dash = await dashboard("days=7&limit=3");
   expect(dash.data).toMatchObject({
     source: "measured",
@@ -123,7 +129,7 @@ it("separates fresh sign-ins, verified views and reusing a session", async () =>
 });
 
 it("keeps viewer opens separate, filters sites and fills empty UTC days", async () => {
-  const { h, site, dashboard } = await fixture();
+  const { h, site, dashboard, metric } = await fixture();
   const { pageViewDays, comments } = await import("../../db/schema");
   const day = new Date().toISOString().slice(0, 10);
   await h.db.insert(pageViewDays).values([
@@ -131,6 +137,10 @@ it("keeps viewer opens separate, filters sites and fills empty UTC days", async 
     { siteId: site.id, visitor: "x", known: false, views: 3, day },
   ]);
   await h.db.insert(comments).values({ siteId: site.id, id: "open", authorEmail: "a@example.org", body: "Test" });
+  expect((await metric("visits")).data).toEqual({ source: "viewer", items: [{ id: site.id, visits: 7 }] });
+  expect((await metric("daily")).data.items[0].daily).toEqual([...Array(29).fill(0), 7]);
+  expect((await metric("clicks")).data.items[0].clicks).toBeNull();
+  expect((await metric("clicked-views")).data.items[0]).toEqual({ id: site.id, clickedViews: null, views: null });
   const series = (await dashboard("days=90&limit=100")).data;
   expect(series).toMatchObject({ source: "viewer", previous: null, total: { views: 7, matched: 4, clicks: null } });
   expect(series.items).toHaveLength(90);

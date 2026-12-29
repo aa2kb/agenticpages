@@ -2,7 +2,7 @@
  * Team workspaces end to end: workspaces and invitations, folders and drives, the Pages directory,
  * archive, comments, the viewer with reader sign-in, and the admin insights (docs/features/team-workspaces.md).
  */
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { readerCodes } from "../../db/schema";
 import { sha256Hex } from "../../lib/helpers/hash";
 import { makeHarness } from "../support/helpers";
@@ -78,6 +78,46 @@ describe("workspaces", () => {
 });
 
 describe("pages, folders and stars", () => {
+  it("paginates visible rows first and scopes each independent metric", async () => {
+    const { h, ws, owner, mia, outsider, page } = await team();
+    const hidden = await page(owner.key);
+    const shared = await page(owner.key, { accessLevel: "workspace" });
+    const base = `/api/workspaces/${ws.id}/pages`;
+    const rows = (key: string, query = "") => h.call("GET", base + "/rows?view=sites" + query, { key });
+    expect((await h.call("GET", base + "/rows")).status).toBe(401);
+    expect((await h.call("GET", base + "/metrics/daily?ids=st_probe")).status).toBe(401);
+    expect((await rows(outsider.key)).status).toBe(404);
+    expect((await rows(owner.key, "&limit=101")).status).toBe(400);
+    const queries = vi.spyOn(h.env.DB, "prepare");
+    const first = (await rows(owner.key, "&limit=1")).data;
+    const statements = queries.mock.calls.map(([query]) => query).join(" ");
+    expect(statements).toMatch(/from "sites"/i);
+    expect(statements).not.toMatch(/(?:from|join)\s+"?(?:comments|observations|page_view_days|site_shares|folder_members)\b/i);
+    queries.mockRestore();
+    const second = (await rows(owner.key, "&limit=1&page=2")).data;
+    expect(first.page).toEqual({ total: 2, page: 1, pages: 2, limit: 1 });
+    expect(first.pages[0].id).not.toBe(second.pages[0].id);
+    const mine = (await rows(mia.key)).data;
+    expect(mine.page).toMatchObject({ limit: 25, total: 1 });
+    expect(mine.pages).toMatchObject([{ id: shared.id, role: "comment" }]);
+    for (const field of ["owner", "activity", "commentCount", "openComments", "guestCount", "folderName", "ownerId"])
+      expect(mine.pages[0]).not.toHaveProperty(field);
+    const metric = (key: string, name: string, ids = [hidden.id, shared.id, shared.id]) =>
+      h.call("GET", base + "/metrics/" + name + "?ids=" + ids.join(","), { key });
+    expect((await metric(outsider.key, "guests")).status).toBe(404);
+    expect((await metric(mia.key, "guests")).data.items).toEqual([{ id: shared.id, guestCount: 0 }]);
+    expect((await metric(mia.key, "owners")).data.items).toMatchObject([{ id: shared.id, owner: { email: "owner@acme.com" } }]);
+    for (const name of ["visits", "comments", "clicks", "clicked-views", "daily"])
+      expect((await metric(mia.key, name)).data.items).toEqual([]);
+    const ids = [shared.id, ...Array.from({ length: 99 }, (_, n) => "st_" + n)];
+    expect((await metric(owner.key, "comments", ids)).data.items).toEqual([{ id: shared.id, comments: 0 }]);
+    expect((await metric(owner.key, "guests", [...ids, hidden.id])).status).toBe(400);
+    expect((await metric(owner.key, "guests", ["", "x"])).status).toBe(400);
+    expect((await metric(owner.key, "everything")).status).toBe(400);
+    await h.call("PATCH", "/api/workspaces/" + ws.id, { key: owner.key, json: { analyticsEnabled: false } });
+    expect((await metric(owner.key, "daily", [shared.id])).data).toEqual({ source: "off", items: [{ id: shared.id, daily: null }] });
+  });
+
   it("makes new pages private to their owner", async () => {
     const { h, ws, owner, mia, page } = await team();
     const p = await page(owner.key, { name: "Q3 review" });
@@ -123,6 +163,8 @@ describe("pages, folders and stars", () => {
     const share = await h.call("POST", `/api/folders/${drive.id}/members`, { key: owner.key, json: { email: "mia@acme.com", role: "viewer" } });
     expect(share.status).toBe(201);
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`, { key: mia.key })).data.access).toBe("allow");
+    const driveRows = (key: string) => h.call("GET", `/api/workspaces/${ws.id}/pages/rows?folder=${inner.data.folder.id}`, { key });
+    expect((await driveRows(mia.key)).data.pages).toMatchObject([{ id: p.id, role: "view" }]);
     const shared = await h.call("GET", `/api/workspaces/${ws.id}/pages?view=shared-with-me`, { key: mia.key });
     expect([...shared.data.folders.map((f: any) => f.id), ...shared.data.pages.map((x: any) => x.id)]).toContain(drive.id);
 
@@ -135,6 +177,8 @@ describe("pages, folders and stars", () => {
     const p = await page(owner.key, { name: "Starred one" });
     await page(owner.key, { name: "Plain one" });
     expect((await h.call("PUT", "/api/stars", { key: owner.key, json: { type: "page", id: p.id } })).status).toBe(200);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/pages/rows?view=starred`, { key: owner.key })).data.pages)
+      .toMatchObject([{ id: p.id, starred: true }]);
     const starred = await h.call("GET", `/api/workspaces/${ws.id}/pages?view=starred`, { key: owner.key });
     expect(starred.data.pages.map((x: any) => x.id)).toEqual([p.id]);
     expect((await h.call("DELETE", `/api/stars/page/${p.id}`, { key: owner.key })).status).toBe(200);
@@ -147,6 +191,8 @@ describe("pages, folders and stars", () => {
     expect((await h.call("POST", `/api/sites/${p.id}/archive`, { key: owner.key })).status).toBe(200);
     const all = await h.call("GET", `/api/workspaces/${ws.id}/pages`, { key: owner.key });
     expect(all.data.pages.map((x: any) => x.id)).not.toContain(p.id);
+    expect((await h.call("GET", `/api/workspaces/${ws.id}/pages/rows?view=archive`, { key: owner.key })).data.pages)
+      .toMatchObject([{ id: p.id }]);
     const archive = await h.call("GET", `/api/workspaces/${ws.id}/pages?view=archive`, { key: owner.key });
     expect(archive.data.pages.map((x: any) => x.id)).toContain(p.id);
     expect((await h.call("GET", `/api/view/${p.subdomain}?track=false`)).status).toBe(404);
@@ -240,10 +286,14 @@ describe("comments", () => {
     expect(forMia.data.threads[0].replies).toHaveLength(1);
     const forOwner = await h.call("GET", `/api/sites/${p.id}/comments`, { key: owner.key });
     expect(forOwner.data.threads).toHaveLength(2);
+    const badge = async (key: string) => (await h.call("GET", `/api/workspaces/${ws.id}/pages/metrics/open-comments?ids=${p.id}`, { key })).data.items[0];
+    expect(await badge(mia.key)).toEqual({ id: p.id, openComments: 1, commentCount: 2 });
+    expect(await badge(owner.key)).toEqual({ id: p.id, openComments: 2, commentCount: 3 });
 
     expect((await h.call("PATCH", `/api/comments/${id}`, { key: owner.key, json: { resolved: true } })).data.thread.resolved).toBe(true);
     expect((await h.call("GET", `/api/sites/${p.id}/comments?status=open`, { key: mia.key })).data.threads).toHaveLength(0);
 
+    expect(await badge(mia.key)).toMatchObject({ openComments: 0, commentCount: 2 });
     const inbox = await h.call("GET", `/api/workspaces/${ws.id}/comments?filter=all`, { key: owner.key });
     expect(inbox.status).toBe(200);
     expect(inbox.data.groups[0].page.id).toBe(p.id);

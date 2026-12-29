@@ -7,6 +7,52 @@ description: "CLI commands to browse pages, open a page, read your dashboard, or
 
 Every command also takes the [global flags](/docs/cli#global-flags).
 
+## `agenticpages pages rows`
+
+List lightweight page rows without metrics.
+
+```sh
+agenticpages pages rows [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--view <view>` | all (default drive), sites (all drives), starred or archive. |
+| `--folder <id>` | Folder or drive in the all view. |
+| `--page <n>` | Page number, starting at 1. |
+| `--limit <n>` | Rows per page, 1 to 100. Default 25. |
+
+Examples:
+
+```sh
+agenticpages pages rows --view sites
+agenticpages pages rows --view starred --limit 10
+```
+
+## `agenticpages pages metrics`
+
+Read one metric for up to 100 page IDs.
+
+```sh
+agenticpages pages metrics <metric> <ids> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<metric>` | visits, comments, clicks, clicked-views, daily, open-comments, guests or owners. |
+| `<ids>` | Comma-separated page IDs from pages rows. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+
+Examples:
+
+```sh
+agenticpages pages metrics daily st_a1b2c3d4e5f6g7h8
+```
+
 ## `agenticpages pages list`
 
 Browse pages and folders: all, starred, archive or shared.

@@ -2,7 +2,7 @@
  * The Pages directory, folders and drives, stars and the dashboard (docs/features/team-workspaces.md).
  * Folders and pages show together, folders first. A drive is a shared top-level folder that can hold folders.
  */
-import { and, count, desc, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, desc, eq, inArray, isNotNull, isNull, ne, or, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { comments, folderMembers, folders, pageViewDays, pageVisits, siteShares, sites, stars, users, workspaceMembers, type Folder, type Site, type User } from "../../db/schema";
@@ -11,13 +11,14 @@ import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { defaultDrive, ensureDrive, joinDrive } from "../services/drives";
 import { newId } from "../helpers/ids";
-import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../helpers/schemas";
 import { atLeast, folderRole, loadAccess, roleFor, type AccessCtx, type PageRole } from "../services/permissions";
 import { requirePage, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/siteviews";
 import { displayName, logActivity, resolveWorkspace, wsParam, type WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
+import { pageCounts, pageMetric } from "../services/page-metrics";
 import { directoryActivity, siteActivity } from "../services/directory-activity";
 
 const Role = z.enum(["view", "comment", "edit", "manage"]);
@@ -103,6 +104,55 @@ const listPages = defineOp({
     ),
   },
 });
+
+const PageRow = z.object(PageItemSchema.omit({
+  activity: true, owner: true, folderName: true, guestCount: true, commentCount: true, openComments: true,
+}).shape).openapi("PageRow");
+const listPageRows = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/pages/rows", operationId: "listPageRows",
+  summary: "List page rows without activity or related records",
+  description: "Newest updates first. Use sites across drives, all within a folder or the primary drive, starred or archive.",
+  tags: ["Pages"], access: "user", cli: "pages rows", cliExample: "agenticpages pages rows --view sites",
+  request: { params: wsParam, query: PageQuery.extend({
+    limit: z.coerce.number().int().min(1).max(100).default(25),
+    view: z.enum(["sites", "all", "archive", "starred"]).default("all"),
+    folder: z.string().min(1).max(64).optional(),
+  }) },
+  responses: { 200: jsonResponse(z.object({ pages: z.array(PageRow), page: PageMetaSchema })) },
+});
+
+const metricNumber = z.number().int().nullable();
+const item = z.object({ id: z.string() });
+const metricItem = z.union([
+  item.extend({ visits: metricNumber }), item.extend({ comments: metricNumber }),
+  item.extend({ clicks: metricNumber }), item.extend({ views: metricNumber, clickedViews: metricNumber }),
+  item.extend({ daily: z.array(z.number().int()).length(30).nullable() }),
+  item.extend({ openComments: metricNumber, commentCount: metricNumber }),
+  item.extend({ guestCount: metricNumber }), item.extend({ owner: Person }),
+]);
+const getPageMetric = defineOp({
+  method: "get", path: "/api/workspaces/{ws}/pages/metrics/{metric}", operationId: "getPageMetric",
+  summary: "Read one metric for a batch of pages",
+  description: "Activity covers 30 UTC days including today and requires edit access. Visits count measured sessions for admins with detailed analytics, otherwise viewer opens. Clicks and clicked views require measurement. Daily views run oldest first. Open comments counts visible unresolved threads and includes a separate total of comments and replies across all dates. Unavailable numbers are null. Inaccessible pages are omitted.",
+  tags: ["Pages"], access: "user", cli: "pages metrics", cliExample: "agenticpages pages metrics daily st_a1b2c3d4e5f6g7h8",
+  request: {
+    params: wsParam.extend({ metric: pageMetric.openapi({ param: { name: "metric", in: "path" } }) }),
+    query: z.object({ ids: z.string().max(6499).regex(/^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,99}$/)
+      .openapi({ description: "One to 100 comma-separated page IDs." }) }),
+  },
+  responses: { 200: jsonResponse(z.object({ source: siteActivity.shape.source, items: z.array(metricItem) })) },
+});
+
+const accessFields = {
+  id: sites.id, ownerId: sites.ownerId, status: sites.status, workspaceId: sites.workspaceId,
+  accessLevel: sites.accessLevel, audienceRole: sites.audienceRole, folderId: sites.folderId, archivedAt: sites.archivedAt,
+};
+const rowFields = {
+  ...accessFields, name: sites.name, subdomain: sites.subdomain, kind: sites.kind, source: sites.source,
+  activeVersion: sites.activeVersion, createdAt: sites.createdAt, updatedAt: sites.updatedAt,
+};
+const values = (ids: string[]) => sql`(select value from json_each(${JSON.stringify(ids)}))`;
+const activitySource = (ws: WsAccess) => !ws.workspace.analyticsEnabled ? "off" : ws.admin && ws.workspace.detailedAnalytics ? "measured" : "viewer";
 
 const getDashboard = defineOp({
   method: "get", path: "/api/workspaces/{ws}/dashboard", operationId: "getDashboard", summary: "Your dashboard", description: "Your numbers, pages to continue, recent comments and what was shared with you.",
@@ -217,6 +267,17 @@ async function pageBatch(c: Context<AppEnv>, rows: Array<{ site: Site; role: Pag
   const st = await db.select({ id: stars.itemId }).from(stars).where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, "page"), inArray(stars.itemId, ids)));
   const starred = new Set(st.map((s) => s.id));
   return rows.map(({ site: s, role }) => ({
+    ...pageRow(c, s, role, starred.has(s.id)),
+    folderName: s.folderId ? folderName.get(s.folderId) ?? null : null,
+    owner: person(owners.get(s.ownerId), s.ownerId),
+    guestCount: guests.get(s.id) ?? 0,
+    commentCount: Number(counts.get(s.id)?.n ?? 0),
+    openComments: Number(counts.get(s.id)?.open ?? 0),
+  }));
+}
+
+function pageRow(c: Context<AppEnv>, s: Pick<Site, keyof typeof rowFields>, role: PageRole, starred: boolean) {
+  return {
     id: s.id,
     name: s.name,
     // Keep older clients compatible without deriving artwork from site details.
@@ -227,20 +288,15 @@ async function pageBatch(c: Context<AppEnv>, rows: Array<{ site: Site; role: Pag
     kind: s.kind,
     source: s.source,
     folderId: s.folderId,
-    folderName: s.folderId ? folderName.get(s.folderId) ?? null : null,
-    owner: person(owners.get(s.ownerId), s.ownerId),
     accessLevel: s.accessLevel,
     audienceRole: s.audienceRole,
-    guestCount: guests.get(s.id) ?? 0,
-    commentCount: Number(counts.get(s.id)?.n ?? 0),
-    openComments: Number(counts.get(s.id)?.open ?? 0),
-    starred: starred.has(s.id),
+    starred,
     role: role as Exclude<PageRole, "none">,
     activeVersion: s.activeVersion,
     archivedAt: s.archivedAt?.toISOString() ?? null,
     createdAt: s.createdAt.toISOString(),
     updatedAt: s.updatedAt.toISOString(),
-  }));
+  };
 }
 
 async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
@@ -272,6 +328,32 @@ async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
 async function accessFor(c: Context<AppEnv>, ws: WsAccess) {
   const user = c.get("user");
   return loadAccess(c.get("db"), ws.workspace, { userId: user.id, email: user.email });
+}
+
+// resolveWorkspace already established active membership. Load just the grants
+// needed by roleFor, in parallel, with no per-page membership lookups.
+async function directoryAccess(c: Context<AppEnv>, ws: WsAccess, ids?: string[]): Promise<AccessCtx | null> {
+  if (ws.admin) return null;
+  const db = c.get("db");
+  const userId = c.get("user").id;
+  const email = c.get("user").email.toLowerCase();
+  const [tree, grants] = await Promise.all([
+    db.select({ id: folders.id, parent: folders.parentId, owner: folders.ownerId, role: folderMembers.role })
+      .from(folders).leftJoin(folderMembers, and(eq(folderMembers.folderId, folders.id), eq(folderMembers.userId, userId)))
+      .where(eq(folders.workspaceId, ws.workspace.id)),
+    db.select({ id: siteShares.siteId, role: siteShares.role }).from(siteShares).innerJoin(sites, eq(sites.id, siteShares.siteId))
+      .where(and(eq(sites.workspaceId, ws.workspace.id), eq(siteShares.email, email),
+        ids ? sql`${siteShares.siteId} in ${values(ids)}` : undefined)),
+  ]);
+  const folderRoles: AccessCtx["folderRoles"] = new Map();
+  for (const f of tree) {
+    if (f.owner === userId || f.role === "editor") folderRoles.set(f.id, "edit");
+    else if (f.role === "viewer") folderRoles.set(f.id, "view");
+  }
+  return {
+    workspace: ws.workspace, wsRole: ws.role, userId, email, platformAdmin: false, folderRoles,
+    folderParents: new Map(tree.map(f => [f.id, f.parent])), shareRoles: new Map(grants.map(g => [g.id, g.role])),
+  };
 }
 
 async function loadFolder(c: Context<AppEnv>, id: string, min: PageRole) {
@@ -311,6 +393,74 @@ const join = defineOp({
   cli:"drives join", cliExample:"agenticpages drives join dr_ws_example", request:{params:wsParam.extend({id:idParam("id")})}, responses:{200:jsonResponse(OkSchema)}
 });
 export function registerPages(api: OpenAPIHono<AppEnv>) {
+  api.openapi(listPageRows, async c => {
+    const { view, folder, page, limit } = c.req.valid("query");
+    const ws = await resolveWorkspace(c, c.req.valid("param").ws);
+    const db = c.get("db");
+    const user = c.get("user");
+    const wid = ws.workspace.id;
+    const ctx = await directoryAccess(c, ws);
+    const visible = ctx ? [...ctx.folderParents.keys()].filter(id => folderRole(ctx, id) !== "none") : [];
+    if (folder) {
+      const valid = ctx ? visible.includes(folder) : (await db.select({ id: folders.id }).from(folders)
+        .where(and(eq(folders.workspaceId, wid), eq(folders.id, folder))).limit(1)).length;
+      if (!valid) throw notFound("No such folder");
+    }
+    const starred = sql<number>`exists (select 1 from stars where user_id=${user.id} and item_type='page' and item_id=${sites.id})`;
+    // Apply membership before LIMIT and COUNT. All non-private audiences include active workspace members.
+    const archive = view === "archive";
+    const allowed = ctx ? or(
+      eq(sites.ownerId, user.id),
+      sql`${sites.folderId} in ${values(archive ? visible.filter(id => folderRole(ctx, id) === "edit") : visible)}`,
+      archive ? undefined : or(ne(sites.accessLevel, "private"), sql`${sites.id} in ${values([...ctx.shareRoles.keys()])}`),
+    ) : undefined;
+    const drive = folder ? eq(sites.folderId, folder) : or(
+      isNull(sites.folderId), eq(sites.folderId, defaultDrive(wid)),
+      ctx ? sql`${sites.folderId} not in ${values(visible)}` : undefined,
+    );
+    const where = and(eq(sites.workspaceId, wid), eq(sites.status, "active"), allowed,
+      archive ? isNotNull(sites.archivedAt) : isNull(sites.archivedAt),
+      view === "starred" ? starred : undefined, view === "all" ? drive : undefined);
+    const [rows, [total]] = await Promise.all([
+      db.select({ ...rowFields, starred }).from(sites).where(where)
+        .orderBy(desc(sites.updatedAt), sites.id).limit(limit).offset((page - 1) * limit),
+      db.select({ n: count() }).from(sites).where(where),
+    ]);
+    const pages = rows.flatMap(s => {
+      const role = ctx ? roleFor(ctx, s) : "manage";
+      return role === "none" ? [] : [pageRow(c, s, role, Boolean(s.starred))];
+    });
+    return c.json({ pages, page: pageMeta(total!.n, page, limit) }, 200);
+  });
+
+  api.openapi(getPageMetric, async c => {
+    const { ws: ref, metric } = c.req.valid("param");
+    const requested = [...new Set(c.req.valid("query").ids.split(","))];
+    const ws = await resolveWorkspace(c, ref);
+    const db = c.get("db");
+    const source = activitySource(ws);
+    const [rows, ctx] = await Promise.all([
+      db.select(accessFields).from(sites).where(and(eq(sites.workspaceId, ws.workspace.id),
+        eq(sites.status, "active"), sql`${sites.id} in ${values(requested)}`)),
+      directoryAccess(c, ws, requested),
+    ]);
+    const allowed = rows.map(site => ({ site, role: ctx ? roleFor(ctx, site) : "manage" as const }))
+      .filter(r => r.role !== "none");
+    const editors = allowed.filter(r => atLeast(r.role, "edit")).map(r => r.site.id);
+    if (metric === "owners") {
+      if (!allowed.length) return c.json({ source, items: [] }, 200);
+      const people = await db.select({ id: users.id, email: users.email, firstName: users.firstName,
+        lastName: users.lastName, profileImageUrl: users.profileImageUrl }).from(users)
+        .where(sql`${users.id} in ${values(allowed.map(r => r.site.ownerId))}`);
+      const owners = new Map(people.map(u => [u.id, u]));
+      const items = allowed.map(({ site }) => ({ id: site.id, owner: person(owners.get(site.ownerId), site.ownerId) }));
+      return c.json({ source, items }, 200);
+    }
+    const ids = metric === "guests" || metric === "open-comments" ? allowed.map(r => r.site.id) : editors;
+    const items = ids.length ? await pageCounts(c.env.DB, ws.workspace, metric, ids, editors, source, c.get("user").email.toLowerCase()) : [];
+    return c.json({ source, items }, 200);
+  });
+
   api.openapi(listDrives, async c => {
     const ws = await resolveWorkspace(c,c.req.valid("param").ws);
     const db = c.get("db");
@@ -403,7 +553,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const folder = open ? (await folderItems(c, ctx, [open]))[0]! : null;
     if (q.activity) {
       const scope = outPages.filter(p => atLeast(p.role, "edit")).map(p => p.id);
-      const source = !ws.workspace.analyticsEnabled ? "off" : ws.admin && ws.workspace.detailedAnalytics ? "measured" : "viewer";
+      const source = activitySource(ws);
       const map = await directoryActivity(c.env.DB, ws.workspace.id, scope, source);
       return c.json({folder, breadcrumb, folders:outFolders, pages:outPages.map(p => ({...p, activity:map.get(p.id)}))},200);
     }

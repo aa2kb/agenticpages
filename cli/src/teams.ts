@@ -259,6 +259,45 @@ export const TEAM_COMMANDS: Command[] = [
 
   // --- pages directory ---
   {
+    path: "pages rows", summary: "List lightweight page rows without metrics.", ops: ["listPageRows"], args: [],
+    flags: [
+      wsFlag,
+      { name: "view", type: "string", value: "<view>", description: "all (default drive), sites (all drives), starred or archive." },
+      { name: "folder", type: "string", value: "<id>", description: "Folder or drive in the all view." },
+      { name: "page", type: "number", value: "<n>", description: "Page number, starting at 1." },
+      { name: "limit", type: "number", value: "<n>", description: "Rows per page, 1 to 100. Default 25." },
+    ],
+    examples: ["agenticpages pages rows --view sites", "agenticpages pages rows --view starred --limit 10"],
+    async run(ctx) {
+      const res = await ctx.api.request<{ pages: Pick<PageItem, "id" | "name" | "role" | "updatedAt">[]; page: { page: number; pages: number } }>(
+        "GET", `/api/workspaces/${ws(ctx)}/pages/rows`, {
+          query: { view: ctx.str("view"), folder: ctx.str("folder"), page: ctx.num("page"), limit: ctx.num("limit") },
+        });
+      ctx.out.data(res, () => res.pages.length
+        ? table(["ID", "NAME", "ROLE", "UPDATED"], res.pages.map(p => [p.id, p.name, p.role, when(p.updatedAt)]), ctx.out.style)
+          + `\nPage ${res.page.page} of ${res.page.pages}`
+        : none(ctx, "No pages."), () => res.pages.map(p => p.id).join("\n"));
+    },
+  },
+  {
+    path: "pages metrics", summary: "Read one metric for up to 100 page IDs.", ops: ["getPageMetric"],
+    args: [
+      { name: "metric", required: true, description: "visits, comments, clicks, clicked-views, daily, open-comments, guests or owners." },
+      { name: "ids", required: true, description: "Comma-separated page IDs from pages rows." },
+    ],
+    flags: [wsFlag], examples: ["agenticpages pages metrics daily st_a1b2c3d4e5f6g7h8"],
+    async run(ctx) {
+      const res = await ctx.api.request<{ source: string; items: Array<{ id: string } & Record<string, unknown>> }>(
+        "GET", `/api/workspaces/${ws(ctx)}/pages/metrics/${enc(ctx.arg("metric"))}`, { query: { ids: ctx.arg("ids") } });
+      ctx.out.data(res, () => {
+        if (!res.items.length) return none(ctx, "No accessible pages for this metric.");
+        const fields = Object.keys(res.items[0]!).filter(key => key !== "id");
+        const value = (key: string, v: unknown) => v == null ? "-" : key === "owner" ? who(v as Person) : String(v);
+        return table(["ID", ...fields], res.items.map(row => [row.id, ...fields.map(k => value(k, row[k]))]), ctx.out.style);
+      });
+    },
+  },
+  {
     path: "pages list", summary: "Browse pages and folders: all, starred, archive or shared.", ops: ["listPages"], args: [],
     flags: [
       wsFlag,
