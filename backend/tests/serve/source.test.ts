@@ -70,6 +70,8 @@ it("keeps approved aliases on the canonical viewer and isolates asset URLs", asy
   const read = async (parent: string) => {
     const shell = await fetchHost(h, parent, "/assets/logo.svg?ap_raw=1", { headers: top });
     expect(shell.text).toContain("/viewer/acme");
+    expect(shell.text).toContain('rel="icon" href="data:image/svg+xml,');
+    expect(shell.headers.get("content-security-policy")).toContain("img-src data:;");
     expect(shell.text).not.toContain("secret drawing");
     expect(shell.text).not.toContain(source);
     const proof = shell.text.match(/proof:'([^']+)'/)![1];

@@ -3,20 +3,21 @@
  * Inline CSS and inline SVG only, no external requests. Light and dark follow the visitor's system setting.
  */
 
-import { MARK } from "../brand/brand";
+import { BRAND_ACCENT, BRAND_INK, MARK, markBody } from "../brand/brand";
 
 export const escapeHtml = (s: string) =>
   s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
 
-const LOGO = `<svg class="logo" viewBox="${MARK.viewBox}" width="36" height="36" role="img" aria-label="AgenticPages" focusable="false"><path fill="currentColor" fill-rule="evenodd" d="${MARK.d}"/></svg>`;
+const LOGO = `<svg class="logo" viewBox="${MARK.viewBox}" width="36" height="36" role="img" aria-label="AgenticPages" focusable="false">${markBody()}</svg>`;
 
 const CSS = `
-:root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--card:#fff;--line:#e7e5e4;--accent:#4f46e5;--accent-fg:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--fg:#fafaf9;--muted:#a8a29e;--card:#1c1917;--line:#292524;--accent:#818cf8;--accent-fg:#0c0a09}}
+:root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--card:#fff;--line:#e7e5e4;--accent:${BRAND_INK};--accent-fg:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--fg:#fafaf9;--muted:#a8a29e;--card:#1c1917;--line:#292524;--accent:${BRAND_ACCENT};--accent-fg:${BRAND_INK}}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px 28px}
-.logo{color:var(--fg);display:block;margin-bottom:18px}
+.logo{display:block;margin-bottom:18px}
+@media (prefers-color-scheme:dark){.logo>rect{fill:#fff}.logo>g>g{fill:${BRAND_INK}}}
 h1{font-size:1.35rem;line-height:1.25;margin:0 0 8px}
 p{margin:0 0 16px;color:var(--muted)}
 label{display:block;font-size:.875rem;font-weight:600;margin-bottom:6px}
@@ -34,9 +35,9 @@ button[disabled]{opacity:.6;cursor:default}
 
 type PageOptions = { title: string; body: string; nonce?: string; script?: string };
 
-function layout({ title, body, nonce, script }: PageOptions): string {
+export function pageLayout({ title, body, nonce, script }: PageOptions): string {
   return `<!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style>${CSS}</style></head>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style${nonce ? ` nonce="${nonce}"` : ""}>${CSS}</style></head>
 <body><main>${LOGO}${body}</main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`;
 }
 
@@ -58,7 +59,7 @@ export const errorStatus = (kind: ErrorKind) => ERRORS[kind].status;
 
 export function errorPage(kind: ErrorKind, baseUrl: string): string {
   const e = ERRORS[kind];
-  return layout({ title: e.title, body: `<h1>${e.heading}</h1><p>${e.message}</p>${MADE_WITH(baseUrl)}` });
+  return pageLayout({ title: e.title, body: `<h1>${e.heading}</h1><p>${e.message}</p>${MADE_WITH(baseUrl)}` });
 }
 
 /** The sign-in page for gated and private sites. Talks to /__ap/gate/* on the same host. */
@@ -91,7 +92,7 @@ $("again").addEventListener("click",()=>{$("code-form").hidden=true;$("email-for
 <form id="email-form" novalidate><label for="email">Email</label><input id="email" type="email" autocomplete="email" required placeholder="you@example.com"><button type="submit">Send code</button></form>
 <form id="code-form" hidden novalidate><p>We sent a code to <strong id="sent-to"></strong>. It works for 10 minutes.</p><label for="code">6-digit code</label><input id="code" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" required><button type="submit">Open page</button><br><button type="button" id="again" class="link">Use a different email</button></form>
 <p id="status" class="status" role="status" aria-live="polite"></p>${MADE_WITH(opts.baseUrl)}`;
-  return layout({ title: `Sign in: ${opts.siteName}`, body, nonce: opts.nonce, script });
+  return pageLayout({ title: `Sign in: ${opts.siteName}`, body, nonce: opts.nonce, script });
 }
 
 /** Wrapper that shows a PowerPoint file in Microsoft's viewer. The file link is signed and short-lived. */

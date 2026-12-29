@@ -1,4 +1,5 @@
 import type { Site } from "../../db/schema";
+import { faviconSvg } from "../brand/brand";
 import { randomSecret } from "../helpers/ids";
 import { signToken, verifyToken } from "../helpers/hash";
 import type { Bindings } from "../types";
@@ -6,6 +7,9 @@ import type { Bindings } from "../types";
 export function usesSource(env: Pick<Bindings, "SOURCE_SITES">, label: string) {
   return !!env.SOURCE_SITES?.split(",").includes(label);
 }
+
+// Embed our tab icon without fetching anything from the page owner's files.
+const icon = "data:image/svg+xml," + encodeURIComponent(faviconSvg());
 
 type Shell = { t: "viewer-shell"; sid: string; host: string; ep: number; exp: number };
 
@@ -23,7 +27,7 @@ export async function viewerShell(request: Request, env: Bindings, site: Site) {
     exp: Date.now() + 30 * 60_000,
   } satisfies Shell);
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>AgenticPages</title><style nonce="${nonce}">html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block}</style></head>
+<title>AgenticPages</title><link rel="icon" href="${icon}"><style nonce="${nonce}">html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe allow="fullscreen; clipboard-write" title="AgenticPages"></iframe><script nonce="${nonce}">
 const viewer=document.querySelector('iframe'), app=${JSON.stringify(app)};
 const path=()=>location.pathname+location.search+location.hash;
@@ -42,7 +46,7 @@ addEventListener('message',e=>{
       "cache-control": "private, no-store",
       "referrer-policy": "origin",
       "x-content-type-options": "nosniff",
-      "content-security-policy": `default-src 'none'; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; frame-src ${app}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`,
+      "content-security-policy": `default-src 'none'; img-src data:; base-uri 'none'; object-src 'none'; frame-ancestors 'none'; frame-src ${app}; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'`,
     },
   });
 }

@@ -23,6 +23,8 @@ describe("gated site", () => {
     const page = await fetchHost(h, HOST, "/", { headers: { accept: "text/html" } });
     expect(page.status).toBe(401);
     expect(page.text).toContain("Demo site");
+    expect(page.text).toContain('viewBox="0 0 512 512"');
+    expect(page.text).toContain('fill="#FF5C35"');
     expect(page.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[^']+'/);
     expect(page.headers.get("cache-control")).toBe("no-store");
     expect(page.text).not.toContain("hello");

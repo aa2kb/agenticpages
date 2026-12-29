@@ -37,6 +37,10 @@ describe("personal email links", () => {
     expect(JSON.stringify(await h.db.select().from(pageInvites))).not.toContain(secret());
     const landing = await h.call("GET", path);
     expect(landing.status).toBe(200);
+    const nonce = landing.headers.get("content-security-policy")!.match(/style-src 'nonce-([^']+)'/)![1];
+    expect(landing.data).toContain(`<style nonce="${nonce}">`);
+    expect(landing.data).toContain('fill="#FF5C35"');
+    expect(landing.data).not.toMatch(/<(img|link) |<script [^>]*src=/);
     expect(landing.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
     expect(landing.headers.get("referrer-policy")).toBe("no-referrer");
     expect((await h.call("POST", path, { json: { token: secret() } })).status).toBe(403);
