@@ -26,14 +26,15 @@ export async function createVersion(db: Db, site: Site, createdBy: string, empty
   const id = newId("vr");
   const [created] = await db
     .insert(versions)
-    .values({ id, siteId: site.id, version: (last?.version ?? -1) + 1, createdBy, defaultPage: source?.defaultPage ?? null })
+    .values({ id, siteId: site.id, version: (last?.version ?? -1) + 1, createdBy, defaultPage: source?.defaultPage ?? null,
+      draftBase: source && source.version === site.activeVersion ? source.version : null })
     .onConflictDoNothing()
     .returning();
   if (!created) throw conflict("Another edit just started. Try again.");
   if (source) {
     // Copy the file rows in one statement. The bytes in R2 are shared, never copied.
-    await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at)
-      select 'fl_' || lower(hex(randomblob(8))), ${id}, path, hash, size, content_type, ${Date.now()}
+    await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at, modified_at)
+      select 'fl_' || lower(hex(randomblob(8))), ${id}, path, hash, size, content_type, created_at, modified_at
       from files where version_id = ${source.id}`);
     await recalcTotals(db, id);
   }

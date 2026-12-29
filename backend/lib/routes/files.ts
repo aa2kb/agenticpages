@@ -8,6 +8,7 @@ import { sha256Hex } from "../helpers/hash";
 import { MAX_PATH_LENGTH, normalizePath, isHiddenEntry } from "../helpers/paths";
 import { OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
 import { MAX_FILES_PER_REQUEST, MAX_FILES_PER_VERSION, MAX_FILE_BYTES, MAX_REQUEST_BYTES, assertFileSize, collectBlob, contentTypeOf, extractZip, knownBlobs, saveFiles, signUploadToken, upsertRows, uploadTokenAllows, type Incoming } from "../services/files";
+import { transferFiles } from "../services/transfer";
 import { requireSiteAccess } from "../services/sites";
 import { VersionSchema, versionView } from "../services/siteviews";
 import { getVersion, ensureDefaultPage, recalcTotals } from "../services/versions";
@@ -126,7 +127,32 @@ const listFiles = defineOp({
   cli: "files list",
   cliExample: "agenticpages files list st_a1b2c3d4e5f6g7h8 3",
   request: { params: versionParam, query: OptionalPageQuery },
-  responses: { 200: jsonResponse(z.object({ version: VersionSchema, files: z.array(FileSchema.extend({ createdAt: z.string().datetime() })), page: PageMetaSchema })) },
+  responses: { 200: jsonResponse(z.object({ version: VersionSchema, files: z.array(FileSchema.extend({
+    createdAt: z.string().datetime().openapi({ description: "Created here in UTC. Clones and moves preserve this time. Older files use their recorded row creation time." }),
+    modifiedAt: z.string().datetime().openapi({ description: "Last content change in UTC, falling back to createdAt when no change was recorded." }),
+  })), page: PageMetaSchema })) },
+});
+
+const transfer = defineOp({
+  method: "post",
+  path: "/api/sites/{id}/versions/{version}/files/transfer",
+  operationId: "transferFiles",
+  summary: "Copy or move a file or folder in a cloned draft",
+  description: "Requires edit access. Clone the live version with baseVersion first. Provide full relative paths, ending both in / for folders. Moves preserve dates and follow the default page. Copies start with new dates. No overwrites or merges. Activate separately with expectedActive.",
+  tags: ["Files"],
+  access: "user",
+  cli: "files transfer",
+  cliExample: "agenticpages files transfer my-portfolio 3 move docs/ archive/docs/",
+  request: { params: versionParam, body: jsonBody(z.object({
+    action: z.enum(["copy", "move"]),
+    from: z.string().min(1).max(MAX_PATH_LENGTH).openapi({ example: "docs/" }),
+    to: z.string().min(1).max(MAX_PATH_LENGTH).openapi({ example: "archive/docs/" }),
+  }).strict()) },
+  responses: {
+    200: jsonResponse(z.object({ version: VersionSchema })),
+    409: jsonResponse(ErrorBody, "Destination occupied or draft unavailable"),
+    413: jsonResponse(ErrorBody, "Too many files"),
+  },
 });
 
 const deleteFile = defineOp({
@@ -179,7 +205,16 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     const v = await getVersion(c.get("db"), site.id, version);
     const rows = await c.get("db").select().from(files).where(eq(files.versionId, v.id)).orderBy(asc(files.path));
     const { items, page } = pageOf(rows, c.req.valid("query"));
-    return c.json({ version: versionView(v, site.activeVersion), files: items.map((r) => ({ ...view(r), createdAt: r.createdAt.toISOString() })), page }, 200);
+    return c.json({ version: versionView(v, site.activeVersion), files: items.map((r) => ({ ...view(r), createdAt: r.createdAt.toISOString(), modifiedAt: (r.modifiedAt ?? r.createdAt).toISOString() })), page }, 200);
+  });
+
+  api.openapi(transfer, async (c) => {
+    const { id, version } = c.req.valid("param");
+    const site = await requireSiteAccess(c, id);
+    const db = c.get("db");
+    const draft = await getVersion(db, site.id, version);
+    await transferFiles(c.env, db, site, draft, c.req.valid("json"));
+    return c.json({ version: versionView(await getVersion(db, site.id, version), site.activeVersion) }, 200);
   });
 
   api.openapi(deleteFile, async (c) => {

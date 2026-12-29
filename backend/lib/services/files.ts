@@ -117,6 +117,10 @@ async function checkBatch(db: Db, versionId: string, incoming: Incoming[]) {
   }
 }
 
+// Null means the bytes have not changed since creation (also the baseline for legacy rows).
+const modifiedOnOverwrite = sql`case when files.hash = excluded.hash then files.modified_at
+  else max(excluded.created_at, coalesce(files.modified_at, files.created_at)) end`;
+
 /** Hashes and stores the bytes (skipping blobs the site already has), then writes the file rows. */
 export async function saveFiles(
   env: Pick<Bindings, "SITES">,
@@ -144,7 +148,7 @@ export async function saveFiles(
     const result = await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at)
       select ${newId("fl")}, ${version.id}, ${f.path}, ${f.hash}, ${f.size}, ${f.contentType}, ${Date.now()}
       where (${guard}) is null
-      on conflict(version_id, path) do update set hash = excluded.hash, size = excluded.size, content_type = excluded.content_type`);
+      on conflict(version_id, path) do update set hash = excluded.hash, size = excluded.size, content_type = excluded.content_type, modified_at = ${modifiedOnOverwrite}`);
     if (!result.meta.changes) {
       await checkSingleFile(db, guard, f.path);
       throw new HttpError(409, "upload_conflict", "The file list changed. Retry this upload.");
@@ -165,7 +169,7 @@ export async function upsertRows(db: Db, versionId: string, rows: StoredFile[]):
       .values(chunk.map((r) => ({ id: newId("fl"), versionId, path: r.path, hash: r.hash, size: r.size, contentType: r.contentType })))
       .onConflictDoUpdate({
         target: [files.versionId, files.path],
-        set: { hash: sql`excluded.hash`, size: sql`excluded.size`, contentType: sql`excluded.content_type` },
+        set: { hash: sql`excluded.hash`, size: sql`excluded.size`, contentType: sql`excluded.content_type`, modifiedAt: modifiedOnOverwrite },
       });
   }
 }

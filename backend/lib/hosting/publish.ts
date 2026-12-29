@@ -107,6 +107,7 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
     }
     await env.DB.batch([
       env.DB.prepare("UPDATE sites SET active_version=? WHERE id=?").bind(version.version, site.id),
+      env.DB.prepare("UPDATE versions SET draft_base=NULL WHERE id=?").bind(version.id),
       env.DB.prepare(
         "INSERT INTO published_sites(site_id,workspace_id,drive_id,platform_host) VALUES(?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET workspace_id=excluded.workspace_id,drive_id=excluded.drive_id,platform_host=excluded.platform_host WHERE workspace_id<>excluded.workspace_id OR drive_id<>excluded.drive_id OR platform_host<>excluded.platform_host",
       ).bind(site.id, record.workspace, record.drive, siteHost(env, site)),

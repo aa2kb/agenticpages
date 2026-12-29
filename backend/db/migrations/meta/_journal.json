@@ -57,6 +57,13 @@
       "when": 1798538457229,
       "tag": "20261229100057_known_puppet_master",
       "breakpoints": true
+    },
+    {
+      "idx": 8,
+      "version": "6",
+      "when": 1798546772889,
+      "tag": "20261229121932_breezy_jackpot",
+      "breakpoints": true
     }
   ]
 }

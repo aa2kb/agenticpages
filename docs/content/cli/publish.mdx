@@ -36,10 +36,10 @@ agenticpages files upload my-portfolio 3 ./img --prefix assets
 
 ## `agenticpages files list`
 
-List the files of a version.
+List a version’s files with creation and content modification times in UTC.
 
 ```sh
-agenticpages files list <site> <version>
+agenticpages files list <site> <version> [flags]
 ```
 
 | Argument | Description |
@@ -47,10 +47,38 @@ agenticpages files list <site> <version>
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
 | `<version>` | Version number. |
 
+| Flag | Description |
+| --- | --- |
+| `--page <n>` | Page number. Default 1. |
+| `--limit <n>` | Rows per page, 1 to 100. Default 20. |
+
 Examples:
 
 ```sh
 agenticpages files list my-portfolio 3
+```
+
+## `agenticpages files transfer`
+
+Copy or move a file or folder in a draft cloned from the live version. Activate separately.
+
+```sh
+agenticpages files transfer <site> <version> <action> <from> <to>
+```
+
+| Argument | Description |
+| --- | --- |
+| `<site>` | Site id (st_...) or its address, e.g. my-site. |
+| `<version>` | Version number. |
+| `<action>` | copy or move. |
+| `<from>` | Source path. End folders with /. |
+| `<to>` | Full new path including the name. End folders with /. Existing paths are never replaced. |
+
+Examples:
+
+```sh
+agenticpages files transfer my-portfolio 3 copy index.html backup.html
+agenticpages files transfer my-portfolio 3 move docs/ archive/docs/
 ```
 
 ## `agenticpages files delete`

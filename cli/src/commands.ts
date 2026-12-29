@@ -482,10 +482,26 @@ export const COMMANDS: Command[] = [
     run: uploadFiles,
   },
   {
-    path: "files list", summary: "List the files of a version.", ops: ["listFiles"], args: [siteArg, versionArg], flags: [], examples: ["agenticpages files list my-portfolio 3"],
+    path: "files list", summary: "List a version’s files with creation and content modification times in UTC.", ops: ["listFiles"], args: [siteArg, versionArg], flags: pageFlags, examples: ["agenticpages files list my-portfolio 3"],
     async run(ctx) {
-      const res = await ctx.api.request<{ version: Version; files: Array<{ path: string; size: number; contentType: string }> }>("GET", `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files`);
-      ctx.out.data(res, () => listOrEmpty(res.files, () => table(["PATH", "SIZE", "TYPE"], res.files.map((f) => [f.path, bytes(f.size), f.contentType]), ctx.out.style), "No files in this version.", ctx), () => res.files.map((f) => f.path).join("\n"));
+      const res = await ctx.api.request<{ version: Version; files: Array<{ path: string; size: number; contentType: string; createdAt: string; modifiedAt: string }> }>("GET", `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files`, { query: paging(ctx) });
+      ctx.out.data(res, () => listOrEmpty(res.files, () => table(["PATH", "SIZE", "CREATED", "MODIFIED"], res.files.map((f) => [f.path, bytes(f.size), f.createdAt, f.modifiedAt ?? f.createdAt]), ctx.out.style), "No files in this version.", ctx), () => res.files.map((f) => f.path).join("\n"));
+    },
+  },
+  {
+    path: "files transfer", summary: "Copy or move a file or folder in a draft cloned from the live version. Activate separately.", ops: ["transferFiles"],
+    args: [siteArg, versionArg,
+      { name: "action", required: true, description: "copy or move." },
+      { name: "from", required: true, description: "Source path. End folders with /." },
+      { name: "to", required: true, description: "Full new path including the name. End folders with /. Existing paths are never replaced." },
+    ], flags: [],
+    examples: ["agenticpages files transfer my-portfolio 3 copy index.html backup.html", "agenticpages files transfer my-portfolio 3 move docs/ archive/docs/"],
+    async run(ctx) {
+      const action = ctx.arg("action");
+      if (action !== "copy" && action !== "move") throw new UsageError("Use copy or move");
+      const json = { action, from: ctx.arg("from"), to: ctx.arg("to") };
+      const res = await ctx.api.request<{ version: Version }>("POST", `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files/transfer`, { json });
+      ctx.out.data(res, () => `${action === "move" ? "Moved" : "Copied"} ${json.from} to ${json.to} in draft ${res.version.version}.`);
     },
   },
   {

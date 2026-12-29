@@ -49,3 +49,19 @@ agenticpages files list <site> <version>
 agenticpages files upload <site> <version> ./index.html
 agenticpages files delete <site> <version> old/page.html
 ```
+
+### Move or duplicate files safely
+
+Clone the live version first. In this example version 2 is live and the new draft is 3. Use the number returned by the create command. Activate only after every edit succeeds.
+
+```sh
+agenticpages versions create my-portfolio --base-version 2
+agenticpages files transfer my-portfolio 3 copy index.html backup.html
+agenticpages files transfer my-portfolio 3 move docs/ archive/docs/
+agenticpages files list my-portfolio 3 --json
+agenticpages versions activate my-portfolio 3 --expected-active 2
+```
+
+Use complete relative paths. End both folder names with a slash. A transfer requires edit access and refuses to overwrite files, merge folders or put a folder inside itself. Moves update the default page. Check links inside the files yourself. If the live version changes, refresh and clone it again.
+
+The file list reports UTC timestamps. `createdAt` records creation here and `modifiedAt` records the last change to the file's bytes. Version clones and moves preserve both. A duplicate starts with new dates. An overwrite keeps creation, and uploading identical bytes keeps both dates. Files in an empty version start fresh. Older files use their recorded row creation time where earlier history is unavailable.

@@ -91,10 +91,15 @@ export function registerVersions(api: OpenAPIHono<AppEnv>) {
     const v = await getVersion(c.get("db"), site.id, version);
     const published = await publishBuild(c.env, site, v, c.get("user").id, expectedActive);
     if (!published) {
-      const [updated] = await c.get("db").update(sites).set({ activeVersion: version })
-        .where(and(eq(sites.id, site.id), expectedActive === undefined ? undefined : eq(sites.activeVersion, expectedActive)))
-        .returning({ id: sites.id });
-      if (!updated) throw conflict("Site changed. Refresh before publishing.");
+      const d1 = c.env.DB;
+      const [updated] = await d1.batch([
+        d1.prepare("UPDATE sites SET active_version=?, updated_at=? WHERE id=? AND (? IS NULL OR active_version=?)")
+          .bind(version, Date.now(), site.id, expectedActive ?? null, expectedActive ?? null),
+        // Once published, this version must never become a transferable draft on rollback.
+        d1.prepare("UPDATE versions SET draft_base=NULL WHERE id=? AND EXISTS (SELECT 1 FROM sites WHERE id=? AND active_version=?)")
+          .bind(v.id, site.id, version),
+      ]);
+      if (!updated?.meta.changes) throw conflict("Site changed. Refresh before publishing.");
     }
     return c.json({ activeVersion: version, version: versionView(v, version) }, 200);
   });

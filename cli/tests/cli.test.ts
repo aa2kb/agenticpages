@@ -256,6 +256,12 @@ describe("sites, versions and files", () => {
       activeDomainUrl: "https://docs.example.org", hasHomePage: true,
     });
 
+    expect((await cli(["versions", "create", "handbook", "--base-version", "1", "--json"], { key })).json().version.version).toBe(2);
+    expect((await cli(["files", "transfer", "handbook", "2", "copy", "index.html", "docs/start.html", "--json"], { key })).json().version.fileCount).toBe(3);
+    expect((await cli(["files", "transfer", "handbook", "2", "move", "docs/", "pages/"], { key })).code).toBe(0);
+    const listedFiles = await cli(["files", "list", "handbook", "2", "--json"], { key });
+    expect(listedFiles.json().files[2]).toMatchObject({ path: "pages/start.html", createdAt: expect.any(String), modifiedAt: expect.any(String) });
+    expect((await cli(["files", "list", "handbook", "2"], { key })).stdout).toContain("MODIFIED");
     expect((await cli(["files", "delete", "handbook", "1", "index.html", "--yes"], { key })).code).toBe(0);
     expect((await cli(["sites", "access", "handbook", "private"], { key })).code).toBe(0);
     expect((await fetchHost(h, "handbook.agenticpages.test", "/")).status).not.toBe(200);
