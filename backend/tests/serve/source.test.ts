@@ -30,6 +30,16 @@ it.each(["public", "private", "gated"] as const)("only frames can use a %s ticke
   expect(page.headers.get("content-security-policy")).toContain("https://" + primary);
   expect(page.headers.get("cache-control")).toContain("no-store");
   expect((await get("/nested/a.css", { ...asset, cookie })).text).toBe("example");
+  const measure = (origin: string, grant: string) => fetchHost(h, source, "/__ap/measure", {
+    method: "POST", body: "{}", headers: {
+      origin, cookie: grant, "content-type": "application/json", "content-length": "2",
+      "sec-fetch-mode": "cors", "sec-fetch-site": "same-origin", "sec-fetch-dest": "empty",
+    },
+  });
+  // Bad event payload reaches validation only with a valid grant and same-origin POST.
+  expect((await measure("https://" + source, cookie)).status).toBe(400);
+  expect((await measure("https://" + source, "")).status).toBe(404);
+  expect((await measure("https://example.org", cookie)).status).toBe(404);
   for (const p of ["/", "/nested/a.css", "/?ap_raw=1"]) {
     expect((await get(p, { ...top, cookie })).status).toBe(404);
     expect((await get(p, { cookie })).status).toBe(404);

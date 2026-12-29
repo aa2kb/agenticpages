@@ -123,7 +123,11 @@ export async function sourceAccess(
     });
   }
   // Never accept top-level navigation, including one carrying a valid reader cookie.
-  const local = ref?.startsWith(url.origin + "/");
+  // The tracker deliberately sends no referrer. It can only post data, never read files.
+  const measurement = request.method === "POST" && url.pathname === "/__ap/measure" &&
+    dest === "empty" && mode === "cors" && request.headers.get("origin") === url.origin &&
+    request.headers.get("sec-fetch-site") === "same-origin";
+  const local = ref?.startsWith(url.origin + "/") || measurement;
   if (
     frame
       ? !local && !ref?.startsWith(app + "/")
