@@ -320,3 +320,117 @@ describe("delete file and blob cleanup", () => {
     expect((await rows(1)).map((f) => f.path).sort()).toEqual(["a.txt", "index.html"]);
   });
 });
+
+describe("draft file transfers", () => {
+  async function fixture() {
+    const { h, owner: { key }, other, site, upload } = await setup();
+    const url = "/api/sites/" + site.id;
+    const path = (n: number) => url + "/versions/" + n + "/files";
+    const list = async (n: number) => (await h.call("GET", path(n), { key })).data;
+    const transfer = (from: string, to: string, action = "move", n = 1, as = key) =>
+      h.call("POST", path(n) + "/transfer", { key: as, json: { action, from, to } });
+    const activate = (version: number, expectedActive: number) => h.call("PUT", url + "/active-version", { key, json: { version, expectedActive } });
+    await upload(key, [["a_%/index.html", "home"], ["a_%/b/c.js", "abc"], ["aXX/x", "x"], ["file", "ok"]]);
+    await h.db.update(files).set({ createdAt: new Date(1000) });
+    const clone = async () => (await h.call("POST", url + "/versions?baseVersion=0", { key })).data.version;
+    const draft = await clone();
+    return { h, key, other, url, path, list, transfer, activate, upload, clone, draft };
+  }
+
+  it("keeps literal folder boundaries, default and content dates on moves, creates distinct duplicates", async () => {
+    const { list, transfer, activate, clone } = await fixture();
+    const original = await list(0);
+    expect((await list(1)).files).toEqual(original.files);
+    const moved = await transfer("a_%/", "📄/guide/");
+    expect(moved.data).toMatchObject({ version: { fileCount: 4, totalSize: 10, defaultPage: "📄/guide/index.html", active: false } });
+    const copy = await transfer("📄/guide/index.html", "backup.html", "copy");
+    expect(copy.data.version).toMatchObject({ fileCount: 5, totalSize: 14, defaultPage: "📄/guide/index.html" });
+    const rows = (await list(1)).files;
+    expect(rows.map((f: any) => f.path)).toEqual(["aXX/x", "backup.html", "file", "📄/guide/b/c.js", "📄/guide/index.html"]);
+    const baseline = new Date(1000).toISOString();
+    expect(rows[4]).toMatchObject({ createdAt: baseline, modifiedAt: baseline, hash: await sha256Hex("home") });
+    expect(rows[1].hash).toBe(rows[4].hash);
+    expect(rows[1].modifiedAt).toBe(rows[1].createdAt);
+    expect(Date.parse(rows[1].createdAt)).toBeGreaterThan(1000);
+    expect((await transfer("📄/guide/index.html", "start.html")).data.version.defaultPage).toBe("start.html");
+    expect((await list(0)).files).toEqual(original.files);
+    const stale = await clone();
+    expect((await activate(1, 0)).status).toBe(200);
+    expect((await transfer("file", "x", "move", stale.version)).status).toBe(409);
+    expect((await activate(stale.version, 0)).status).toBe(409);
+    expect((await activate(0, 1)).status).toBe(200);
+    expect((await transfer("file", "x")).status).toBe(409);
+    expect((await list(0)).files).toEqual(original.files);
+  });
+
+  it("keeps the implicit root index reachable when a legacy default is missing", async () => {
+    const { h, draft, transfer } = await fixture();
+    await transfer("a_%/index.html", "index.html");
+    await h.db.update(versions).set({ defaultPage: null }).where(eq(versions.id, draft.id));
+    expect((await transfer("index.html", "home/index.html")).data.version.defaultPage).toBe("home/index.html");
+  });
+
+  it("handles single, batch, manifest and identical writes without resetting creation", async () => {
+    const { h, list, key, path, upload, url, activate } = await fixture();
+    const row = async (n = 1) => (await list(n)).files.find((f: any) => f.path === "file");
+    const initial = await row();
+    expect((await h.call("PUT", path(1) + "/file", { key, body: "changed" })).status).toBe(200);
+    const updated = await row();
+    expect(updated.createdAt).toBe(initial.createdAt);
+    expect(updated.modifiedAt > initial.modifiedAt).toBe(true);
+    await upload(key, [["file", "changed"], ["x", "new"]], 1);
+    expect(await row()).toMatchObject({ hash: updated.hash, createdAt: updated.createdAt, modifiedAt: updated.modifiedAt });
+    await h.db.update(files).set({ modifiedAt: new Date(2000) }).where(eq(files.path, "file"));
+    await upload(key, [["file", "batch"], ["x", "new"]], 1);
+    expect(Date.parse((await row()).modifiedAt)).toBeGreaterThan(2000);
+    await h.db.update(files).set({ modifiedAt: new Date(3000) }).where(eq(files.path, "file"));
+    const diff = await h.call("POST", url + "/versions/1/manifest", { key, json: { files: [{ path: "file", sha256: await sha256Hex("abc"), size: 3 }] } });
+    expect(diff.data.registered).toEqual(["file"]);
+    const latest = await row();
+    expect(latest.createdAt).toBe(initial.createdAt);
+    expect(Date.parse(latest.modifiedAt)).toBeGreaterThan(3000);
+    await activate(1, 0);
+    await h.call("POST", url + "/versions?baseVersion=1", { key });
+    expect(await row(2)).toEqual(latest);
+  });
+
+  it("rejects unauthorized, live, empty, invalid and conflicting transfers without partial writes", async () => {
+    const { transfer, list, other, h, key, url } = await fixture();
+    const before = await list(1);
+    expect((await transfer("file", "x", "copy", 1, "")).status).toBe(401);
+    expect((await transfer("file", "x", "copy", 1, other.key)).status).toBe(404);
+    expect((await transfer("file", "x", "move", 0)).status).toBe(409);
+    await h.call("POST", url + "/versions?empty=true", { key });
+    expect((await transfer("file", "x", "copy", 2)).status).toBe(409);
+    for (const [from, to, status] of [
+      ["file", "aXX/x", 409], ["file", "aXX", 409], ["a_%/", "aXX/", 409],
+      ["a_%/", "file/x/", 409], ["a_%/", "a_%/deep/", 400], ["file", "file", 400],
+      ["file", "../x", 400], ["file", "/x", 400], ["file", ".hidden", 400],
+      ["a_%/", "folder", 400], ["a_%/", "x/".repeat(32), 400], ["gone/", "new/", 404],
+    ] as const) {
+      for (const action of ["move", "copy"]) expect((await transfer(from, to, action)).status, from + " to " + to).toBe(status);
+    }
+    expect(await list(1)).toEqual(before);
+  });
+
+  it("rechecks an occupied destination under the transaction lock", async () => {
+    const { h, transfer, draft, list } = await fixture();
+    const batch = h.env.DB.batch.bind(h.env.DB);
+    h.env.DB.batch = async statements => {
+      await h.db.insert(files).values({ id: "fl_race", versionId: draft.id, path: "taken/x", hash: "race", size: 1, contentType: "text/plain" });
+      return batch(statements);
+    };
+    expect((await transfer("a_%/", "taken/")).status).toBe(409);
+    expect((await list(1)).version.defaultPage).toBe("a_%/index.html");
+    expect((await list(1)).files).toHaveLength(5);
+  });
+
+  it("enforces the cap for copies and permits large moves at the cap", async () => {
+    const { h, transfer, draft } = await fixture();
+    await h.db.run(sql`with recursive n(i) as (select 1 union all select i+1 from n where i < ${MAX_FILES_PER_VERSION - 4})
+      insert into files (id, version_id, path, hash, size, content_type, created_at)
+      select 'fl_' || i, ${draft.id}, 'folder/file' || i, 'test', 1, 'text/plain', 0 from n`);
+    expect((await transfer("file", "copy", "copy")).status).toBe(413);
+    expect((await transfer("folder/", "renamed/")).data.version.fileCount).toBe(MAX_FILES_PER_VERSION);
+  });
+});
