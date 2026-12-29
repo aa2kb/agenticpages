@@ -7,6 +7,7 @@ import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { clientIp, rateLimit } from "../helpers/ratelimit";
 import { assertSameOrigin } from "../middleware/auth";
+import { pageLayout } from "../serve/templates";
 import type { AppEnv } from "../types";
 import { sendEmail } from "./email";
 import { atLeast, pageRole } from "./permissions";
@@ -50,11 +51,13 @@ export function invitationPage(c: Context<AppEnv>) {
   const nonce = randomSecret();
   c.header("cache-control", "private, no-store");
   c.header("referrer-policy", "no-referrer");
-  c.header("content-security-policy", "default-src 'none'; connect-src 'self'; script-src 'nonce-" + nonce + "'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
+  c.header("content-security-policy", "default-src 'none'; connect-src 'self'; script-src 'nonce-" + nonce + "'; style-src 'nonce-" + nonce + "'; frame-ancestors 'none'; base-uri 'none'; form-action 'none'");
   // A mail preview GET neither sees nor spends the token. No app bundle, analytics, query string or third-party scripts.
-  return `<!doctype html><html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>Open your page | AgenticPages</title><p role="status">Opening your page…</p><noscript>Enable JavaScript to open this invitation.</noscript>
-<script nonce="${nonce}">
+  return pageLayout({
+    title: "Open your page | AgenticPages",
+    body: `<p role="status">Opening your page…</p><noscript>Enable JavaScript to open this invitation.</noscript>`,
+    nonce,
+    script: `
 const token=location.hash.slice(1);
 history.replaceState(null,"",location.pathname);
 async function openPage(){
@@ -69,7 +72,8 @@ async function openPage(){
 }
 document.addEventListener("visibilitychange",openPage);
 openPage();
-</script></html>`;
+`,
+  });
 }
 
 export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn: string | null) {
