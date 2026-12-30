@@ -1,17 +1,21 @@
 ---
 title: "Access"
-description: "Choose who can see each site: only you and the people you list, your workspace, your email domain, anyone who proves their email, or anyone with the link."
+description: "Learn who can browse Personal Drives and how to give visitors access to individual sites."
 ---
 
-When you sign up or join a workspace, you get your own **Personal Drive** there. New sites go there unless you choose a different destination. Only you can open the drive. You cannot rename, delete, join or share it. Its folders also stay private. The name **Personal Drive** is reserved, including variations in capitalization and spacing.
+When you sign up or join a workspace, you get your own **Personal Drive** there. New sites go there unless you choose a different destination. You cannot rename, delete, join or share it. The name **Personal Drive** is reserved, including variations in capitalization and spacing.
 
-You can still publish or share an individual site without sharing the drive. For collaboration on a collection, [create a shared drive](/docs/cli/folders) and move the sites you choose into it.
+**Workspace owners and admins can read every drive in their workspace**, including the folders and private pages in your Personal Drive. This access does not let them comment, edit, publish, move, share or delete your pages. Archived pages remain restricted to editors and managers. Admin access ends when the person leaves or becomes a regular member.
+
+Regular members cannot browse anyone else's Personal Drive. You can still publish or share an individual site without sharing the drive. An invitation to comment on one site applies only to that site. For collaboration on a collection, [create a shared drive](/docs/cli/folders) and move the sites you choose into it.
+
+Run [`agenticpages drives list`](/docs/cli/folders) to see your role on each drive. Your Personal Drive comes first. For admins, other Personal Drives show the owner's email and the `view` role. Use `agenticpages pages list --folder DRIVE_ID` to browse one, then `agenticpages pages open PAGE_NAME` with the page subdomain to get its viewer link.
 
 Every site has one of five access levels. New sites are `private` until you change it.
 
 | Level | Who can see it |
 | --- | --- |
-| `private` | Only the emails you list and the members of its folder, verified by email. This is the default. |
+| `private` | The site owner, invited people, authorized folder members, and the workspace owner and admins. This is the default. |
 | `workspace` | Every member of the site's workspace. |
 | `domain` | Anyone with a verified email address at the workspace's domain. The workspace needs a verified domain with domain sharing turned on. |
 | `gated` | Anyone who verifies their email address. |

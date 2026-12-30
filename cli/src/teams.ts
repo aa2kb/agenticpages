@@ -365,7 +365,7 @@ export const TEAM_COMMANDS: Command[] = [
   },
 
   {
-    path:"drives list",summary:"Show your Personal Drive first, then workspace drives and your role.",ops:["listDrives"],args:[],flags:[wsFlag,{name:"page",type:"number",value:"<n>",description:"Page number."},{name:"limit", type:"number",value:"<n>",description:"Rows per page."}],examples:["agenticpages drives list"],
+    path:"drives list",summary:"List drives and your role. Your Personal Drive appears first. Workspace owners and admins can read other members’ Personal Drives and private pages.",ops:["listDrives"],args:[],flags:[wsFlag,{name:"page",type:"number",value:"<n>",description:"Page number."},{name:"limit", type:"number",value:"<n>",description:"Rows per page."}],examples:["agenticpages drives list", "agenticpages drives list --workspace ws_a1b2c3d4e5f6g7h8 --json"],
     async run(ctx) {
       const data = await ctx.api.request<{drives:Array<{id:string;name:string;role:string}>}>("GET",`/api/workspaces/${ws(ctx)}/drives`,{query:{page:ctx.num("page"),limit:ctx.num("limit")}});
       ctx.out.data(data,()=>table(["ID","DRIVE","ROLE"],data.drives.map(d=>[d.id,d.name,d.role]),ctx.out.style),()=>data.drives.map(d=>d.id).join("\n"));

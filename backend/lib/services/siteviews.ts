@@ -7,7 +7,7 @@ import type { Bindings } from "../types";
 
 export const AccessLevelSchema = z.enum(["public", "gated", "private", "workspace", "domain"]).openapi("AccessLevel", {
   description:
-    "public: anyone with the link. gated: anyone who verifies an email. private: only invited people and folder members. workspace: every workspace member. domain: everyone with a verified email at the workspace's domain.",
+    "public: anyone with the link. gated: anyone who verifies an email. private: invited people, folder members, the owner and workspace administrators. Administrators have read-only access to other Personal Drives. workspace: every workspace member. domain: everyone with a verified email at the workspace's domain.",
 });
 export const PageKindSchema = z.enum(["page", "presentation", "website", "app"]).openapi("PageKind", { description: "page: a single HTML page. app: a mini app." });
 

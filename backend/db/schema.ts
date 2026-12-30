@@ -388,7 +388,7 @@ export const workspaceMembers = sqliteTable(
   (t) => [uniqueIndex("workspace_members_ws_email_idx").on(t.workspaceId, t.email), index("workspace_members_user_idx").on(t.userId), index("workspace_members_email_idx").on(t.email)],
 );
 
-/** Drives can hold one level of folders. Personal folders inherit their drive’s owner-only access. */
+/** Drives can hold one level of folders. Personal folders inherit the drive owner's control and workspace administrators' read access. */
 export const folders = sqliteTable(
   "folders",
   {

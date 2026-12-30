@@ -171,7 +171,9 @@ function visibleThreads(v: Viewer, visibility: "all" | "own", rows: Comment[], s
 
 async function pageComments(db: Db, siteIds: string[]) {
   if (!siteIds.length) return [];
-  return db.select().from(comments).where(and(inArray(comments.siteId, siteIds), isNull(comments.deletedAt))).orderBy(desc(comments.createdAt));
+  return db.select().from(comments).where(and(
+    sql`${comments.siteId} in (select value from json_each(${JSON.stringify(siteIds)}))`, isNull(comments.deletedAt),
+  )).orderBy(desc(comments.createdAt));
 }
 
 /** The page by id (or name), the caller and their role. Pages you can't open look missing. */

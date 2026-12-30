@@ -5,7 +5,7 @@
  * Roles, weakest first: none < view < comment < edit < manage.
  * - manage: the page owner and platform admins. Workspace admins manage pages outside other members’ personal drives.
  * - edit: folder or drive editors (and the folder's owner).
- * - view: folder or drive viewers.
+ * - view: folder or drive viewers, and workspace administrators in someone else's Personal Drive.
  * - an invited email (site_shares): its own role, view or comment.
  * - the page's audience (`accessLevel` other than private): `audienceRole`.
  * Archived pages are closed to everyone but editors and managers.
@@ -95,13 +95,18 @@ export function folderRole(ctx: AccessCtx, folderId: string | null): PageRole {
   return role;
 }
 
+/** Workspace administration is a read grant on other Personal Drives, never a folder membership. */
+export const isWorkspaceAdmin = (role: WsRole | null) => role === "owner" || role === "admin";
+
 /** The caller's role on one page, from a loaded context. */
 export function roleFor(ctx: AccessCtx, site: Pick<Site, "id" | "ownerId" | "status" | "accessLevel" | "audienceRole" | "folderId" | "archivedAt" | "workspaceId">): PageRole {
   if (site.status !== "active") return "none";
   if (ctx.platformAdmin || (ctx.userId && ctx.userId === site.ownerId)) return "manage";
   const personal = site.folderId && ctx.otherPersonal.has(site.folderId);
-  if (!personal && (ctx.wsRole === "owner" || ctx.wsRole === "admin")) return "manage";
-  let role: PageRole = "none";
+  const admin = isWorkspaceAdmin(ctx.wsRole) && ctx.workspace?.id === site.workspaceId;
+  if (!personal && admin) return "manage";
+  // Keep explicit page invitations and audience permissions independent of the drive.
+  let role: PageRole = admin ? "view" : "none";
   if (ctx.wsRole) role = max(role, folderRole(ctx, site.folderId));
   if (site.archivedAt) return atLeast(role, "edit") ? role : "none";
   const ws = ctx.workspace;

@@ -99,6 +99,32 @@ describe("help, version and usage", () => {
 });
 
 describe("permissions", () => {
+  it("lets admins list and read other Personal Drives without granting writes", async () => {
+    const owner = await h.user("pat@example.com");
+    const member = await h.user("kim@example.com");
+    const ws = (await cli(["workspaces", "create", "Team", "--json"], owner)).json().workspace.id;
+    const target = ["--workspace", ws, "--json"];
+    expect((await cli(["members", "invite", member.user.email, ...target], owner)).code).toBe(0);
+    const site = (await cli(["sites", "create", "Draft", ...target], member)).json().site;
+    const drives = (await cli(["drives", "list", ...target], owner)).json().drives;
+    expect(drives).toMatchObject([{ primary: true }, { id: site.folderId, primary: false, role: "view", owner: { email: member.user.email } }]);
+    expect((await cli(["drives", "list", "--workspace", ws], owner)).stdout).toContain(member.user.email);
+    expect((await cli(["pages", "list", "--folder", site.folderId, ...target], owner)).json().pages).toMatchObject([{ id: site.id, role: "view" }]);
+    const dir = await folder({ "index.html": "<p>Members only draft</p>" });
+    expect((await cli(["publish", dir, "--site", site.id], member)).code).toBe(0);
+    expect((await cli(["publish", dir, "--site", site.id], owner)).code).not.toBe(0);
+    const view = (await cli(["pages", "open", site.subdomain, "--json"], owner)).json();
+    expect(view).toMatchObject({ access: "allow", role: "view" });
+    const url = new URL(view.frameUrl);
+    const frame = await fetchHost(h, url.hostname, url.pathname + url.search);
+    expect(frame.status).toBe(302);
+    const cookie = frame.headers.get("set-cookie")!.split(";")[0]!;
+    expect((await fetchHost(h, url.hostname, "/", { headers: { cookie } })).text).toContain("Members only draft");
+    for (const args of [["folders", "rename", site.folderId, "New"], ["sites", "update", site.id, "--name", "New"]]) {
+      expect((await cli(args, owner)).stderr).toContain("forbidden");
+    }
+  });
+
   it("reports Personal Drive protections from the API", async () => {
     const { key } = await h.user();
     const [drive] = (await cli(["drives", "list", "--json"], { key })).json().drives;

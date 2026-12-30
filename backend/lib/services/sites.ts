@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { sites, workspaces, type Site, type Workspace } from "../../db/schema";
 import { forbidden, notFound } from "../helpers/errors";
-import { atLeast, loadAccess, roleFor, type PageRole } from "./permissions";
+import { atLeast, isWorkspaceAdmin, loadAccess, roleFor, type PageRole } from "./permissions";
 import type { AppEnv, Bindings } from "../types";
 
 /** The site's address on the platform domain, e.g. `docs.agenticpages.dev`. */
@@ -37,9 +37,9 @@ export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole 
   const role = roleFor(access, site);
   if (role === "none") throw notFound("No such site");
   if (!atLeast(role, min) && !access.wsRole && atLeast(min, "edit")) throw notFound("No such site");
-  if (!atLeast(role, min)) throw forbidden(min === "manage" ? "Only the page's owner and workspace admins can do this" : "You can't change this page");
+  if (!atLeast(role, min)) throw forbidden(min === "manage" ? "Only page managers can do this" : "You can't change this page");
   // A page link does not disclose the owner's private folder.
-  if (site.folderId && access.otherPersonal.has(site.folderId)) site.folderId = null;
+  if (site.folderId && access.otherPersonal.has(site.folderId) && !isWorkspaceAdmin(access.wsRole)) site.folderId = null;
   return { site, role, workspace: ws };
 }
 

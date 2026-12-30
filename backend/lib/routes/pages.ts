@@ -12,7 +12,7 @@ import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { checkDriveName, joinDrive } from "../services/drives";
 import { newId } from "../helpers/ids";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../helpers/schemas";
-import { atLeast, folderRole, loadAccess, roleFor, type AccessCtx, type PageRole } from "../services/permissions";
+import { atLeast, folderRole, isWorkspaceAdmin, loadAccess, roleFor, type AccessCtx, type PageRole } from "../services/permissions";
 import { requirePage, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/siteviews";
 import { displayName, logActivity, resolveWorkspace, wsParam, type WsAccess } from "../services/workspaces";
@@ -53,7 +53,7 @@ export const PageItemSchema = z
   .openapi("PageItem");
 
 const driveFlags = {
-  personal: z.boolean().openapi({ description: "The current member’s protected Personal Drive." }),
+  personal: z.boolean().openapi({ description: "A protected Personal Drive. Only your own drive is primary." }),
   can: z.object({ rename: z.boolean(), delete: z.boolean(), share: z.boolean(), join: z.boolean() }),
 };
 
@@ -230,11 +230,14 @@ const removeStar = defineOp({
 const person = (u: Pick<User, "id" | "email" | "firstName" | "lastName" | "profileImageUrl"> | undefined, fallbackId: string) =>
   u ? { id: u.id, email: u.email, name: displayName(u), imageUrl: u.profileImageUrl } : { id: fallbackId, email: "", name: null, imageUrl: null };
 
-/** The caller's role on a folder: owners and workspace admins manage; members get their folder role. */
+function folderAccess(f: Folder, userId: string | null, admin: boolean, grant: PageRole): PageRole {
+  if (f.ownerId === userId) return "manage";
+  if (f.personal) return admin ? "view" : "none";
+  return admin ? "manage" : grant;
+}
+
 export function roleOnFolder(ctx: AccessCtx, f: Folder): PageRole {
-  if (f.personal && f.ownerId !== ctx.userId) return "none";
-  if (ctx.wsRole === "owner" || ctx.wsRole === "admin" || f.ownerId === ctx.userId) return "manage";
-  return folderRole(ctx, f.id);
+  return folderAccess(f, ctx.userId, isWorkspaceAdmin(ctx.wsRole), folderRole(ctx, f.id));
 }
 
 function folderFlags(f: Folder, role: PageRole) {
@@ -255,28 +258,31 @@ function requireShareable(f: Folder) {
 async function usersById(db: Db, ids: string[]) {
   const uniq = [...new Set(ids)];
   if (!uniq.length) return new Map<string, User>();
-  const rows = await db.select().from(users).where(inArray(users.id, uniq));
+  const rows = await db.select().from(users).where(sql`${users.id} in ${values(uniq)}`);
   return new Map(rows.map((u) => [u.id, u]));
 }
 
 /** Builds directory rows for pages: owners, folder names, counts and stars in a few queries. */
-export async function pageItems(c: Context<AppEnv>, rows: Array<{ site: Site; role: PageRole }>) {
+async function pageItems(c: Context<AppEnv>, ws: WsAccess, rows: Array<{ site: Site; role: PageRole }>) {
   // Keep each directory aggregation within D1's parameter limit across large drives.
   if (rows.length > 90) {
     const items = [];
-    for (let i = 0; i < rows.length; i += 90) items.push(...await pageBatch(c, rows.slice(i, i + 90)));
+    for (let i = 0; i < rows.length; i += 90) items.push(...await pageBatch(c, ws, rows.slice(i, i + 90)));
     return items;
   }
-  return pageBatch(c, rows);
+  return pageBatch(c, ws, rows);
 }
 
-async function pageBatch(c: Context<AppEnv>, rows: Array<{ site: Site; role: PageRole }>) {
+async function pageBatch(c: Context<AppEnv>, ws: WsAccess, rows: Array<{ site: Site; role: PageRole }>) {
   const db = c.get("db");
   const ids = rows.map((r) => r.site.id);
   if (!ids.length) return [];
   const owners = await usersById(db, rows.map((r) => r.site.ownerId));
   const folderIds = [...new Set(rows.map((r) => r.site.folderId).filter(Boolean))] as string[];
-  const fl = folderIds.length ? await db.select({ id: folders.id, name: folders.name }).from(folders).where(and(inArray(folders.id, folderIds), or(eq(folders.personal, false), eq(folders.ownerId, c.get("user").id)))) : [];
+  const fl = folderIds.length ? await db.select({ id: folders.id, name: folders.name }).from(folders).where(and(
+    eq(folders.workspaceId, ws.workspace.id), inArray(folders.id, folderIds),
+    ws.admin ? undefined : or(eq(folders.personal, false), eq(folders.ownerId, c.get("user").id)),
+  )) : [];
   const folderName = new Map(fl.map((f) => [f.id, f.name]));
   const shareCounts = await db.select({ id: siteShares.siteId, n: count() }).from(siteShares).where(inArray(siteShares.siteId, ids)).groupBy(siteShares.siteId);
   const guests = new Map(shareCounts.map((r) => [r.id, r.n]));
@@ -324,14 +330,20 @@ function pageRow(c: Context<AppEnv>, s: Pick<Site, keyof typeof rowFields>, role
 
 async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
   const db = c.get("db");
-  const ids = rows.map((f) => f.id);
-  if (!ids.length) return [];
-  const owners = await usersById(db, rows.map((f) => f.ownerId));
-  const mc = await db.select({ id: folderMembers.folderId, n: count() }).from(folderMembers).where(inArray(folderMembers.folderId, ids)).groupBy(folderMembers.folderId);
+  if (!rows.length) return [];
+  // A workspace can have more drives than one D1 statement can bind individually.
+  const ids = values(rows.map((f) => f.id));
+  const [owners, mc, pc, st] = await Promise.all([
+    usersById(db, rows.map((f) => f.ownerId)),
+    db.select({ id: folderMembers.folderId, n: count() }).from(folderMembers)
+      .where(sql`${folderMembers.folderId} in ${ids}`).groupBy(folderMembers.folderId),
+    db.select({ id: sites.folderId, n: count() }).from(sites)
+      .where(and(eq(sites.workspaceId, ctx.workspace!.id), sql`${sites.folderId} in ${ids}`, eq(sites.status, "active"), isNull(sites.archivedAt))).groupBy(sites.folderId),
+    db.select({ id: stars.itemId }).from(stars)
+      .where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, "folder"), sql`${stars.itemId} in ${ids}`)),
+  ]);
   const members = new Map(mc.map((r) => [r.id, r.n]));
-  const pc = await db.select({ id: sites.folderId, n: count() }).from(sites).where(and(inArray(sites.folderId, ids), eq(sites.status, "active"), isNull(sites.archivedAt))).groupBy(sites.folderId);
   const pages = new Map(pc.map((r) => [r.id!, r.n]));
-  const st = await db.select({ id: stars.itemId }).from(stars).where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, "folder"), inArray(stars.itemId, ids)));
   const starred = new Set(st.map((s) => s.id));
   return rows.map((f) => ({
     id: f.id,
@@ -415,8 +427,8 @@ const byRecent = <T extends { updatedAt: string }>(a: T, b: T) => b.updatedAt.lo
 
 const listDrives = defineOp({
   method:"get", path:"/api/workspaces/{ws}/drives", operationId:"listDrives", summary:"List drives in this workspace", tags:["Pages"], access:"user",
-  description:"Your Personal Drive is primary. Other members’ personal drives are hidden.", cli:"drives list", request:{params:wsParam,query:OptionalPageQuery}, responses:{200:jsonResponse(z.object({page:PageMetaSchema,drives:z.array(z.object({
-    id:z.string(), name:z.string(), role:z.enum(["none","edit","manage","view","comment"]), primary:z.boolean(), ...driveFlags
+  description:"Your Personal Drive is primary. Workspace owners and admins can view every drive, including other members’ Personal Drives and private pages. Other Personal Drives include the owner in the display name and have read-only access.", cli:"drives list", request:{params:wsParam,query:OptionalPageQuery}, responses:{200:jsonResponse(z.object({page:PageMetaSchema,drives:z.array(z.object({
+    id:z.string(), name:z.string(), owner:Person.optional(), role:z.enum(["none","edit","manage","view","comment"]), primary:z.boolean(), ...driveFlags
   }))}))}
 });
 const join = defineOp({
@@ -432,19 +444,22 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const wid = ws.workspace.id;
     const ctx = await directoryAccess(c, ws);
     const visible = ctx ? [...ctx.folderParents.keys()].filter(id =>
-      ws.admin ? !ctx.otherPersonal.has(id) : folderRole(ctx, id) !== "none") : [];
+      ws.admin || folderRole(ctx, id) !== "none") : [];
     if (folder) {
       const valid = ctx ? visible.includes(folder) : (await db.select({ id: folders.id }).from(folders)
-        .where(and(eq(folders.workspaceId, wid), eq(folders.id, folder), or(eq(folders.personal, false), eq(folders.ownerId, user.id)))).limit(1)).length;
+        .where(and(eq(folders.workspaceId, wid), eq(folders.id, folder))).limit(1)).length;
       if (!valid) throw notFound("No such folder");
     }
     const starred = sql<number>`exists (select 1 from stars where user_id=${user.id} and item_type='page' and item_id=${sites.id})`;
     // Apply membership before LIMIT and COUNT. All non-private audiences include active workspace members.
     const archive = view === "archive";
+    // Archive stays limited to editors. Exclude read-only roots before counting and paging.
+    const permittedFolders = archive && ctx ? visible.filter(id =>
+      ws.admin ? !ctx.otherPersonal.has(id) : folderRole(ctx, id) === "edit") : visible;
     const allowed = ctx ? or(
       eq(sites.ownerId, user.id),
       ws.admin ? isNull(sites.folderId) : undefined,
-      sql`${sites.folderId} in ${values(archive && !ws.admin ? visible.filter(id => folderRole(ctx, id) === "edit") : visible)}`,
+      sql`${sites.folderId} in ${values(permittedFolders)}`,
       archive ? undefined : or(ne(sites.accessLevel, "private"), sql`${sites.id} in ${values([...ctx.shareRoles.keys()])}`),
     ) : sql`not exists (select 1 from folders f where f.id = ${sites.folderId} and f.personal = 1 and f.owner_id <> ${user.id})`;
     const drive = folder ? eq(sites.folderId, folder) : or(
@@ -462,7 +477,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     ]);
     const pages = rows.flatMap(s => {
       const role = ctx ? roleFor(ctx, s) : "manage";
-      if (s.folderId && ctx?.otherPersonal.has(s.folderId)) s.folderId = null;
+      if (!ws.admin && s.folderId && ctx?.otherPersonal.has(s.folderId)) s.folderId = null;
       return role === "none" ? [] : [pageRow(c, s, role, Boolean(s.starred))];
     });
     return c.json({ pages, page: pageMeta(total!.n, page, limit) }, 200);
@@ -501,17 +516,23 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     const userId = c.get("user").id;
     // Drives have no parent, so one direct grant lookup covers all inherited roles.
-    const rows = await db.select({ drive: folders, grant: folderMembers.role }).from(folders)
+    const rows = await db.select({
+      drive: folders, grant: folderMembers.role,
+      owner: { id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName, profileImageUrl: users.profileImageUrl },
+    }).from(folders)
       .leftJoin(folderMembers, and(eq(folderMembers.folderId, folders.id), eq(folderMembers.userId, userId)))
+      .leftJoin(users, and(eq(users.id, folders.ownerId), eq(folders.personal, true)))
       .where(and(eq(folders.workspaceId, ws.workspace.id), eq(folders.kind, "drive"),
-        or(eq(folders.personal, false), eq(folders.ownerId, userId))));
-    const drives = rows.flatMap(({ drive: f, grant }) => {
-      const role: PageRole = ws.admin || f.ownerId === userId ? "manage" :
-        grant === "editor" ? "edit" : grant === "viewer" ? "view" : "none";
-      if (!f.id.startsWith("dr_") && role === "none") return [];
-      return [{ id: f.id, name: f.name, primary: f.personal, role, ...folderFlags(f, role) }];
+        ws.admin ? undefined : or(eq(folders.personal, false), eq(folders.ownerId, userId))));
+    const drives = rows.flatMap(({ drive: f, grant, owner }) => {
+      const role = folderAccess(f, userId, ws.admin, grant === "editor" ? "edit" : grant === "viewer" ? "view" : "none");
+      if (role === "none" && (f.personal || !f.id.startsWith("dr_"))) return [];
+      const primary = f.personal && f.ownerId === userId;
+      // The list label identifies the owner even on older clients. The stored name stays fixed.
+      const name = f.personal && !primary ? (owner?.email || f.ownerId) + " · " + f.name : f.name;
+      return [{ id: f.id, name, primary, role, ...folderFlags(f, role), ...(owner ? { owner: person(owner, f.ownerId) } : {}) }];
     })
-      .sort((a,b)=>Number(b.primary)-Number(a.primary)||a.name.localeCompare(b.name));
+      .sort((a,b)=>Number(b.primary)-Number(a.primary)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
     const {items,page}=pageOf(drives,c.req.valid("query"));
     return c.json({drives:items,page},200);
   });
@@ -561,7 +582,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
       pRows = pRows.filter((r) => starredIds.has(`page:${r.site.id}`));
     } else if (view === "all") {
       fRows = visibleFolders.filter((f) => (open ? f.parentId === open.id : !f.parentId || !visibleFolders.some((p) => p.id === f.parentId)));
-      pRows = pRows.filter((r) => (open ? r.site.folderId === open.id : !r.site.folderId || visibleFolders.some(f => f.personal && f.kind === "drive" && f.id === r.site.folderId) || !visibleFolders.some((f) => f.id === r.site.folderId)));
+      pRows = pRows.filter((r) => (open ? r.site.folderId === open.id : !r.site.folderId || visibleFolders.some(f => f.personal && f.ownerId === user.id && f.kind === "drive" && f.id === r.site.folderId) || !visibleFolders.some((f) => f.id === r.site.folderId)));
     } else if (view !== "sites") {
       const withMe = view === "shared" || view === "shared-with-me";
       const byMe = view === "shared" || view === "shared-by-me";
@@ -584,11 +605,14 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     }
 
     const sort = q.sort === "name" ? byName : byRecent;
-    const outFolders = (await folderItems(c, ctx, fRows)).sort(sort);
-    const outPages = (await pageItems(c, pRows)).sort(sort);
+    const [folderRows, pageRows, current] = await Promise.all([
+      folderItems(c, ctx, fRows), pageItems(c, ws, pRows), open ? folderItems(c, ctx, [open]) : [],
+    ]);
+    const outFolders = folderRows.sort(sort);
+    const outPages = pageRows.sort(sort);
     const breadcrumb: Array<{ id: string; name: string; kind: "folder" | "drive" }> = [];
     for (let f: Folder | undefined = open ?? undefined; f; f = f.parentId ? visibleFolders.find((p) => p.id === f!.parentId) : undefined) breadcrumb.unshift({ id: f.id, name: f.name, kind: f.kind });
-    const folder = open ? (await folderItems(c, ctx, [open]))[0]! : null;
+    const folder = current[0] ?? null;
     if (q.activity) {
       const scope = outPages.filter(p => atLeast(p.role, "edit")).map(p => p.id);
       const source = activitySource(ws);
@@ -621,7 +645,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const byId = new Map(all.map((r) => [r.site.id, r]));
     const visits = await db.select().from(pageVisits).where(eq(pageVisits.email, user.email.toLowerCase())).orderBy(desc(pageVisits.lastAt)).limit(30);
     const recentVisits = visits.filter((v) => byId.has(v.siteId)).slice(0, 3);
-    const cont = (await pageItems(c, recentVisits.map((v) => byId.get(v.siteId)!))).map((p, i) => ({ ...p, lastOpenedAt: recentVisits[i]!.lastAt.toISOString() }));
+    const cont = (await pageItems(c, ws, recentVisits.map((v) => byId.get(v.siteId)!))).map((p, i) => ({ ...p, lastOpenedAt: recentVisits[i]!.lastAt.toISOString() }));
 
     const recent = editable.length
       ? await db
@@ -641,7 +665,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
         stats: { myPages: mine.length, views: Number(views?.n ?? 0), openComments: Number(open?.n ?? 0), starred: Number(starredN?.n ?? 0) },
         continue: cont,
         recentComments: recent.map(({ c: m, name }) => ({ id: m.id, siteId: m.siteId, pageName: name, authorEmail: m.authorEmail, authorName: m.authorName, body: m.body, createdAt: m.createdAt.toISOString() })),
-        shared: await pageItems(c, shared),
+        shared: await pageItems(c, ws, shared),
       },
       200,
     );

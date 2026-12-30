@@ -349,7 +349,7 @@ describe("Personal Drive", () => {
     const [mine] = await list(mia.key);
     expect(mine).toMatchObject({ name: "Personal Drive", personal: true, primary: true, role: "manage",
       can: { rename: false, delete: false, share: false, join: false } });
-    expect(await list(owner.key)).toHaveLength(1);
+    expect(await list(owner.key)).toHaveLength(3);
     expect((await list(owner.key))[0].id).not.toBe(mine.id);
     const solo = (await h.call("GET", "/api/workspaces", { key: mia.key })).data.workspaces.find((w: {personal:boolean}) => w.personal);
     const [own] = await list(mia.key, "/api/workspaces/" + solo.id);
@@ -372,7 +372,26 @@ describe("Personal Drive", () => {
     expect((await drives()).results).toHaveLength(6);
   });
 
-  it("keeps the root fixed and private even from admins, including membership and child folder routes", async () => {
+  it("keeps one primary and pages the full directory for a large team", async () => {
+    const { h, ws, owner, mia } = await team();
+    const base = "/api/workspaces/" + ws.id;
+    await h.env.DB.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 101)
+      INSERT INTO users(id,clerk_id,email,created_at,updated_at)
+      SELECT 'person'||i,'clerk'||i,'member'||i||'@example.com',1,1 FROM n`).run();
+    await h.env.DB.prepare(`INSERT INTO workspace_members(id,workspace_id,user_id,email,role,status,created_at)
+      SELECT 'm_'||id,?,id,email,'member','active',1 FROM users WHERE id LIKE 'person%'`).bind(ws.id).run();
+    const get = async (path: string, key = owner.key) => (await h.call("GET", base + path, { key })).data;
+    const first = await get("/drives?limit=100");
+    const second = await get("/drives?limit=100&page=2");
+    expect(first.page).toMatchObject({ total: 104, pages: 2 });
+    const all = [...first.drives, ...second.drives];
+    expect(new Set(all.map(d => d.id)).size).toBe(104);
+    expect(all.filter(d => d.primary)).toEqual([first.drives[0]]);
+    expect((await get("/pages?type=drive")).folders).toHaveLength(104);
+    expect((await get("/drives", mia.key)).page.total).toBe(1);
+  });
+
+  it("keeps the root fixed, denies member access and limits workspace owners to reading even empty folders", async () => {
     const { h, ws, owner, mia, lee, outsider, page } = await team();
     const base = "/api/workspaces/" + ws.id;
     const key = mia.key;
@@ -388,14 +407,22 @@ describe("Personal Drive", () => {
       expect((await h.call("POST", path + "/members", { key, json: { email: lee.user.email, role: "editor" } })).status).toBe(409);
       expect((await h.call("PATCH", path + "/members/fm_unknown", { key, json: { role: "viewer" } })).status).toBe(409);
       expect((await h.call("DELETE", path + "/members/fm_unknown", { key })).status).toBe(409);
-      for (const { key: other } of [owner, lee, outsider]) {
+      for (const { key: other } of [lee, outsider]) {
         expect((await h.call("GET", path, { key: other })).status).toBe(404);
         expect((await h.call("DELETE", path, { key: other })).status).toBe(404);
         expect((await h.call("PATCH", path, { key: other, json: { name: "Other" } })).status).toBe(404);
         expect((await h.call("POST", base + "/drives/" + id + "/join", { key: other })).status).toBe(404);
       }
-      for (const path of ["/pages?folder=", "/pages/rows?folder="]) {
-        expect((await h.call("GET", base + path + id, { key: owner.key })).status).toBe(404);
+      const admin = { key: owner.key };
+      expect((await h.call("GET", path, admin)).data).toMatchObject({ folder: { role: "view", can: mine.can }, members: [] });
+      expect((await h.call("DELETE", path, admin)).status).toBe(403);
+      expect((await h.call("PATCH", path, { ...admin, json: { name: "Other" } })).status).toBe(403);
+      expect((await h.call("POST", path + "/members", { ...admin, json: { email: lee.user.email } })).status).toBe(403);
+      expect((await h.call("POST", base + "/drives/" + id + "/join", admin)).status).toBe(404);
+      expect((await h.call("POST", base + "/folders", { ...admin, json: { name: "New", parentId: id } })).status).toBe(403);
+      for (const query of ["/pages?folder=", "/pages/rows?folder="]) {
+        expect((await h.call("GET", base + query + id, admin)).data.pages).toEqual([]);
+        expect((await h.call("GET", base + query + id, { key: lee.key })).status).toBe(404);
       }
       expect((await h.call("POST", "/api/sites", { key: owner.key, json: { workspaceId: ws.id, folderId: id } })).status).toBe(404);
     }
@@ -404,10 +431,75 @@ describe("Personal Drive", () => {
     expect((await h.call("GET", "/api/sites/" + site.id, { key })).data.site.folderId).toBe(mine.id);
   });
 
-  it("files pages in the right drive and allows explicit page sharing without showing private folder details", async () => {
-    const { h, ws, owner, mia, page } = await team();
+  it("gives owners and active admins read access to private pages only in their workspace", async () => {
+    const { h, ws, owner, mia, lee, page } = await team();
     const base = "/api/workspaces/" + ws.id;
-    const key = owner.key;
+    const get = (key: string, path: string) => h.call("GET", path, { key });
+    const members = (await get(owner.key, base + "/members")).data.members;
+    const path = base + "/members/" + members.find((m: {userId:string}) => m.userId === lee.user.id).id;
+    const setRole = (role: string) => h.call("PATCH", path, { key: owner.key, json: { role } });
+    const [drive] = (await get(mia.key, base + "/drives")).data.drives;
+    const child = (await h.call("POST", base + "/folders", { key: mia.key, json: { parentId: drive.id, name: "Drafts" } })).data.folder;
+    const rootPage = await page(mia.key);
+    const nested = await page(mia.key, { folderId: child.id });
+    const site = "/api/sites/" + nested.id;
+    const viewer = "/api/view/" + nested.subdomain + "?track=false";
+    const solo = (await get(mia.key, "/api/workspaces")).data.workspaces.find((w: { personal: boolean }) => w.personal);
+    const [elsewhere] = (await get(mia.key, "/api/workspaces/" + solo.id + "/drives")).data.drives;
+    const otherSite = (await h.call("POST", "/api/sites", { key: mia.key, json: { workspaceId: solo.id } })).data.site;
+    expect((await get(lee.key, site)).status).toBe(404);
+    expect((await setRole("admin")).status).toBe(200);
+    for (const { key, user } of [owner, lee]) {
+      const list = (await get(key, base + "/drives")).data;
+      expect(list.page.total).toBe(3);
+      expect(list.drives.filter((d: { primary:boolean }) => d.primary)).toEqual([list.drives[0]]);
+      expect(list.drives[0]).toMatchObject({ name: "Personal Drive", owner: { id: user.id }, role: "manage" });
+      expect(list.drives).toContainEqual(expect.objectContaining({
+        id: drive.id, role: "view", name: expect.stringContaining(mia.user.email),
+        owner: expect.objectContaining({ id: mia.user.id }), personal: true, primary: false, can: drive.can,
+      }));
+      const root = (await get(key, base + "/pages?folder=" + drive.id)).data;
+      expect(root.folders).toMatchObject([{ id: child.id, role: "view" }]);
+      expect(root.pages).toMatchObject([{ id: rootPage.id, role: "view" }]);
+      expect((await get(key, base + "/pages?folder=" + child.id)).data.pages)
+        .toMatchObject([{ id: nested.id, folderName: "Drafts", folderId: child.id, role: "view" }]);
+      expect((await get(key, base + "/pages/rows?folder=" + child.id)).data.pages)
+        .toMatchObject([{ id: nested.id, role: "view", folderId: child.id }]);
+      expect((await get(key, base + "/pages/rows?view=sites&limit=1&page=2")).data.page).toMatchObject({ total: 2, pages: 2 });
+      for (const suffix of ["/pages", "/pages/rows", "/pages?view=shared-with-me"]) {
+        expect((await get(key, base + suffix)).data.pages).toEqual([]);
+      }
+      expect((await get(key, site)).data.site.folderId).toBe(child.id);
+      expect((await get(key, viewer)).data).toMatchObject({ access: "allow", role: "view", comments: { canComment: false, canSeeInternal: false } });
+      expect((await get(key, "/api/folders/" + elsewhere.id)).status).toBe(404);
+      expect((await get(key, base + "/pages/rows?folder=" + elsewhere.id)).status).toBe(404);
+      expect((await get(key, "/api/sites/" + otherSite.id)).status).toBe(404);
+      expect((await h.call("PATCH", site, { key, json: { name: "Edited" } })).status).toBe(403);
+      expect((await h.call("PATCH", site, { key, json: { folderId: null } })).status).toBe(403);
+      expect((await h.call("PATCH", site + "/access", { key, json: { accessLevel: "public" } })).status).toBe(403);
+      expect((await h.call("POST", site + "/comments", { key, json: { body: "No" } })).status).toBe(403);
+      expect((await h.call("POST", site + "/shares", { key, json: { email: user.email, notify: false } })).status).toBe(403);
+      expect((await h.call("POST", site + "/archive", { key })).status).toBe(403);
+      expect((await h.call("DELETE", site, { key })).status).toBe(403);
+    }
+    expect((await setRole("member")).status).toBe(200);
+    expect((await get(lee.key, base + "/drives")).data.drives).toHaveLength(1);
+    expect((await get(lee.key, site)).status).toBe(404);
+    expect((await get(lee.key, viewer)).data.access).toBe("forbidden");
+    expect((await get(lee.key, base + "/pages/rows?folder=" + child.id)).status).toBe(404);
+    expect((await setRole("admin")).status).toBe(200);
+    expect((await h.call("DELETE", path, { key: owner.key })).status).toBe(200);
+    expect((await get(lee.key, base + "/drives")).status).toBe(404);
+    expect((await get(lee.key, site)).status).toBe(404);
+    expect((await h.call("POST", site + "/archive", { key: mia.key })).status).toBe(200);
+    expect((await get(owner.key, base + "/pages/rows?view=archive")).data.page.total).toBe(0);
+    expect((await get(owner.key, site)).status).toBe(404);
+  });
+
+  it("keeps the private folder hidden when an ordinary member receives a page invitation", async () => {
+    const { h, ws, owner, mia, lee, page } = await team();
+    const base = "/api/workspaces/" + ws.id;
+    const key = lee.key;
     const site = await page(mia.key);
     const path = "/api/sites/" + site.id;
     const [drive] = (await h.call("GET", base + "/drives", { key: mia.key })).data.drives;
@@ -415,9 +507,9 @@ describe("Personal Drive", () => {
     expect((await h.call("GET", path, { key })).status).toBe(404);
     expect((await h.call("GET", base + "/pages/rows?view=sites", { key })).data.pages).toEqual([]);
     expect((await h.call("GET", base + "/pages/metrics/owners?ids=" + site.id, { key })).data.items).toEqual([]);
-    expect((await h.call("GET", base + "/dashboard/traffic?group=site", { key })).data.items).toEqual([]);
-    expect(JSON.stringify((await h.call("GET", base + "/activity", { key })).data)).not.toContain(site.id);
-    expect((await h.call("POST", path + "/shares", { key: mia.key, json: { email: owner.user.email, notify: false, role: "view" } })).status).toBe(201);
+    expect((await h.call("GET", base + "/dashboard/traffic?group=site", { key: owner.key })).data.items).toEqual([]);
+    expect(JSON.stringify((await h.call("GET", base + "/activity", { key: owner.key })).data)).not.toContain(site.id);
+    expect((await h.call("POST", path + "/shares", { key: mia.key, json: { email: lee.user.email, notify: false, role: "view" } })).status).toBe(201);
     expect((await h.call("GET", path, { key })).data.site.folderId).toBeNull();
     for (const query of ["/pages/rows?view=sites", "/pages?view=sites"]) {
       expect((await h.call("GET", base + query, { key })).data.pages).toMatchObject([{ id: site.id, folderId: null, role: "view" }]);
@@ -426,6 +518,7 @@ describe("Personal Drive", () => {
     const teamDrive = await h.call("POST", base + "/folders", { key: mia.key, json: { name: "Team", kind: "drive" } });
     const move = (folderId: string | null) => h.call("PATCH", path, { key: mia.key, json: { folderId } });
     expect((await move(teamDrive.data.folder.id)).status).toBe(200);
+    expect((await h.call("PATCH", path, { key: owner.key, json: { folderId: null } })).status).toBe(403);
     expect((await h.call("PATCH", path, { key, json: { folderId: null } })).status).toBe(403);
     expect((await move(null)).data.site.folderId).toBe(drive.id);
   });
