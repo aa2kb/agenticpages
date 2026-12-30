@@ -194,15 +194,19 @@ async function history(
   resume: Cursor | null,
 ) {
   // Drive message lookups from the visitor’s few shares. Reuse this set across the three mail stages.
+  // Materialize invitations separately to stay under D1's compound SELECT limit.
   const query = `WITH chosen AS (${scope.sql}),
     shares AS MATERIALIZED (SELECT sh.id,sh.site_id,sh.created_at FROM site_shares sh JOIN chosen s ON s.id=sh.site_id WHERE sh.email=?),
     mail AS MATERIALIZED (SELECT m.id,sh.site_id,m.sent_at,max(m.sent_at,m.opened_at) opened_at,m.linked_at,m.device
              FROM shares sh CROSS JOIN invite_messages m ON m.share_id=sh.id WHERE m.sent_at IS NOT NULL),
+    invitations(id,at,type,siteId,device) AS MATERIALIZED (
+      SELECT '0:'||id,created_at,'invited',site_id,NULL FROM shares
+      UNION ALL SELECT '1:'||id,sent_at,'email_sent',site_id,NULL FROM mail
+      UNION ALL SELECT '2:'||id,opened_at,'email_open',site_id,NULL FROM mail WHERE opened_at IS NOT NULL
+      UNION ALL SELECT '3:'||id,linked_at,'link_open',site_id,device FROM mail WHERE linked_at IS NOT NULL
+    ),
     events(id,at,type,siteId,device,browser,platform,path,target,version,commentId) AS (
-      SELECT '0:'||id,created_at,'invited',site_id,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM shares
-      UNION ALL SELECT '1:'||id,sent_at,'email_sent',site_id,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM mail
-      UNION ALL SELECT '2:'||id,opened_at,'email_open',site_id,NULL,NULL,NULL,NULL,NULL,NULL,NULL FROM mail WHERE opened_at IS NOT NULL
-      UNION ALL SELECT '3:'||id,linked_at,'link_open',site_id,device,NULL,NULL,NULL,NULL,NULL,NULL FROM mail WHERE linked_at IS NOT NULL
+      SELECT id,at,type,siteId,device,NULL,NULL,NULL,NULL,NULL,NULL FROM invitations
       UNION ALL SELECT '5:'||r.id,r.at,'viewer_open',r.site_id,r.device,r.browser,r.platform,NULL,NULL,r.version,NULL
         FROM chosen s JOIN reader_opens r ON r.site_id=s.id WHERE r.reader=? AND r.at BETWEEN ? AND ?
       UNION ALL SELECT (CASE o.kind WHEN 'auth' THEN '4:' WHEN 'view' THEN '6:' ELSE '7:' END)||o.id,

@@ -36,7 +36,9 @@ class Statement {
 }
 
 export function createTestD1(migrationsDir: string): D1Database {
-  const db = new DatabaseSync(":memory:");
+  // Match the D1 limit so a query that only works on desktop SQLite fails locally.
+  const options = { enableForeignKeyConstraints: true, limits: { compoundSelect: 5 } };
+  const db = new DatabaseSync(":memory:", options);
   db.exec("PRAGMA foreign_keys = ON");
   for (const file of readdirSync(migrationsDir).filter((f) => f.endsWith(".sql")).sort()) {
     for (const part of readFileSync(join(migrationsDir, file), "utf8").split("--> statement-breakpoint")) {
