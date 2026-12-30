@@ -77,9 +77,10 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
     const from = compare ? start - days * day : start;
     const sites =
       "SELECT id,name,kind FROM sites WHERE workspace_id=? AND status='active'" +
+      " AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=sites.folder_id AND f.personal=1 AND f.owner_id<>?)" +
       (kind ? " AND kind=?" : "") +
       (q ? " AND instr(lower(name),lower(?))>0" : "");
-    const params: (string | number)[] = [w.id];
+    const params: (string | number)[] = [w.id, c.get("user").id];
     if (kind) params.push(kind);
     if (q) params.push(q);
     const byDay = group === "day";

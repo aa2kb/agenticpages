@@ -71,6 +71,13 @@
       "when": 1798551314657,
       "tag": "20261229133514_violet_punisher",
       "breakpoints": true
+    },
+    {
+      "idx": 10,
+      "version": "6",
+      "when": 1798593426228,
+      "tag": "20261230011706_flat_karma",
+      "breakpoints": true
     }
   ]
 }

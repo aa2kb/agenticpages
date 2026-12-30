@@ -25,7 +25,7 @@ agenticpages sites create [name] [flags]
 | `--description <text>` | Short description (up to 500 characters). |
 | `--[no-]analytics` | Count visitors. On by default. |
 | `--workspace <id>` | Workspace id. Default: your current workspace. |
-| `--folder <id>` | Folder or drive to put it in (fd_...). |
+| `--folder <id>` | Destination folder or drive. Defaults to your Personal Drive. |
 | `--kind <kind>` | page, presentation, website or app. |
 | `--source <tool>` | Where it was made, e.g. claude, chatgpt, html. |
 | `--access <level>` | private (default), workspace, domain, gated or public. |
@@ -101,7 +101,7 @@ agenticpages sites update <site> [flags]
 | `--[no-]sandbox` | Serve pages with a sandboxed Content-Security-Policy. |
 | `--kind <kind>` | page, presentation, website or app. |
 | `--source <tool>` | Where it was made, e.g. claude, chatgpt, html. |
-| `--folder <id>` | Move it into a folder or drive (fd_...); "" moves it to the top level. |
+| `--folder <id>` | Move your site into a folder or drive. Use "" for your Personal Drive. |
 
 Examples:
 

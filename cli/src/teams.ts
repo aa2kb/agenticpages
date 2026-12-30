@@ -365,14 +365,14 @@ export const TEAM_COMMANDS: Command[] = [
   },
 
   {
-    path:"drives list",summary:"Show workspace drives and your role.",ops:["listDrives"],args:[],flags:[wsFlag,{name:"page",type:"number",value:"<n>",description:"Page number."},{name:"limit", type:"number",value:"<n>",description:"Rows per page."}],examples:["agenticpages drives list"],
+    path:"drives list",summary:"Show your Personal Drive first, then workspace drives and your role.",ops:["listDrives"],args:[],flags:[wsFlag,{name:"page",type:"number",value:"<n>",description:"Page number."},{name:"limit", type:"number",value:"<n>",description:"Rows per page."}],examples:["agenticpages drives list"],
     async run(ctx) {
       const data = await ctx.api.request<{drives:Array<{id:string;name:string;role:string}>}>("GET",`/api/workspaces/${ws(ctx)}/drives`,{query:{page:ctx.num("page"),limit:ctx.num("limit")}});
       ctx.out.data(data,()=>table(["ID","DRIVE","ROLE"],data.drives.map(d=>[d.id,d.name,d.role]),ctx.out.style),()=>data.drives.map(d=>d.id).join("\n"));
     },
   },
   {
-    path:"drives join",summary:"Join a drive as an editor.",ops:["joinDrive"],args:[{name:"drive",required:true,description:"Drive ID."}],flags:[wsFlag],examples:["agenticpages drives join dr_ws_example"],
+    path:"drives join",summary:"Join an open shared drive as an editor. Personal drives cannot be joined.",ops:["joinDrive"],args:[{name:"drive",required:true,description:"Drive ID."}],flags:[wsFlag],examples:["agenticpages drives join dr_fd_example"],
     async run(ctx) {
       const data = await ctx.api.request<{ok:boolean}>("POST",`/api/workspaces/${ws(ctx)}/drives/${enc(ctx.arg("drive"))}/join`);
       ctx.out.data(data,()=>"Joined drive.",()=>ctx.arg("drive"));
@@ -380,7 +380,7 @@ export const TEAM_COMMANDS: Command[] = [
   },
   // --- folders and drives ---
   {
-    path: "folders create", summary: "Create a folder, or a drive (a shared space that holds folders).", ops: ["createFolder"],
+    path: "folders create", summary: "Create a folder or shared drive. The name Personal Drive is reserved.", ops: ["createFolder"],
     args: [{ name: "name", required: true, description: "Folder name." }],
     flags: [wsFlag, { name: "drive", type: "boolean", description: "Create a drive instead of a folder." }, { name: "in", type: "string", value: "<drive>", description: "Drive id to put the folder in." }],
     examples: ['agenticpages folders create "Q3 reviews"', 'agenticpages folders create "Sales" --drive', 'agenticpages folders create "Decks" --in fd_a1b2c3d4e5f6g7h8'],
@@ -403,7 +403,7 @@ export const TEAM_COMMANDS: Command[] = [
     },
   },
   {
-    path: "folders rename", summary: "Rename a folder or drive.", ops: ["updateFolder"], args: [folderArg, { name: "name", required: true, description: "The new name." }], flags: [],
+    path: "folders rename", summary: "Rename a folder or shared drive. Personal Drive has a fixed, reserved name.", ops: ["updateFolder"], args: [folderArg, { name: "name", required: true, description: "The new name." }], flags: [],
     examples: ['agenticpages folders rename fd_a1b2c3d4e5f6g7h8 "Q4 reviews"'],
     async run(ctx) {
       const res = await ctx.api.request<{ folder: FolderItem }>("PATCH", `/api/folders/${enc(ctx.arg("folder"))}`, { json: { name: ctx.arg("name") } });
@@ -411,7 +411,7 @@ export const TEAM_COMMANDS: Command[] = [
     },
   },
   {
-    path: "folders delete", summary: "Delete a folder or drive. Its pages move up a level.", ops: ["deleteFolder"], args: [folderArg], flags: [],
+    path: "folders delete", summary: "Delete a folder or shared drive. Its pages move up a level. Personal Drive cannot be deleted.", ops: ["deleteFolder"], args: [folderArg], flags: [],
     examples: ["agenticpages folders delete fd_a1b2c3d4e5f6g7h8 --yes"],
     async run(ctx) {
       await ctx.confirm(`Delete ${ctx.arg("folder")}? Its pages are kept and move up a level.`);
@@ -420,7 +420,7 @@ export const TEAM_COMMANDS: Command[] = [
     },
   },
   {
-    path: "folders share", summary: "Share a folder or drive with a workspace member.", ops: ["addFolderMember"],
+    path: "folders share", summary: "Share a folder or drive with a workspace member. Personal Drive and its folders cannot be shared.", ops: ["addFolderMember"],
     args: [folderArg, { name: "email", required: true, description: "A workspace member's email." }],
     flags: [{ name: "role", type: "string", value: "<viewer|editor>", description: "Their role. Default viewer." }],
     examples: ["agenticpages folders share fd_a1b2c3d4e5f6g7h8 ana@acme.com --role editor"],

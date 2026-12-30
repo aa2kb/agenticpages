@@ -10,7 +10,6 @@ import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schema
 import { requirePage, requireSiteAccess, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView } from "../services/siteviews";
 import { hasVerifiedCertificate } from "../services/domains";
-import { ensureDrive, joinDrive } from "../services/drives";
 import { atLeast, folderRole, loadAccess } from "../services/permissions";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
 import type { Context } from "hono";
@@ -52,7 +51,7 @@ const createSite = defineOp({
         description: z.string().trim().max(500).optional(),
         analyticsEnabled: z.boolean().optional().openapi({ description: "Default true." }),
         workspaceId: z.string().max(64).optional().openapi({ description: "Workspace id or `current` (default)." }),
-        folderId: z.string().max(64).nullable().optional().openapi({ description: "Folder or drive to put it in. You need to be able to edit there." }),
+        folderId: z.string().max(64).nullable().optional().openapi({ description: "Defaults to your Personal Drive. You need edit access to choose another folder or drive." }),
         kind: PageKindSchema.optional().openapi({ description: "Default website." }),
         source: z.string().trim().toLowerCase().max(30).optional().openapi({ example: "claude" }),
         accessLevel: AccessLevel.optional().openapi({ description: "Private by default. Members of the drive can edit its sites. Workspace members can join open drives." }),
@@ -142,7 +141,7 @@ const updateSite = defineOp({
         sandbox: z.boolean().optional().openapi({ description: "Serve pages with a sandboxed Content-Security-Policy." }),
         kind: PageKindSchema.optional(),
         source: z.string().trim().toLowerCase().max(30).nullable().optional(),
-        folderId: z.string().max(64).nullable().optional().openapi({ description: "Managers can move the site into another drive. Pass null for the main drive." }),
+        folderId: z.string().max(64).nullable().optional().openapi({ description: "Managers can move the site into another drive. Pass null to move your own site to your Personal Drive." }),
       }),
     ),
   },
@@ -196,14 +195,16 @@ const restoreSite = defineOp({
   tags: ["Sites"], access: "user", cli: "sites restore", request: { params: siteId }, responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
 });
 
-/** Checks the caller may put pages in a folder of the workspace; returns its id (or null for the top level). */
-async function folderForWrite(c: Context<AppEnv>, workspaceId: string, folderId: string | null | undefined, wsAdmin: boolean): Promise<string | null> {
-  if (!folderId) return null;
+/** A manager cannot file another person's page in a personal folder. */
+async function folderForWrite(c: Context<AppEnv>, workspaceId: string, folderId: string | null | undefined, wsAdmin: boolean, siteOwner: string) {
   const db = c.get("db");
-  const [f] = await db.select().from(folders).where(and(eq(folders.id, folderId), eq(folders.workspaceId, workspaceId))).limit(1);
-  if (!f) throw notFound("No such folder in this workspace");
-  if (wsAdmin) return f.id;
   const user = c.get("user");
+  const target = folderId ? eq(folders.id, folderId) :
+    and(eq(folders.ownerId, user.id), sql`${folders.personal} = 1 AND ${folders.kind} = 'drive'`);
+  const [f] = await db.select().from(folders).where(and(eq(folders.workspaceId, workspaceId), target)).limit(1);
+  if (!f || (f.personal && f.ownerId !== user.id)) throw notFound("No such folder in this workspace");
+  if (f.personal && siteOwner !== user.id) throw forbidden("Only your own pages can go in your Personal Drive");
+  if (wsAdmin || f.ownerId === user.id) return f.id;
   const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, workspaceId)).limit(1);
   const ctx = await loadAccess(db, ws ?? null, { userId: user.id, email: user.email });
   if (!atLeast(folderRole(ctx, f.id), "edit")) throw forbidden("You can only view this folder");
@@ -238,9 +239,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const [clash] = await db.select({ id: domains.id }).from(domains).where(eq(domains.hostname, `${label}.${c.env.BASE_DOMAIN}`)).limit(1);
     if (clash) throw taken.err();
     const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
-    const target = body.folderId || await ensureDrive(db,ws.workspace);
-    if (!body.folderId && !ws.admin) await joinDrive(db,ws.workspace,user,target);
-    const folderId = await folderForWrite(c, ws.workspace.id, target, ws.admin);
+    const folderId = await folderForWrite(c, ws.workspace.id, body.folderId, ws.admin, user.id);
     const id = newId("st");
     let site: Site;
     try {
@@ -347,7 +346,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       if (role !== "manage") throw forbidden("Only managers can move sites between drives");
       if (!site.workspaceId) throw badRequest("This page isn't in a workspace");
       const ws = await resolveWorkspace(c,site.workspaceId);
-      set.folderId = await folderForWrite(c, site.workspaceId, body.folderId || await ensureDrive(c.get("db"),ws.workspace), ws.admin);
+      set.folderId = await folderForWrite(c, site.workspaceId, body.folderId, ws.admin, site.ownerId);
     }
     const row = await updateAddress(c.get("db"), c.env, site, set);
     if (body.folderId !== undefined) await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "moved a page", "page", site.id, site.name);

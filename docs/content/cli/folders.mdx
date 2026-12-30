@@ -120,7 +120,7 @@ agenticpages dashboard --json
 
 ## `agenticpages drives list`
 
-Show workspace drives and your role.
+Show your Personal Drive first, then workspace drives and your role.
 
 ```sh
 agenticpages drives list [flags]
@@ -140,7 +140,7 @@ agenticpages drives list
 
 ## `agenticpages drives join`
 
-Join a drive as an editor.
+Join an open shared drive as an editor. Personal drives cannot be joined.
 
 ```sh
 agenticpages drives join <drive> [flags]
@@ -157,12 +157,12 @@ agenticpages drives join <drive> [flags]
 Examples:
 
 ```sh
-agenticpages drives join dr_ws_example
+agenticpages drives join dr_fd_example
 ```
 
 ## `agenticpages folders create`
 
-Create a folder, or a drive (a shared space that holds folders).
+Create a folder or shared drive. The name Personal Drive is reserved.
 
 ```sh
 agenticpages folders create <name> [flags]
@@ -206,7 +206,7 @@ agenticpages folders get fd_a1b2c3d4e5f6g7h8
 
 ## `agenticpages folders rename`
 
-Rename a folder or drive.
+Rename a folder or shared drive. Personal Drive has a fixed, reserved name.
 
 ```sh
 agenticpages folders rename <folder> <name>
@@ -225,7 +225,7 @@ agenticpages folders rename fd_a1b2c3d4e5f6g7h8 "Q4 reviews"
 
 ## `agenticpages folders delete`
 
-Delete a folder or drive. Its pages move up a level.
+Delete a folder or shared drive. Its pages move up a level. Personal Drive cannot be deleted.
 
 ```sh
 agenticpages folders delete <folder>
@@ -243,7 +243,7 @@ agenticpages folders delete fd_a1b2c3d4e5f6g7h8 --yes
 
 ## `agenticpages folders share`
 
-Share a folder or drive with a workspace member.
+Share a folder or drive with a workspace member. Personal Drive and its folders cannot be shared.
 
 ```sh
 agenticpages folders share <folder> <email> [flags]

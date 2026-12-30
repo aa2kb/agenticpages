@@ -98,7 +98,9 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     const at = resume?.at ?? Date.now(),
       start = (Math.floor(at / 86400000) + 1 - days) * 86400000;
     const params: (number | string)[] = [at, at, at, at, at, w.id, start, at];
-    const where = ["o.workspace_id=?", "o.at>=?", "o.at<=?", "s.status='active'"];
+    const where = ["o.workspace_id=?", "o.at>=?", "o.at<=?", "s.status='active'",
+      "NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=s.folder_id AND f.personal=1 AND f.owner_id<>?)"];
+    params.push(c.get("user").id);
     function add(column: string, value?: string) {
       if (value) {
         where.push(column + "=?");

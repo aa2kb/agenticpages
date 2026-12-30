@@ -38,6 +38,8 @@ export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole 
   if (role === "none") throw notFound("No such site");
   if (!atLeast(role, min) && !access.wsRole && atLeast(min, "edit")) throw notFound("No such site");
   if (!atLeast(role, min)) throw forbidden(min === "manage" ? "Only the page's owner and workspace admins can do this" : "You can't change this page");
+  // A page link does not disclose the owner's private folder.
+  if (site.folderId && access.otherPersonal.has(site.folderId)) site.folderId = null;
   return { site, role, workspace: ws };
 }
 

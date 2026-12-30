@@ -99,6 +99,25 @@ describe("help, version and usage", () => {
 });
 
 describe("permissions", () => {
+  it("reports Personal Drive protections from the API", async () => {
+    const { key } = await h.user();
+    const [drive] = (await cli(["drives", "list", "--json"], { key })).json().drives;
+    expect(drive).toMatchObject({ personal: true, primary: true, name: "Personal Drive" });
+    for (const args of [
+      ["folders", "create", "Personal   Drive", "--drive"],
+      ["folders", "rename", drive.id, "Changed"],
+      ["folders", "delete", drive.id, "--yes"],
+      ["folders", "share", drive.id, "member@example.com"],
+      ["drives", "join", drive.id],
+    ]) {
+      const denied = await cli(args, { key });
+      expect(denied.code).not.toBe(0);
+      expect(denied.stderr).toMatch(/personal_drive|reserved_drive_name|not_found/);
+    }
+    const created = await cli(["sites", "create", "Example", "--json"], { key });
+    expect(created.json().site.folderId).toBe(drive.id);
+  });
+
   it("fails clearly without a key", async () => {
     const r = await cli(["whoami"]);
     expect(r.code).toBe(3);

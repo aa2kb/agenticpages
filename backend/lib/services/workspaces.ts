@@ -2,7 +2,6 @@
 import { z } from "@hono/zod-openapi";
 import { and, asc, eq, isNull } from "drizzle-orm";
 import type { Context } from "hono";
-import { ensureDrive } from "./drives";
 import { activity, users, workspaceMembers, workspaces, type User, type Workspace, type WorkspaceMember } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { forbidden, notFound } from "../helpers/errors";
@@ -112,7 +111,6 @@ export async function ensurePersonalWorkspace(db: Db, user: User): Promise<Works
   if (found) return found;
   const [ws] = await db.insert(workspaces).values({ id: newId("ws"), workspaceSubdomain: "ws-" + randomId(16), name: "Personal", ownerId: user.id, personal: true }).returning();
   await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
-  await ensureDrive(db, ws!);
   if (!user.currentWorkspaceId) await db.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));
   return ws!;
 }

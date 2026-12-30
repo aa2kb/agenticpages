@@ -3,7 +3,6 @@
  * Paths take a workspace id or `current` (the one the console shows, set with `switchWorkspace`).
  */
 import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
-import { ensureDrive } from "../services/drives";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { activity, sites, users, workspaceMembers, workspaces } from "../../db/schema";
 import { updateAddress } from "../services/subdomains";
@@ -193,7 +192,6 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const [ws] = await db.insert(workspaces).values({ id: newId("ws"), workspaceSubdomain: "ws-" + randomId(16), name: c.req.valid("json").name, ownerId: user.id, headerLabel: c.req.valid("json").name.slice(0, 34) }).returning();
     await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
     await db.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));
-    await ensureDrive(db, ws!);
     await logActivity(db, ws!.id, user.email, "created the workspace", "workspace", ws!.id, ws!.name);
     return c.json({ workspace: workspaceView(ws!, "owner", true, 1) }, 201);
   });
@@ -384,8 +382,16 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     // Keep the feed to a year.
     await db.delete(activity).where(and(eq(activity.workspaceId, a.workspace.id), lt(activity.createdAt, new Date(Date.now() - 365 * 86_400_000))));
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(activity).where(eq(activity.workspaceId, a.workspace.id));
-    const rows = await db.select().from(activity).where(eq(activity.workspaceId, a.workspace.id)).orderBy(desc(activity.createdAt)).limit(limit).offset((page - 1) * limit);
+    const userId = c.get("user").id;
+    const scope = and(eq(activity.workspaceId, a.workspace.id),
+      sql`not exists (select 1 from sites s join folders f on s.folder_id=f.id
+           where s.id=${activity.targetId} and f.personal=1 and f.owner_id<>${userId})`,
+      sql`not exists (select 1 from folders f where f.id=${activity.targetId} and f.personal=1 and f.owner_id<>${userId})`);
+    const [[total], rows] = await Promise.all([
+      db.select({ n: count() }).from(activity).where(scope),
+      db.select().from(activity).where(scope).orderBy(desc(activity.createdAt)).limit(limit).offset((page - 1) * limit),
+    ]);
+    const n = total?.n ?? 0;
     return c.json({ activity: rows.map((r) => ({ ...r, createdAt: r.createdAt.toISOString() })), page: pageMeta(n, page, limit) }, 200);
   });
 }

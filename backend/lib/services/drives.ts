@@ -2,13 +2,14 @@ import { and, eq } from "drizzle-orm";
 import { folders, folderMembers, type Workspace, type User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { newId } from "../helpers/ids";
-import { notFound } from "../helpers/errors";
+import { badRequest, notFound } from "../helpers/errors";
 
-export const defaultDrive = (id: string) => "dr_" + id;
-export async function ensureDrive(db: Db, ws: Workspace) {
-  const id = defaultDrive(ws.id);
-  await db.insert(folders).values({ id, workspaceId: ws.id, ownerId: ws.ownerId, name: "Main drive", kind: "drive" }).onConflictDoNothing();
-  return id;
+// Identity comes from the database. A user-controlled name never grants privileges.
+export function checkDriveName(name: string) {
+  const normalized = name.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim().replace(/\s+/gu, " ");
+  if (normalized.toLowerCase() === "personal drive") {
+    throw badRequest("Personal Drive is reserved. Choose a different name.", "reserved_drive_name");
+  }
 }
 
 // Caller has already resolved active workspace membership. Legacy grants are never promoted.
@@ -17,7 +18,7 @@ export async function joinDrive(db: Db, ws: Workspace, user: User, id: string) {
     .select()
     .from(folders)
     .where(and(eq(folders.workspaceId, ws.id), eq(folders.id, id), eq(folders.kind, "drive")));
-  if (!drive || !id.startsWith("dr_") || drive.parentId) throw notFound("No such open drive");
+  if (!drive || drive.personal || !id.startsWith("dr_") || drive.parentId) throw notFound("No such open drive");
   if (user.id === drive.ownerId) return false;
   const made = await db
     .insert(folderMembers)

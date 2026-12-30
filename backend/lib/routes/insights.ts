@@ -119,9 +119,9 @@ function fillDays(days: number, rows: Array<{ day: string; views: number; visito
   });
 }
 
-async function wsSites(db: Db, workspaceId: string, folder?: string) {
-  const rows = await db.select().from(sites).where(and(eq(sites.workspaceId, workspaceId), eq(sites.status, "active")));
-  return folder ? rows.filter((s) => s.folderId === folder) : rows;
+function reportScope(workspaceId: string, userId: string) {
+  return and(eq(sites.workspaceId, workspaceId), eq(sites.status, "active"),
+    sql`NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=${sites.folderId} AND f.personal=1 AND f.owner_id<>${userId})`);
 }
 
 async function teamEmails(db: Db, workspaceId: string) {
@@ -135,10 +135,10 @@ async function teamEmails(db: Db, workspaceId: string) {
 
 /** Everyone outside the team with an invitation, a view or a comment on the workspace's pages. */
 async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string, actor: { id: string; email: string }) {
-  const [pages, members] = await Promise.all([wsSites(db, workspaceId), teamEmails(db, workspaceId)]);
+  const [pages, members] = await Promise.all([db.select().from(sites).where(reportScope(workspaceId, actor.id)), teamEmails(db, workspaceId)]);
   const byId = new Map(pages.map((p) => [p.id, p]));
   const team = new Set(members.map((r) => r.member.email.toLowerCase()));
-  const scope = db.select({ id: sites.id }).from(sites).where(and(eq(sites.workspaceId, workspaceId), eq(sites.status, "active")));
+  const scope = db.select({ id: sites.id }).from(sites).where(reportScope(workspaceId, actor.id));
   const [shares, visits, cms] = await Promise.all([
     db.select().from(siteShares).where(inArray(siteShares.siteId, scope)),
     db.select().from(pageVisits).where(inArray(pageVisits.siteId, scope)),
@@ -251,7 +251,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const { rows, byId } = await visitorRows(db, c.env, workspace.id, c.get("user"));
     const visitor = rows.find((v) => v.email === email);
     if (!visitor) throw notFound("No such visitor");
-    const ids = db.select({ id: sites.id }).from(sites).where(and(eq(sites.workspaceId, workspace.id), eq(sites.status, "active")));
+    const ids = db.select({ id: sites.id }).from(sites).where(reportScope(workspace.id, c.get("user").id));
     const [visits, shares, cms] = await Promise.all([
       db.select().from(pageVisits).where(and(eq(pageVisits.email, email), inArray(pageVisits.siteId, ids))),
       db.select({ siteId: siteShares.siteId, createdAt: siteShares.createdAt, role: siteShares.role }).from(siteShares).where(and(eq(sql`lower(${siteShares.email})`, email), inArray(siteShares.siteId, ids))),
@@ -279,7 +279,8 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const days = Number(q.days ?? "30");
     const db = c.get("db");
     const { workspace } = await requireWsAdmin(c, ref);
-    const pages = await wsSites(db, workspace.id, q.folder);
+    const pages = await db.select().from(sites).where(and(reportScope(workspace.id, c.get("user").id),
+      q.folder ? eq(sites.folderId, q.folder) : undefined));
     const ids = pages.length ? pages.map((p) => p.id) : ["-"];
     const byId = new Map(pages.map((p) => [p.id, p]));
     const from = since(days);

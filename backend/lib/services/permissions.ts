@@ -3,7 +3,7 @@
  * site host, so a page is never open in one and closed in another.
  *
  * Roles, weakest first: none < view < comment < edit < manage.
- * - manage: the page's owner, workspace owners and admins, platform admins.
+ * - manage: the page owner and platform admins. Workspace admins manage pages outside other members’ personal drives.
  * - edit: folder or drive editors (and the folder's owner).
  * - view: folder or drive viewers.
  * - an invited email (site_shares): its own role, view or comment.
@@ -31,6 +31,8 @@ export type AccessCtx = {
   platformAdmin: boolean;
   workspace: Workspace | null;
   wsRole: WsRole | null;
+  /** Personal drives and subfolders owned by someone else, even for workspace administrators. */
+  otherPersonal: Set<string>;
   /** folderId -> parentId */
   folderParents: Map<string, string | null>;
   /** folderId -> role from folder_members or ownership */
@@ -49,7 +51,7 @@ async function userIdForEmail(db: Db, email: string): Promise<string | null> {
 export async function loadAccess(db: Db, workspace: Workspace | null, who: Who, siteIds?: string[]): Promise<AccessCtx> {
   const email = who.email?.toLowerCase() ?? null;
   const userId = who.userId ?? (email ? await userIdForEmail(db, email) : null);
-  const ctx: AccessCtx = { userId, email, platformAdmin: Boolean(who.platformAdmin), workspace, wsRole: null, folderParents: new Map(), folderRoles: new Map(), shareRoles: new Map() };
+  const ctx: AccessCtx = { userId, email, platformAdmin: Boolean(who.platformAdmin), workspace, wsRole: null, otherPersonal: new Set(), folderParents: new Map(), folderRoles: new Map(), shareRoles: new Map() };
   if (workspace && userId) {
     const [m] = await db
       .select({ role: workspaceMembers.role })
@@ -57,8 +59,9 @@ export async function loadAccess(db: Db, workspace: Workspace | null, who: Who, 
       .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, userId), eq(workspaceMembers.status, "active")))
       .limit(1);
     ctx.wsRole = m?.role ?? null;
-    const fl = await db.select({ id: folders.id, parentId: folders.parentId, ownerId: folders.ownerId }).from(folders).where(eq(folders.workspaceId, workspace.id));
+    const fl = await db.select({ id: folders.id, parentId: folders.parentId, ownerId: folders.ownerId, personal: folders.personal }).from(folders).where(eq(folders.workspaceId, workspace.id));
     for (const f of fl) {
+      if (f.personal && f.ownerId !== userId) ctx.otherPersonal.add(f.id);
       ctx.folderParents.set(f.id, f.parentId);
       if (f.ownerId === userId) ctx.folderRoles.set(f.id, "edit");
     }
@@ -83,7 +86,7 @@ export async function loadAccess(db: Db, workspace: Workspace | null, who: Who, 
 
 /** The folder's role for the caller: its own, or its drive's (subfolders inherit). */
 export function folderRole(ctx: AccessCtx, folderId: string | null): PageRole {
-  if (!folderId) return "none";
+  if (!folderId || ctx.otherPersonal.has(folderId)) return "none";
   let role: PageRole = "none";
   for (let id: string | null | undefined = folderId, depth = 0; id && depth < 3; id = ctx.folderParents.get(id), depth++) {
     const r = ctx.folderRoles.get(id);
@@ -96,7 +99,8 @@ export function folderRole(ctx: AccessCtx, folderId: string | null): PageRole {
 export function roleFor(ctx: AccessCtx, site: Pick<Site, "id" | "ownerId" | "status" | "accessLevel" | "audienceRole" | "folderId" | "archivedAt" | "workspaceId">): PageRole {
   if (site.status !== "active") return "none";
   if (ctx.platformAdmin || (ctx.userId && ctx.userId === site.ownerId)) return "manage";
-  if (ctx.wsRole === "owner" || ctx.wsRole === "admin") return "manage";
+  const personal = site.folderId && ctx.otherPersonal.has(site.folderId);
+  if (!personal && (ctx.wsRole === "owner" || ctx.wsRole === "admin")) return "manage";
   let role: PageRole = "none";
   if (ctx.wsRole) role = max(role, folderRole(ctx, site.folderId));
   if (site.archivedAt) return atLeast(role, "edit") ? role : "none";
@@ -137,7 +141,7 @@ export async function pageRole(db: Db, site: Site, who: Who): Promise<PageRole> 
   return role;
 }
 
-/** Pages the caller can open in a workspace, with their role. Admins see every page. */
+/** Pages the caller can open in a workspace, with their role. Personal pages keep their individual audience. */
 export async function visiblePages(db: Db, ctx: AccessCtx, extra?: ReturnType<typeof sql>) {
   if (!ctx.workspace) return [];
   const rows = await db
