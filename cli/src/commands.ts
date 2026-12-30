@@ -281,7 +281,7 @@ export const COMMANDS: Command[] = [
     args: [siteArg],
     flags: [
       { name: "name", type: "string", value: "<text>", description: "New display name." },
-      { name: "subdomain", type: "string", value: "<label>", description: "Change the site label in this workspace once every five minutes. The original flat address stays available." },
+      { name: "subdomain", type: "string", value: "<label>", description: "Change the workspace-local label once every five minutes. The public site ID stays the same." },
       { name: "description", type: "string", value: "<text>", description: "New description." },
       { name: "clear-description", type: "boolean", description: "Remove the description." },
       { name: "analytics", type: "boolean", negatable: true, description: "Count visitors." },

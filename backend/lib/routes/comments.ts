@@ -336,7 +336,7 @@ export function registerComments(api: OpenAPIHono<AppEnv>) {
       const shown = threads.filter((t) => (filter === "open" ? !t.resolved : filter === "resolved" ? t.resolved : filter === "internal" ? t.internal : true));
       if (!shown.length) continue;
       groups.push({
-        page: { id: p.site.id, name: p.site.name, subdomain: p.site.subdomain, viewerUrl: viewerUrl(c.env, p.site) },
+        page: { id: p.site.id, name: p.site.name, subdomain: p.site.subdomain, viewerUrl: viewerUrl(c.env, p.site, ws.workspace.workspaceSubdomain) },
         open: threads.filter((t) => !t.resolved).length,
         total: threads.length,
         threads: shown,

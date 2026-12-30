@@ -4,8 +4,8 @@ import { randomSecret } from "../helpers/ids";
 import { signToken, verifyToken } from "../helpers/hash";
 import type { Bindings } from "../types";
 
-export function usesSource(env: Pick<Bindings, "SOURCE_SITES">, label: string) {
-  return !!env.SOURCE_SITES?.split(",").includes(label);
+export function usesSource(env: Pick<Bindings, "SOURCE_SITES" | "WORKSPACE_VIEWER">, label: string) {
+  return env.WORKSPACE_VIEWER === "1" || !!env.SOURCE_SITES?.split(",").includes(label);
 }
 
 // Embed our tab icon without fetching anything from the page owner's files.
@@ -30,13 +30,17 @@ export async function viewerShell(request: Request, env: Bindings, site: Site) {
 <title>AgenticPages</title><link rel="icon" href="${icon}"><style nonce="${nonce}">html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe allow="fullscreen; clipboard-write" title="AgenticPages"></iframe><script nonce="${nonce}">
 const viewer=document.querySelector('iframe'), app=${JSON.stringify(app)};
-const path=()=>location.pathname+location.search+location.hash;
+const prefix=${JSON.stringify(env.WORKSPACE_VIEWER === "1" ? "/" + site.subdomain : "")};
+const path=()=>(location.pathname.slice(prefix.length)||'/')+location.search+location.hash;
 viewer.src=app+'/viewer/${encodeURIComponent(site.subdomain)}#'+new URLSearchParams({proof:'${proof}',path:path()});
 addEventListener('message',e=>{
   if(e.source!==viewer.contentWindow||e.origin!==app||!['ap:location','ap:viewer-location'].includes(e.data?.type))return;
   const p=e.data.path;
   if(typeof p!=='string'||!p.startsWith('/')||p.startsWith('//')||new URL(p,location.href).origin!==location.origin)return;
-  if(p!==path())history.replaceState(null,'',p);
+  const safe=new URL(p,location.href);
+  if(safe.pathname.startsWith('//')||safe.pathname.startsWith('/__ap/'))return;
+  const next=prefix+(prefix&&safe.pathname==='/'?'':safe.pathname)+safe.search+safe.hash;
+  if(p!==path())history.replaceState(null,'',next);
   if(typeof e.data.title==='string')document.title=e.data.title;
 });
 </script></body></html>`;

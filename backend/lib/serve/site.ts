@@ -3,7 +3,7 @@
  * domain. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
-import { workspaceAddress, labelProblem } from "../services/subdomains";
+import { workspaceAddress, workspaceViewerUrl, labelProblem } from "../services/subdomains";
 import { domains, files, sites, workspaces, versions, viewerActivity, type FileRow, type Site, type Version } from "../../db/schema";
 import { createDb, type Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
@@ -69,6 +69,13 @@ async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Si
   return row?.site ?? null;
 }
 
+function redirectViewer(env: Bindings, site: Site, workspace: string | null | undefined, url: URL) {
+  const root = workspaceViewerUrl(env, site.subdomain, workspace);
+  if (!root || url.pathname.startsWith("//")) return plain(env, "not_found");
+  const location = root + (url.pathname === "/" ? "" : url.pathname) + url.search;
+  return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location, "cache-control": "no-store" } });
+}
+
 function openViewer(env: Bindings, site: Site, url: URL) {
   const to = `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
   return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", vary: "sec-fetch-dest" } });
@@ -82,13 +89,15 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   if (url.hostname.endsWith(sourceSuffix)) {
     const label = url.hostname.slice(0, -sourceSuffix.length);
     if (!usesSource(env, label) || !label || label.includes(".") || isReservedLabel(label)) return plain(env, "not_found");
-    const [source] = await db
-      .select()
+    const [record] = await db
+      .select({ site: sites, workspace: workspaces.workspaceSubdomain })
       .from(sites)
+      .leftJoin(workspaces, eq(workspaces.id, sites.workspaceId))
       .where(and(eq(sites.subdomain, label), eq(sites.status, "active"), isNull(sites.archivedAt)))
       .limit(1);
-    if (!source) return plain(env, "not_found");
-    const grant = await sourceAccess(request, db, env, source);
+    if (!record) return plain(env, "not_found");
+    const source = record.site;
+    const grant = await sourceAccess(request, db, env, source, record.workspace);
     if (!grant)
       return plain(env, "not_found", {
         "x-robots-tag": "noindex",
@@ -119,6 +128,22 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   }
   // Workspace hosts are viewer entry points only. Never serve files, cookies or gate endpoints here.
   const suffix = "." + env.BASE_DOMAIN.toLowerCase();
+  const workspaceMode = env.WORKSPACE_VIEWER === "1";
+  if (workspaceMode && host.kind === "site") {
+    if (labelProblem(host.label, env)) return plain(env, "not_found");
+    const [workspace] = await db.select({ id: workspaces.id }).from(workspaces)
+      .where(eq(workspaces.workspaceSubdomain, host.label)).limit(1);
+    if (workspace) {
+      const match = /^\/([^/]+)(\/.*)?$/.exec(url.pathname);
+      if (url.protocol !== "https:" || !match?.[1] || labelProblem(match[1], env)
+        || match[2]?.startsWith("//") || match[2]?.startsWith("/__ap/")) return plain(env, "not_found");
+      if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
+      const [page] = await db.select().from(sites).where(and(eq(sites.workspaceId, workspace.id),
+        eq(sites.subdomain, match[1]), eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
+      if (!page) return plain(env, "not_found");
+      return viewerShell(request, env, page);
+    }
+  }
   if (host.kind === "custom" && host.hostname.endsWith(suffix)) {
     const parts = host.hostname.slice(0, -suffix.length).split(".");
     const [name, workspace] = parts;
@@ -130,6 +155,11 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
       .where(and(eq(workspaces.workspaceSubdomain, workspace), eq(sites.siteSubdomain, name),
         eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
     if (!row || !workspaceAddress(env, row.site, row.workspace).workspaceSiteReady) return plain(env, "not_found");
+    if (workspaceMode) {
+      if (!env.WORKSPACE_HTTPS?.split(",").some(s => s.trim() === row.workspace.id + ":" + workspace + suffix))
+        return plain(env, "not_found");
+      return redirectViewer(env, row.site, workspace, url);
+    }
     if (usesSource(env,row.site.subdomain)) {
       return Response.redirect("https://"+row.site.subdomain+suffix+url.pathname+url.search,302);
     }
@@ -142,6 +172,12 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
     if (usesSource(env,site.subdomain)) {
       if (!["GET","HEAD"].includes(request.method)) return plain(env,"method_not_allowed");
       if (url.pathname.startsWith("/__ap/")) return plain(env,"not_found");
+      if (workspaceMode) {
+        if (!site.workspaceId) return plain(env, "not_found");
+        const [ws] = await db.select({ label: workspaces.workspaceSubdomain }).from(workspaces)
+          .where(eq(workspaces.id, site.workspaceId)).limit(1);
+        return redirectViewer(env, site, ws?.label, url);
+      }
       if (url.hostname !== site.subdomain + suffix) {
         return Response.redirect("https://" + site.subdomain + suffix + url.pathname + url.search, 302);
       }

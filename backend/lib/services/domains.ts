@@ -142,7 +142,9 @@ export async function addDomain(ctx: DomainContext, site: Site, user: User, inpu
     (id,site_id,hostname,subdomain,domain,type,dns_status,approval_status,requested_by,approved_by,approved_at,created_at,updated_at)
     SELECT ${id},${site.id},${target.hostname},${target.subdomain},${target.domain},${target.type},
       ${target.type==="custom"?"pending_dns":"active"},'approved',${user.id},${user.id},${now},${now},${now}
-    WHERE NOT EXISTS (SELECT 1 FROM domains WHERE site_id=${site.id} AND type=${target.type} AND deleted_by_user=0 AND approval_status!='rejected')
+    WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE workspace_subdomain=${target.type === "organization" ? target.subdomain : ""})
+    AND NOT EXISTS (SELECT 1 FROM sites WHERE subdomain=${target.type === "organization" ? target.subdomain : ""})
+    AND NOT EXISTS (SELECT 1 FROM domains WHERE site_id=${site.id} AND type=${target.type} AND deleted_by_user=0 AND approval_status!='rejected')
     ON CONFLICT(hostname) DO NOTHING`);
   if(!inserted.meta.changes) throw conflict("Only one custom domain is allowed per site or this address is taken", "domain_limit");
   if(target.type==="custom"){

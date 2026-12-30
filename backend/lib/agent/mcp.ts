@@ -65,7 +65,7 @@ export async function handleMessage(msg: unknown, ctx: McpContext): Promise<RpcR
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
         serverInfo: SERVER_INFO,
-        instructions: `Publish and manage static websites on AgenticPages. Use publish_site to put a folder of files online at https://<name>.agenticpages.dev. A key is needed for tool calls: ${ctx.urls.appUrl}/keys.`,
+        instructions: `Publish and manage static websites on AgenticPages. Use publish_site to put a folder of files online at https://<workspace>.agenticpages.dev/<name>. A key is needed for tool calls: ${ctx.urls.appUrl}/keys.`,
       });
     }
     case "ping":

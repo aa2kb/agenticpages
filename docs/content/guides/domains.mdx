@@ -5,23 +5,25 @@ description: "Serve a site from your own domain. Add the domain, create the DNS 
 
 ## Workspace addresses
 
-A workspace supplies the second label in an address like `guides.acme.agenticpages.dev`. Owners and admins can change `acme` for the whole workspace. A site manager can change `guides` for just that site. The workspace label is separate from the email domain used for sign-in.
+Every workspace has a subdomain. A page with the public ID `guides` in workspace `acme` opens at `https://acme.agenticpages.dev/guides`. A file like `slides/intro.html` opens at `https://acme.agenticpages.dev/guides/slides/intro.html`.
+
+Use the page’s `viewerUrl` to share it. The same address appears in `workspaceSiteUrl` and, once published, `activeDomainUrl`. The viewer loads files from `guides.source.agenticpages.dev` after checking access. Opening a source link directly returns 404.
+
+Owners and admins can change the workspace subdomain. This updates every page address in the workspace. It leaves the email domain used for sign-in unchanged.
 
 ```sh
 agenticpages workspaces update --subdomain acme
-agenticpages sites update my-site --subdomain guides
-agenticpages sites get my-site --json
+agenticpages sites get guides --json
+agenticpages pages open guides --quiet
 ```
 
-Each name has its own five-minute wait after a successful change. Names use 3 to 63 letters, digits or single hyphens, with a letter or digit at each end. Workspace names are unique across the service. Site labels are unique within the workspace. Use the site ID or its original flat name for CLI commands.
+A workspace name uses 3 to 63 letters, digits or single hyphens, with a letter or digit at each end. Use `workspaceSubdomain` on `PATCH /api/workspaces/{ws}` to set it. An unavailable name returns 409. Wait five minutes after a successful change before renaming again. An early change returns 429 with the remaining seconds in `Retry-After`.
 
-The API accepts `workspaceSubdomain` on `PATCH /api/workspaces/{ws}` and `siteSubdomain` on `PATCH /api/sites/{id}`. Read `subdomainChangeAllowedAt` for the next change time. A conflict returns 409. An early change returns 429 with the remaining seconds in `Retry-After`.
-
-The site detail field `workspaceSiteUrl` is a preview until `workspaceSiteReady` confirms HTTPS. Share the published site's `activeDomainUrl`. A verified custom domain has priority, and the existing flat address continues to work.
+The public ID is the site's original `subdomain`. The optional workspace-local `siteSubdomain` label does not change it. Existing links such as `https://guides.agenticpages.dev` and old app bookmarks redirect to the workspace viewer.
 
 ## Custom domains
 
-A site can also be served from a domain you own, such as `www.example.com`.
+You can link to the workspace viewer from a domain you own, such as `www.example.com`.
 
 ```sh
 agenticpages domains add my-site --fqdn www.example.com
@@ -33,7 +35,7 @@ agenticpages domains verify my-site
 2. **Create the DNS record** that `domains list` shows, at your DNS provider. AgenticPages cannot change your DNS for you.
 3. **Verify.** `domains verify` checks the domain now. There is no approval step: the domain goes live as soon as your DNS change is in place and the certificate is issued.
 
-Run `agenticpages sites get my-site --quiet` to get the preferred address. The platform address stays available while the custom domain is pending. Once DNS and HTTPS are active and verification errors have cleared, the custom address takes priority. Opening either address in a browser takes visitors to the viewer with the same sign-in and comment settings.
+Run `agenticpages sites get my-site --quiet` to get the preferred address. The platform address stays available while the custom domain is pending. Once DNS and HTTPS are active and verification errors have cleared, the custom address redirects to the workspace viewer. Opening either address in a browser takes visitors to the viewer with the same sign-in and comment settings.
 
 To remove a domain:
 

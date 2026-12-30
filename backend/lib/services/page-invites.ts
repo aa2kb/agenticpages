@@ -1,7 +1,7 @@
 import { and, eq, gt, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import { pageInvites, readers, siteShares, sites, type Site } from "../../db/schema";
+import { pageInvites, readers, siteShares, sites, workspaces, type Site } from "../../db/schema";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
@@ -84,8 +84,9 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
   const hash = await sha256Hex(token);
   const valid = () => and(eq(pageInvites.tokenHash, hash), gt(pageInvites.expiresAt, new Date()), isNull(pageInvites.usedAt));
   const invalid = () => badRequest("This invitation is no longer available", "invalid_invite");
-  const [row] = await db.select({ site: sites, email: siteShares.email }).from(pageInvites)
-    .innerJoin(siteShares, eq(pageInvites.shareId, siteShares.id)).innerJoin(sites, eq(siteShares.siteId, sites.id)).where(valid());
+  const [row] = await db.select({ site: sites, email: siteShares.email, workspace: workspaces.workspaceSubdomain }).from(pageInvites)
+    .innerJoin(siteShares, eq(pageInvites.shareId, siteShares.id)).innerJoin(sites, eq(siteShares.siteId, sites.id))
+    .leftJoin(workspaces, eq(workspaces.id, sites.workspaceId)).where(valid());
   if (!row || row.site.status !== "active" || row.site.archivedAt || !atLeast(await pageRole(db, row.site, { email: row.email }), "view")) throw invalid();
   const { email, site } = row;
   const current = signedIn ?? (await invitedReader(c, site))?.email;
@@ -102,7 +103,7 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
     path: "/", secure: c.env.APP_URL.startsWith("https:"), httpOnly: true, sameSite: "Lax", maxAge: 30 * 86400,
   });
   c.header("cache-control", "private, no-store");
-  return { viewerUrl: viewerUrl(c.env, site) };
+  return { viewerUrl: viewerUrl(c.env, site, row.workspace) };
 }
 
 export async function invitedReader(c: Context<AppEnv>, site: Site) {

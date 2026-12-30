@@ -1,7 +1,7 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { domains, files, folders, sites, versions, workspaces, type Site } from "../../db/schema";
-import { updateAddress, workspaceAddress } from "../services/subdomains";
+import { updateAddress, workspaceAddress, workspaceViewerUrl } from "../services/subdomains";
 import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
@@ -37,7 +37,7 @@ const createSite = defineOp({
   operationId: "createSite",
   summary: "Create a site",
   description:
-    "Creates a site at `<subdomain>.agenticpages.dev` with an empty version 0 already live. " +
+    "Creates a site at `<workspace>.agenticpages.dev/<subdomain>` with an empty version 0 already live. " +
     "Without `subdomain` the address comes from `name`; with neither, a random one is made.",
   tags: ["Sites"],
   access: "user",
@@ -47,7 +47,7 @@ const createSite = defineOp({
     body: jsonBody(
       z.object({
         name: z.string().trim().min(1).max(80).optional().openapi({ example: "My portfolio" }),
-        subdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ example: "my-portfolio", description: "The address label. 3 to 63 letters, numbers or hyphens." }),
+        subdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ example: "my-portfolio", description: "Public ID in the workspace path and source host. Use 3 to 63 letters, numbers or hyphens." }),
         description: z.string().trim().max(500).optional(),
         analyticsEnabled: z.boolean().optional().openapi({ description: "Default true." }),
         workspaceId: z.string().max(64).optional().openapi({ description: "Workspace id or `current` (default)." }),
@@ -125,7 +125,7 @@ const updateSite = defineOp({
   path: "/api/sites/{id}",
   operationId: "updateSite",
   summary: "Update a site",
-  description: "Managers can change siteSubdomain once every five minutes. The original flat address stays available. `name` is the display name.",
+  description: "Managers can change siteSubdomain once every five minutes. The public ID and its workspace path stay the same. `name` is the display name.",
   tags: ["Sites"],
   access: "user",
   cli: "sites update",
@@ -236,27 +236,31 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       throw badRequest(body.subdomain ? problem : `${problem}. Pass a "subdomain" for the address`, "invalid_subdomain");
     }
     const taken = new HttpError409(label);
-    const [clash] = await db.select({ id: domains.id }).from(domains).where(eq(domains.hostname, `${label}.${c.env.BASE_DOMAIN}`)).limit(1);
-    if (clash) throw taken.err();
+    const hostname = `${label}.${c.env.BASE_DOMAIN}`;
     const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
     const folderId = await folderForWrite(c, ws.workspace.id, body.folderId, ws.admin, user.id);
     const id = newId("st");
-    let site: Site;
+    // Reserve the legacy host atomically against workspace renames and platform aliases.
+    const now = Date.now();
     try {
-      [site] = await db
-        .insert(sites)
-        .values({
-          id, ownerId: user.id, name: body.name ?? label, description: body.description ?? null, subdomain: label, siteSubdomain: label, activeVersion: 0, analyticsEnabled: body.analyticsEnabled ?? true,
-          workspaceId: ws.workspace.id, folderId, kind: body.kind ?? "website", source: body.source ?? (c.get("via") === "api_key" ? "cli" : null), accessLevel: body.accessLevel ?? "private",
-        })
-        .returning() as [Site];
+      const inserted = await db.run(sql`insert into sites
+        (id, owner_id, name, description, subdomain, site_subdomain, active_version, analytics_enabled,
+          workspace_id, folder_id, kind, source, access_level, created_at, updated_at)
+        select ${id}, ${user.id}, ${body.name ?? label}, ${body.description ?? null}, ${label}, ${label}, 0,
+          ${Number(body.analyticsEnabled ?? true)}, ${ws.workspace.id}, ${folderId}, ${body.kind ?? "website"},
+          ${body.source ?? (c.get("via") === "api_key" ? "cli" : null)}, ${body.accessLevel ?? "private"}, ${now}, ${now}
+        where not exists (select 1 from domains where hostname = ${hostname})
+          and not exists (select 1 from workspaces where workspace_subdomain = ${label})`);
+      if (!inserted.meta.changes) throw taken.err();
     } catch (e) {
       if (isUniqueError(e)) throw taken.err();
       throw e;
     }
+    const [site] = await db.select().from(sites).where(eq(sites.id, id));
+    if (!site) throw notFound();
     const [v0] = await db.insert(versions).values({ id: newId("vr"), siteId: id, version: 0, createdBy: user.id }).returning();
     await logActivity(db, ws.workspace.id, user.email, "created a page", "page", id, site.name);
-    return c.json({ site: { ...siteView(c.env, site, v0), ...workspaceAddress(c.env, site, ws.workspace) } }, 201);
+    return c.json({ site: { ...siteView(c.env, site, v0, ws.workspace.workspaceSubdomain), ...workspaceAddress(c.env, site, ws.workspace) } }, 201);
   });
 
   api.openapi(listSites, async (c) => {
@@ -267,8 +271,10 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const wsId = all === "true" ? null : (await resolveWorkspace(c, workspace ?? "current")).workspace.id;
     const where = and(eq(sites.status, "active"), all === "true" ? undefined : and(eq(sites.ownerId, user.id), eq(sites.workspaceId, wsId!)));
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(sites).where(where);
-    const rows = await db.select().from(sites).where(where).orderBy(desc(sites.createdAt)).limit(limit).offset((page - 1) * limit);
-    return c.json({ sites: rows.map((s) => siteView(c.env, s)), page: pageMeta(n, page, limit) }, 200);
+    const rows = await db.select({ site: sites, label: workspaces.workspaceSubdomain }).from(sites)
+      .leftJoin(workspaces, eq(workspaces.id, sites.workspaceId)).where(where)
+      .orderBy(desc(sites.createdAt)).limit(limit).offset((page - 1) * limit);
+    return c.json({ sites: rows.map(({ site, label }) => siteView(c.env, site, undefined, label)), page: pageMeta(n, page, limit) }, 200);
   });
 
   api.openapi(listLinks, async (c) => {
@@ -279,17 +285,17 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const [total] = await db.all<{ n: number }>(sql`select count(*) as n from sites s where s.status = 'active'${mine}`);
     const rows = await db.all<{
       id: string; name: string; subdomain: string; accessLevel: Site["accessLevel"]; activeVersion: number | null; createdAt: number;
-      ownerId: string; ownerEmail: string; ownerFirstName: string | null; ownerLastName: string | null; viewerCount: number;
-    }>(sql`select s.id, s.name, s.subdomain, s.access_level as accessLevel, s.active_version as activeVersion, s.created_at as createdAt,
+      workspace: string | null; ownerId: string; ownerEmail: string; ownerFirstName: string | null; ownerLastName: string | null; viewerCount: number;
+    }>(sql`select s.id, s.name, s.subdomain, w.workspace_subdomain as workspace, s.access_level as accessLevel, s.active_version as activeVersion, s.created_at as createdAt,
         u.id as ownerId, u.email as ownerEmail, u.first_name as ownerFirstName, u.last_name as ownerLastName,
         (select count(distinct email) from viewer_activity where site_id = s.id) as viewerCount
-      from sites s join users u on u.id = s.owner_id
+      from sites s join users u on u.id = s.owner_id left join workspaces w on w.id = s.workspace_id
       where s.status = 'active'${mine}
       order by s.created_at desc limit ${limit} offset ${(page - 1) * limit}`);
-    const links = rows.map((r) => ({
+    const links = rows.map(({ workspace, ...r }) => ({
       ...r,
       host: siteHost(c.env, r),
-      url: `https://${siteHost(c.env, r)}`,
+      url: workspaceViewerUrl(c.env, r.subdomain, workspace) ?? `https://${siteHost(c.env, r)}`,
       createdAt: new Date(Number(r.createdAt)).toISOString(),
       viewerCount: Number(r.viewerCount),
     }));
@@ -327,10 +333,10 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       ))
       .where(and(eq(versions.siteId, site.id), eq(versions.version, site.activeVersion)))
       .limit(1);
-    const view = siteView(c.env, site, live?.version ?? null);
+    const view = siteView(c.env, site, live?.version ?? null, workspace?.workspaceSubdomain);
     const custom = live?.custom;
     const nested = workspaceAddress(c.env, site, workspace);
-    const address = custom && hasVerifiedCertificate(custom) ? `https://${custom.hostname}` :
+    const address = c.env.WORKSPACE_VIEWER === "1" ? nested.workspaceSiteUrl : custom && hasVerifiedCertificate(custom) ? `https://${custom.hostname}` :
       nested.workspaceSiteReady ? nested.workspaceSiteUrl : view.url;
     const activeDomainUrl = live?.version.fileCount && !site.archivedAt ? address : null;
     return c.json({ site: { ...view, ...nested, activeDomainUrl, hasHomePage: !!live?.hasHomePage } }, 200);
@@ -350,7 +356,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     }
     const row = await updateAddress(c.get("db"), c.env, site, set);
     if (body.folderId !== undefined) await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "moved a page", "page", site.id, site.name);
-    return c.json({ site: { ...siteView(c.env, row, await currentVersion(c.get("db"), row)), ...workspaceAddress(c.env, row, workspace) } }, 200);
+    return c.json({ site: { ...siteView(c.env, row, await currentVersion(c.get("db"), row), workspace?.workspaceSubdomain), ...workspaceAddress(c.env, row, workspace) } }, 200);
   });
 
   api.openapi(deleteSite, async (c) => {
@@ -363,10 +369,9 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
   api.openapi(setAccess, async (c) => {
     const { accessLevel, audienceRole, commentVisibility, commentsEnabled } = c.req.valid("json");
     if ([accessLevel, audienceRole, commentVisibility, commentsEnabled].every((v) => v === undefined)) throw badRequest("Choose an access or comment setting");
-    const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
+    const { site, workspace: ws } = await requirePage(c, c.req.valid("param").id, "manage");
     const db = c.get("db");
     if (site.workspaceId) {
-      const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
       if (ws && !ws.clientAccess && (accessLevel === "public" || accessLevel === "gated")) throw forbidden("Client access is off in this workspace: pages can't be public or open to any email");
       if (ws && accessLevel === "domain" && !(ws.domainVerifiedAt && ws.domainSharing)) throw badRequest("Verify the workspace's domain and turn on domain sharing first", "domain_sharing_off");
     } else if (accessLevel === "workspace" || accessLevel === "domain") throw badRequest("This page isn't in a workspace");
@@ -377,21 +382,21 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       .where(eq(sites.id, site.id))
       .returning();
     if (changed) await logActivity(db, site.workspaceId, c.get("user").email, `changed access to ${accessLevel}`, "page", site.id, site.name);
-    return c.json({ site: siteView(c.env, row!, await currentVersion(c.get("db"), row!)) }, 200);
+    return c.json({ site: siteView(c.env, row!, await currentVersion(c.get("db"), row!), ws?.workspaceSubdomain) }, 200);
   });
 
   api.openapi(archiveSite, async (c) => {
-    const site = await requireSiteAccess(c, c.req.valid("param").id, "edit");
+    const { site, workspace } = await requirePage(c, c.req.valid("param").id, "edit");
     const [row] = await c.get("db").update(sites).set({ archivedAt: site.archivedAt ?? new Date(), viewerEpoch: sql`${sites.viewerEpoch} + 1` }).where(eq(sites.id, site.id)).returning();
     await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "archived a page", "page", site.id, site.name);
-    return c.json({ site: siteView(c.env, row!) }, 200);
+    return c.json({ site: siteView(c.env, row!, undefined, workspace?.workspaceSubdomain) }, 200);
   });
 
   api.openapi(restoreSite, async (c) => {
-    const site = await requireSiteAccess(c, c.req.valid("param").id, "edit");
+    const { site, workspace } = await requirePage(c, c.req.valid("param").id, "edit");
     const [row] = await c.get("db").update(sites).set({ archivedAt: null }).where(eq(sites.id, site.id)).returning();
     await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "restored a page", "page", site.id, site.name);
-    return c.json({ site: siteView(c.env, row!) }, 200);
+    return c.json({ site: siteView(c.env, row!, undefined, workspace?.workspaceSubdomain) }, 200);
   });
 }
 

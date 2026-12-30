@@ -98,6 +98,24 @@ describe("help, version and usage", () => {
   });
 });
 
+it("publishes and resolves the correct page under a shared workspace origin", async () => {
+  h.env.WORKSPACE_VIEWER = "1";
+  const auth = await h.user();
+  await cli(["workspaces", "update", "--subdomain", "sprinklr"], auth);
+  const dir = await folder({ "index.html": "Example" });
+  const root = "https://sprinklr.agenticpages.test/table";
+  const published = await cli(["publish", dir, "--site", "table", "--activate", "--json"], auth);
+  expect(published.json().url).toBe(root);
+  await cli(["sites", "create", "Other"], auth);
+  for (const ref of ["table", "table.agenticpages.test", root, root + "/slides?first#next"]) {
+    const site = (await cli(["sites", "get", ref, "--json"], auth)).json().site;
+    expect(site.viewerUrl).toBe(root);
+    expect(site.id).toBe(published.json().site.id);
+  }
+  expect((await cli(["sites", "get", root + "-wrong"], auth)).code).not.toBe(0);
+  expect((await cli(["pages", "open", "table", "--quiet"], auth)).stdout.trim()).toBe(root);
+});
+
 describe("permissions", () => {
   it("lets admins list and read other Personal Drives without granting writes", async () => {
     const owner = await h.user("pat@example.com");

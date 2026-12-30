@@ -5,6 +5,7 @@ import { sha256Hex, encryptText, decryptText } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { atLeast, pageRole } from "../services/permissions";
 import type { Bindings } from "../types";
+import { workspaceViewerUrl } from "../services/subdomains";
 import { readCookie, validInviteSession } from "./access";
 
 const cookieName = "__Host-ap_frame";
@@ -76,7 +77,11 @@ export async function sourceAccess(
   db: Db,
   env: Bindings,
   site: Site,
+  workspace?: string | null,
 ) {
+  const root = workspaceViewerUrl(env, site.subdomain, workspace);
+  if (env.WORKSPACE_VIEWER === "1" && !root) return null;
+  const parent = root ? new URL(root).hostname : site.subdomain + "." + env.BASE_DOMAIN;
   const key = env.TOKEN_ENCRYPTION_KEY;
   const url = new URL(request.url);
   const dest = request.headers.get("sec-fetch-dest");
@@ -100,7 +105,7 @@ export async function sourceAccess(
         ),
       )
       .returning();
-    if (!row || row.parent !== site.subdomain + "." + env.BASE_DOMAIN || !(await mayRead(db, site, row.email, row.credential))) return null;
+    if (!row || row.parent !== parent || !(await mayRead(db, site, row.email, row.credential))) return null;
     const token = await encryptText(
       key,
       JSON.stringify({
@@ -149,7 +154,7 @@ export async function sourceAccess(
     grant.t !== "frame" ||
     grant.sid !== site.id ||
     grant.ep !== site.viewerEpoch ||
-    grant.parent !== site.subdomain + "." + env.BASE_DOMAIN ||
+    grant.parent !== parent ||
     !(await mayRead(db, site, grant.email, grant.credential))
   )
     return null;

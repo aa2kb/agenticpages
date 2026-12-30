@@ -20,6 +20,7 @@ import { challenge, privateRequest, verified } from "../serve/measure";
 import { clearInvites, invitationPage, invitedReader, redeemPageLink } from "../services/page-invites";
 import { sendEmail } from "../services/email";
 import { atLeast, pageRole, type PageRole } from "../services/permissions";
+import { workspaceViewerUrl } from "../services/subdomains";
 import { siteUrl } from "../services/sites";
 import { viewerParent, usesSource } from "../serve/viewer-shell";
 import { frameEntry } from "../serve/source";
@@ -213,6 +214,8 @@ function randomCode(): string {
 export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, path = "/", proof?:string) {
   const db = c.get("db");
   const ws = await workspaceOf(db, site);
+  const root = workspaceViewerUrl(c.env, site.subdomain, ws?.workspaceSubdomain);
+  if (c.env.WORKSPACE_VIEWER === "1" && !root) throw notFound("No such page");
   const role: PageRole = await pageRole(db, site, whoOf(who));
   const allowed = atLeast(role, "view");
   const access = allowed ? "allow" : who.kind === "anonymous" ? "sign_in" : "forbidden";
@@ -222,7 +225,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
     if (proof) {
       const parent = await viewerParent(c.env, site, proof);
       if (!parent) throw notFound("No such page");
-      if (parent !== new URL(siteUrl(c.env, site)).hostname) throw notFound("No such page");
+      if (parent !== new URL(root ?? siteUrl(c.env, site)).hostname) throw notFound("No such page");
       const session = c.get("session"),
         key = c.get("apiKey");
       const credential =
@@ -267,8 +270,8 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
           name: site.name,
           subdomain: site.subdomain,
           kind: site.kind,
-          url: siteUrl(c.env, site),
-          viewerUrl: viewerUrl(c.env, site),
+          url: root ?? siteUrl(c.env, site),
+          viewerUrl: viewerUrl(c.env, site, ws?.workspaceSubdomain),
           owner: { name: displayName(owner), email: owner?.email ?? "" },
           updatedAt: site.updatedAt.toISOString(),
         }

@@ -3,7 +3,7 @@ title: "Getting started"
 description: "Publish your first static site on AgenticPages, from a folder of files to a live address."
 ---
 
-AgenticPages hosts static sites. A site is a folder of files: HTML, CSS, JavaScript, images, PDFs and PowerPoint files. Every site gets its own address at `https://<name>.agenticpages.dev`, numbered versions and instant rollback.
+AgenticPages hosts static sites. A site is a folder of files: HTML, CSS, JavaScript, images, PDFs and PowerPoint files. Every site gets its own address at `https://<workspace>.agenticpages.dev/<name>`, numbered versions and instant rollback.
 
 You can publish in four ways, and they all do the same things:
 
@@ -21,7 +21,7 @@ agenticpages sites create my-site
 agenticpages publish ./dist --site my-site --activate
 ```
 
-The last command prints the live address, `https://my-site.agenticpages.dev`.
+The last command prints the live address. In the `acme` workspace, that’s `https://acme.agenticpages.dev/my-site`.
 
 ## Next steps
 

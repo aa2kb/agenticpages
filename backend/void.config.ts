@@ -18,11 +18,12 @@ const consoleVars = clerkPublishableKey ? { CLERK_PUBLISHABLE_KEY: clerkPublisha
 // The commit being deployed (CI sets GITHUB_SHA); shown as `version` by /api/health.
 const buildVars = process.env.GITHUB_SHA ? { GIT_SHA: process.env.GITHUB_SHA.slice(0, 12) } : {};
 
-// Only onboard explicitly approved hostnames. A wildcard certificate for the base does not cover these.
+// Keep individually provisioned source domains through cutover. The source parent provides wildcard TLS.
 const sourceSites = String(process.env.SOURCE_SITES || "").split(",").map(s => s.trim()).filter(Boolean);
 if (sourceSites.some(s => !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(s))) throw Error("Invalid source site label");
 const productionVars = {
   ...(sourceSites.length ? { SOURCE_SITES: sourceSites.join(",") } : {}),
+  ...(process.env.WORKSPACE_VIEWER === "1" ? { WORKSPACE_VIEWER: "1" } : {}),
   BASE_DOMAIN: "agenticpages.dev",
   ...(process.env.WORKSPACE_HTTPS ? { WORKSPACE_HTTPS: process.env.WORKSPACE_HTTPS } : {}),
   PUBLIC_URL: "https://agenticpages.dev",
@@ -100,6 +101,7 @@ export default defineConfig({
           // Keep the existing origin only during the first split deployment. Subsequent releases cannot claim it.
           ...(process.env.KEEP_CONSOLE_ORIGIN === "1" ? [{ pattern: "app.agenticpages.dev", custom_domain: true as const }] : []),
           { pattern: "agenticpages.dev", custom_domain: true },
+          ...(process.env.WORKSPACE_VIEWER === "1" ? [{ pattern: "source.agenticpages.dev", custom_domain: true as const }] : []),
           ...sourceSites.map(label => ({ pattern: label + ".source.agenticpages.dev", custom_domain: true as const })),
           ...[...APEX_API_PATHS, ...APEX_DOCS_PATHS].map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
           { pattern: "*/*", zone_name: "agenticpages.dev" },
