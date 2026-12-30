@@ -76,6 +76,7 @@ export default defineConfig({
   },
   cloudflare: {
     name: "agenticpages",
+    placement: { region: "aws:eu-central-1" },
     workers_dev: false,
     // Void refuses to deploy over an existing Worker unless routes, workers_dev and preview_urls are all stated.
     preview_urls: false,

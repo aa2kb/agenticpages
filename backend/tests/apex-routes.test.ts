@@ -7,6 +7,10 @@ const matches = (pattern: string, path: string) => (pattern.endsWith("*") ? path
 const routed = (path: string) => APEX_API_PATHS.some((p) => matches(p, path));
 const docs = (path: string) => APEX_DOCS_PATHS.some((p) => matches(p, path));
 
+it("uses a Frankfurt region hint for the database Worker", () => {
+  expect(config.cloudflare?.placement).toEqual({ region: "aws:eu-central-1" });
+});
+
 describe("apex routes of the API Worker", () => {
   it("cover every API path on the apex, so the landing Worker never answers them", () => {
     for (const prefix of API_PREFIXES) {
