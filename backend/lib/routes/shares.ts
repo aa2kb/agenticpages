@@ -131,9 +131,11 @@ const listViewers = defineOp({
 async function invite(c: Context<AppEnv>, site: Site, email: string, role: "view" | "comment", notify: boolean, resend: boolean) {
   const db = c.get("db");
   const user = c.get("user");
+  let tracking: "off" | "basic" | "detailed" = "off";
   if (site.workspaceId) {
     const [ws] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
     if (!ws) throw forbidden();
+    if (ws.analyticsEnabled && site.analyticsEnabled) tracking = ws.detailedAnalytics ? "detailed" : "basic";
     if (!ws.clientAccess) {
       const [member] = await db.select({ id: workspaceMembers.id }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active"))).limit(1);
       const sameDomain = ws.domainVerifiedAt && ws.domain === emailDomain(email);
@@ -150,7 +152,7 @@ async function invite(c: Context<AppEnv>, site: Site, email: string, role: "view
   if (!row) throw conflict(`A site can be shared with up to ${MAX_SHARES_PER_SITE} emails`, "too_many_shares");
   if (row.id !== id && !resend) throw conflict(`${email} already has access`, "already_shared");
   if (row.id === id) await logActivity(db, site.workspaceId, user.email, `invited ${email} to a page (${role})`, "page", site.id, site.name);
-  const status: z.infer<typeof delivery> = !notify ? "skipped" : await sendPageLink(c, site, row) ? "sent" : "failed";
+  const status: z.infer<typeof delivery> = !notify ? "skipped" : await sendPageLink(c, site, row, tracking) ? "sent" : "failed";
   return { email, status, share: toShare(row), reason: status === "failed" ? "Access saved. Email could not be sent. Try again later." : null };
 }
 

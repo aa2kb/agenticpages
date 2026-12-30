@@ -9,7 +9,10 @@ describe("database diagram", () => {
 
   it("includes every table, key and relation", () => {
     const diagram = toMermaid(tables);
-    expect(tables).toHaveLength(31);
+    expect(tables).toHaveLength(34);
+    expect(diagram).toContain('site_shares ||--o{ invite_messages : "share_id"');
+    expect(diagram).toContain('sites ||--o{ reader_opens : "site_id"');
+    expect(diagram).toContain('sites ||--o{ viewer_device_days : "site_id"');
     expect(diagram).toContain('site_shares ||--o{ page_invites : "share_id"');
     expect(diagram).toContain('sites ||--o{ frame_tickets : "site_id"');
     expect(diagram).toContain('sites ||--o{ observations : "site_id"');

@@ -42,7 +42,7 @@ export function pageOf(cmd: Command): string {
   if (WORKSPACES.has(first)) return "workspaces";
   if (BROWSE.has(first)) return "folders";
   if (cmd.path === "sites access" || first === "shares" || first === "viewers") return "access";
-  if (cmd.path === "sites stats") return "analytics";
+  if (cmd.path === "sites stats" || cmd.path === "sites devices") return "analytics";
   if (first === "files") return "publish";
   return first;
 }

@@ -1,0 +1,1 @@
+CREATE INDEX `comments_reader_history` ON `comments` (`site_id`,lower("author_email"),`created_at`);

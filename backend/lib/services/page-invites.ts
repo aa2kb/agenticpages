@@ -7,7 +7,8 @@ import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { clientIp, rateLimit } from "../helpers/ratelimit";
 import { assertSameOrigin } from "../middleware/auth";
-import { pageLayout } from "../serve/templates";
+import { recordLink, startMessage } from "./invite-activity";
+import { escapeHtml, pageLayout } from "../serve/templates";
 import type { AppEnv } from "../types";
 import { sendEmail } from "./email";
 import { atLeast, pageRole } from "./permissions";
@@ -17,7 +18,7 @@ const DAY = 86_400_000;
 const prefix = (c: Context<AppEnv>) => (c.env.APP_URL.startsWith("https:") ? "__Host-ap_inv_" : "ap_inv_");
 type Share = typeof siteShares.$inferSelect;
 
-export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share) {
+export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share, tracking: "off" | "basic" | "detailed") {
   const db = c.get("db");
   const sender = c.get("user");
   const token = randomSecret();
@@ -33,12 +34,24 @@ export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share)
     // Replace the outstanding link, never change a role on resend. Existing sessions survive failed delivery.
     await db.insert(pageInvites).values({ shareId: share.id, ...fields })
       .onConflictDoUpdate({ target: pageInvites.shareId, set: fields });
+    const message = tracking === "off" ? null
+      : await startMessage(c, share.id, tokenHash, tracking === "detailed").catch(() => null);
+    const notice = message?.pixel
+      ? "The workspace records the first load of this email’s image and use of your personal link."
+      : message ? "The workspace records use of your personal link." : "";
+    const warning = "This personal link works once for 24 hours. Anyone with this link can use it. Please do not forward it.";
+    const name = site.name.replace(/[\r\n]/g, " ");
     await sendEmail(c.env, db, {
       to: share.email,
       subject: "A page was shared with you on AgenticPages",
       text: sender.email + " shared a page with you on AgenticPages.\n\nOpen the page and sign in:\n" + link.href +
-        "\n\nThis personal link works once for 24 hours. Anyone with this link can use it. Please do not forward it.\n\nPage: " + site.name.replace(/[\r\n]/g, " "),
+        "\n\n" + warning + "\n\nPage: " + name + (notice ? "\n\n" + notice : ""),
+      html: `<p>${escapeHtml(sender.email)} shared <strong>${escapeHtml(name)}</strong> with you on AgenticPages.</p>
+        <p><a href="${escapeHtml(link.href)}">Open the page and sign in</a></p><p>${warning}</p>
+        ${notice ? "<p><small>" + notice + "</small></p>" : ""}
+        ${message?.pixel ? '<img width="1" height="1" alt="" src="' + escapeHtml(message.pixel) + '">' : ""}`,
     });
+    if (message) await message.accepted().catch(() => {});
     return true;
   } catch {
     await db.update(pageInvites).set({ expiresAt: now }).where(eq(pageInvites.tokenHash, tokenHash)).catch(() => {});
@@ -99,6 +112,7 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
     .set({ usedAt: now, sessionHash: await sha256Hex(session), sessionExpiresAt: new Date(now.getTime() + 30 * DAY), readerEpoch: reader!.epoch })
     .where(valid()).returning({ id: pageInvites.shareId });
   if (!claimed) throw invalid();
+  await recordLink(c, hash, now.getTime()).catch(() => {});
   if (!signedIn) setCookie(c, prefix(c) + site.id, session, {
     path: "/", secure: c.env.APP_URL.startsWith("https:"), httpOnly: true, sameSite: "Lax", maxAge: 30 * 86400,
   });

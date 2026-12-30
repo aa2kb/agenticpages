@@ -702,3 +702,30 @@ describe("doctor and completion", () => {
     expect((await cli(["completion", "bash", "--json"])).json().script).toContain("complete -o bashdefault");
   });
 });
+
+it("shows dashboard and page devices and paginates visitor activity with the same permissions as the API", async () => {
+  const { key } = await h.user();
+  const other = await h.user();
+  const ws = (await h.call("POST", "/api/workspaces", { key, json: { name: "Studio" } })).data.workspace;
+  const site = (await h.call("POST", "/api/sites", { key, json: { name: "Proposal", workspaceId: ws.id, accessLevel: "private" } })).data.site;
+  const email = "reader+studio@example.org";
+  await h.call("POST", "/api/sites/" + site.id + "/shares/send", { key, json: { emails: [email] } });
+  const filters = ["--workspace", ws.id, "--site", site.id, "--days", "7"];
+  const timeline = ["visitors", "timeline", email, ...filters, "--limit", "1"];
+  const devices = ["analytics", "devices", ...filters, "--visitor", email, "--source", "viewer", "--kind", site.kind];
+  const page = ["sites", "devices", site.id, "--days", "7"];
+  const first = await cli([...timeline, "--json"], { key });
+  expect(first.code, first.stderr).toBe(0);
+  expect(first.json().items[0].type).toBe("email_sent");
+  const last = await cli([...timeline, "--cursor", first.json().nextCursor], { key });
+  expect(last.stdout).toContain("Invited");
+  for (const args of [devices,page]) {
+    const result = await cli([...args, "--json"], { key });
+    expect(result.code, result.stderr).toBe(0);
+    expect(result.json()).toMatchObject({ days:7, source:"viewer", items:expect.arrayContaining([{device:"Mobile",views:0,clicks:null,sessions:null}]) });
+    expect((await cli(args, { key })).stdout).toContain("Desktop");
+  }
+  for (const args of [devices,page,timeline]) {
+    expect((await cli(args, { key: other.key })).code).not.toBe(0);
+  }
+});

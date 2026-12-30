@@ -27,6 +27,8 @@ async function fixture(access: "public" | "gated" = "public") {
     enable,
     send,
     report,
+    timeline: (email: string) => h.call("GET", base + "/visitors/" + encodeURIComponent(email) + "/timeline", { key }),
+    invite: (email: string) => h.call("POST", "/api/sites/" + site.id + "/shares", { key, json: { email, notify: false } }),
     metric: (name: string) => h.call("GET", base + "/pages/metrics/" + name + "?ids=" + site.id, { key }),
     directory: () => h.call("GET", base + "/pages?activity=30&view=sites", {key}),
     dashboard: (q: string, k = key) => h.call("GET", base + "/dashboard/traffic?" + q, { key: k }),
@@ -95,9 +97,10 @@ it("limits collection, counts clicked views once and paginates reports", async (
   expect((await send(view)).status).toBe(403);
 });
 it("separates fresh sign-ins, verified views and reusing a session", async () => {
-  const { h, enable, send, report, view } = await fixture("gated");
+  const { h, enable, send, report, view, timeline, invite, click } = await fixture("gated");
   await enable(true);
   const email = "client@example.com";
+  expect((await invite(email)).status).toBe(201);
   expect((await send({ email }, "", "gate/send-code")).status).toBe(200);
   const code = /\b(\d{6})\b/.exec(h.sent.at(-1)!.subject)![1]!;
   const signed = await send({ email, code }, "", "gate/verify-code");
@@ -109,6 +112,10 @@ it("separates fresh sign-ins, verified views and reusing a session", async () =>
     days: 30,
     items: [{ key: email, attempts: 1, successes: 1, signInRate: 100, verifiedViews: 2, withoutView: 0 }],
   });
+  expect((await send(click, cookie)).status).toBe(204);
+  const activity = await timeline(email);
+  expect(activity.status).toBe(200);
+  expect(activity.data.items.map((e: { type: string }) => e.type)).toEqual(["click", "view", "view", "sign_in", "invited"]);
   for (const g of [
     "day",
     "hour",

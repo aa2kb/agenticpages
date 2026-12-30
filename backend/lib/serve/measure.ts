@@ -23,6 +23,9 @@ export async function policy(db: Db, site: Site, req: Request) {
 
 export function dimensions(req: Request) {
   const ua = req.headers.get("user-agent") || "";
+  const tablet = /iPad|Tablet|Macintosh.*Mobile|Android(?!.*Mobile)/i.test(ua);
+  const mobile = /Mobi|iPhone|iPod|Windows Phone/i.test(ua);
+  const desktop = /Windows|Macintosh|X11|Linux|CrOS/i.test(ua);
   const match = /(Edg(?:A|iOS)?|OPR|Firefox|FxiOS|Chrome|CriOS|Version)\/(\d{1,3})/;
   const found = /(?:Edg(?:A|iOS)?|OPR)\//.test(ua) ? ua.match(/(Edg(?:A|iOS)?|OPR)\/(\d{1,3})/) : ua.match(match);
   const names: Record<string, string> = {
@@ -36,9 +39,9 @@ export function dimensions(req: Request) {
   };
   const cf = (req as Request & { cf?: { country?: string; region?: string; city?: string } }).cf;
   return {
-    device: /iPad|Tablet|Android(?!.*Mobile)/i.test(ua) ? "Tablet" : /Mobi|iPhone/i.test(ua) ? "Mobile" : ua ? "Desktop" : "Unknown",
+    device: tablet ? "Tablet" : mobile ? "Mobile" : desktop ? "Desktop" : "Unknown",
     browser: found ? (names[found[1]!] || found[1]) + " " + found[2] : "Other",
-    platform: /iPhone|iPad/.test(ua)
+    platform: /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(ua)
       ? "iOS"
       : /Android/.test(ua)
         ? "Android"
