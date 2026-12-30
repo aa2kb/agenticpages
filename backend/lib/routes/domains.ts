@@ -53,7 +53,7 @@ const listOp = defineOp({
 const addOp = defineOp({
   method: "post", path: "/api/sites/{id}/domains", operationId: "addSiteDomain", tags: ["Domains"], access: "user",
   summary: "Add a domain to a site",
-  description: `Send \`name\` for an address on our domain, or \`fqdn\` for your own domain. It is live at once: a name on our domain works right away, and your own domain works once you add the DNS records in the response. Up to ${MAX_DOMAINS_PER_SITE} per site.`,
+  description: `Use \`fqdn\` for a domain you own. After verification it redirects to the workspace viewer. Use \`name\` only when available-domains lists a suffix. Hosted workspace subdomains cannot be assigned to a single site. Up to ${MAX_DOMAINS_PER_SITE} per site.`,
   cli: "domains add", cliExample: "agenticpages domains add st_xxx --fqdn docs.example.com",
   request: {
     params: siteParam,

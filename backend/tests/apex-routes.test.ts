@@ -50,5 +50,7 @@ describe("app host routing", () => {
     expect(patterns.includes("app.agenticpages.dev")).toBe(process.env.KEEP_CONSOLE_ORIGIN === "1");
     expect(patterns[0]).toBe("www.agenticpages.dev/*");
     expect(patterns).toContain("*/*");
+    expect(patterns).toContain("source.agenticpages.dev");
+    expect(config.cloudflare?.vars).toMatchObject({ WORKSPACE_VIEWER: "1" });
   });
 });

@@ -32,7 +32,7 @@ export async function handleRequest(request: globalThis.Request, env: unknown, c
   if (moved) return Response.redirect(`${e.PUBLIC_URL}${moved}`, 301);
   // There is no /app route: the console sits at the root of the app host. /app, /app/ and /app/* answer a real 404
   // on the apex and the app host, before any trailing-slash redirect or SPA fallback (docs/architecture.md, "Hosts").
-  if ((host.kind === "apex" || host.kind === "app") && /^\/app(\/|$)/i.test(url.pathname)) return appPrefixNotFound(request);
+  if ((host.kind === "apex" || host.kind === "app") && /^\/(app|p)(\/|$)/i.test(url.pathname)) return appPrefixNotFound(request);
   const owned = API_PREFIXES.some((p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p));
   if ((host.kind === "apex" || host.kind === "app") && owned) {
     const hasBody = request.method !== "GET" && request.method !== "HEAD";

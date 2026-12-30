@@ -101,7 +101,7 @@ describe("active site address", () => {
     await update({ dnsStatus: "active", approvalStatus: "pending_approval" });
     expect((await read()).activeDomainUrl).toBe(base);
     await update({ approvalStatus: "approved" });
-    expect(await read()).toMatchObject({ activeDomainUrl: "https://docs.example.org", url: base, viewerUrl: "https://app.agenticpages.test/p/acme" });
+    expect(await read()).toMatchObject({ activeDomainUrl: "https://docs.example.org", url: base, viewerUrl: base });
     await update({ deletedByUser: true });
     expect((await read()).activeDomainUrl).toBe(base);
     await h.db.update(sites).set({ archivedAt: new Date() }).where(eq(sites.id, site.id));

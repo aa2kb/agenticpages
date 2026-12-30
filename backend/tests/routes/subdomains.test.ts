@@ -97,7 +97,7 @@ describe("workspace site names", () => {
     await create("unrelated", other.key);
     h.env.WORKSPACE_HTTPS = ws.id + ":acme.agenticpages.test";
     expect(await read()).toMatchObject({ workspaceSiteReady: true, activeDomainUrl: "https://" + host });
-    expect((await fetchHost(h, host, "/path?a=1")).headers.get("location")).toBe("https://app.agenticpages.test/p/original/path?a=1");
+    expect((await fetchHost(h, host, "/path?a=1")).headers.get("location")).toBe("https://original.agenticpages.test/path?a=1");
     expect((await fetchHost(h, "unrelated.acme.agenticpages.test")).status).toBe(404);
     expect((await fetchHost(h, host, "/__ap/gate")).status).toBe(404);
     expect((await fetchHost(h, host, "/", { method: "POST" })).status).toBe(405);

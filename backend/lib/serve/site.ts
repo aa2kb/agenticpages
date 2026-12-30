@@ -1,6 +1,5 @@
 /**
- * Answers every request for a user host: `<site>.agenticpages.dev`, an alias on the platform domain, or a customer
- * domain. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
+ * Serves workspace viewers, isolated source requests and verified customer domains. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
  */
 import { and, eq, inArray, isNull } from "drizzle-orm";
 import { workspaceAddress, workspaceViewerUrl, labelProblem } from "../services/subdomains";
@@ -76,11 +75,6 @@ function redirectViewer(env: Bindings, site: Site, workspace: string | null | un
   return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location, "cache-control": "no-store" } });
 }
 
-function openViewer(env: Bindings, site: Site, url: URL) {
-  const to = `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}${url.pathname === "/" ? "" : url.pathname}${url.search}`;
-  return new Response(null, { status: 302, headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", vary: "sec-fetch-dest" } });
-}
-
 export async function handleSiteRequest(request: globalThis.Request, env: Bindings, ctx: Ctx, host: UserHost): Promise<Response> {
   const url = new URL(request.url);
   const db = createDb(env.DB);
@@ -130,21 +124,23 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   const suffix = "." + env.BASE_DOMAIN.toLowerCase();
   const workspaceMode = env.WORKSPACE_VIEWER === "1";
   if (workspaceMode && host.kind === "site") {
-    if (labelProblem(host.label, env)) return plain(env, "not_found");
-    const [workspace] = await db.select({ id: workspaces.id }).from(workspaces)
-      .where(eq(workspaces.workspaceSubdomain, host.label)).limit(1);
-    if (workspace) {
-      const match = /^\/([^/]+)(\/.*)?$/.exec(url.pathname);
-      if (url.protocol !== "https:" || !match?.[1] || labelProblem(match[1], env)
-        || match[2]?.startsWith("//") || match[2]?.startsWith("/__ap/")) return plain(env, "not_found");
-      if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
-      const [page] = await db.select().from(sites).where(and(eq(sites.workspaceId, workspace.id),
-        eq(sites.subdomain, match[1]), eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
-      if (!page) return plain(env, "not_found");
-      return viewerShell(request, env, page);
-    }
+    const match = /^\/([^/]+)(\/.*)?$/.exec(url.pathname);
+    if (url.protocol !== "https:" || labelProblem(host.label, env) || !match?.[1] || labelProblem(match[1], env)
+      || match[2]?.startsWith("//") || match[2]?.startsWith("/__ap/")) return plain(env, "not_found");
+    if (!["GET", "HEAD"].includes(request.method)) return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
+    const [page] = await db.select({ site: sites }).from(sites)
+      .innerJoin(workspaces, eq(workspaces.id, sites.workspaceId))
+      .where(and(eq(workspaces.workspaceSubdomain, host.label), eq(sites.subdomain, match[1]),
+        eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
+    if (!page) return plain(env, "not_found");
+    // The app Worker validates the exact workspace and page before allowing this frame ancestor.
+    if (request.method === "HEAD") return new Response(null, {
+      headers: { ...BASE_HEADERS, "cache-control": "private, no-store", "x-ap-viewer": page.site.subdomain },
+    });
+    return viewerShell(request, env, page.site);
   }
   if (host.kind === "custom" && host.hostname.endsWith(suffix)) {
+    if (workspaceMode) return plain(env, "not_found");
     const parts = host.hostname.slice(0, -suffix.length).split(".");
     const [name, workspace] = parts;
     if (parts.length !== 2 || !name || !workspace || labelProblem(name, env) || labelProblem(workspace, env) ||
@@ -155,15 +151,7 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
       .where(and(eq(workspaces.workspaceSubdomain, workspace), eq(sites.siteSubdomain, name),
         eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
     if (!row || !workspaceAddress(env, row.site, row.workspace).workspaceSiteReady) return plain(env, "not_found");
-    if (workspaceMode) {
-      if (!env.WORKSPACE_HTTPS?.split(",").some(s => s.trim() === row.workspace.id + ":" + workspace + suffix))
-        return plain(env, "not_found");
-      return redirectViewer(env, row.site, workspace, url);
-    }
-    if (usesSource(env,row.site.subdomain)) {
-      return Response.redirect("https://"+row.site.subdomain+suffix+url.pathname+url.search,302);
-    }
-    return openViewer(env, row.site, url);
+    return Response.redirect("https://" + row.site.subdomain + suffix + url.pathname + url.search, 302);
   }
   const site = await resolveSite(db, host, url.hostname.toLowerCase());
   if (!site) return plain(env, "not_found");
@@ -185,7 +173,6 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
     }
     if (url.pathname.startsWith("/__ap/")) return await internal(request, env, db, site, url);
     if (request.method !== "GET" && request.method !== "HEAD") return plain(env, "method_not_allowed", { allow: "GET, HEAD" });
-    if (opensInViewer(request, url)) return openViewer(env, site, url);
 
     const decision = await decide(env, db, request, site);
     if (decision === "forbidden") return plain(env, "forbidden");
@@ -198,18 +185,6 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
     console.error("serve failed", e);
     return plain(env, "server_error");
   }
-}
-
-/**
- * Browser navigation on either domain opens the app viewer with comments.
- * Frames and assets keep using the normal content access checks.
- */
-function opensInViewer(request: Request, url: URL): boolean {
-  if (request.method !== "GET") return false;
-  if (request.headers.get("sec-fetch-dest") !== "document" || request.headers.get("sec-fetch-mode") !== "navigate") return false;
-  if (url.searchParams.has("ap_raw")) return false;
-  const last = url.pathname.split("/").pop() ?? "";
-  return !last.includes(".") || /\.html?$/i.test(last);
 }
 
 /** Pages that are not public may only be framed by the app's page viewer. */

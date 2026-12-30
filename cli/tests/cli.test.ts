@@ -107,12 +107,14 @@ it("publishes and resolves the correct page under a shared workspace origin", as
   const published = await cli(["publish", dir, "--site", "table", "--activate", "--json"], auth);
   expect(published.json().url).toBe(root);
   await cli(["sites", "create", "Other"], auth);
-  for (const ref of ["table", "table.agenticpages.test", root, root + "/slides?first#next"]) {
+  for (const ref of ["table", root, root + "/slides?first#next"]) {
     const site = (await cli(["sites", "get", ref, "--json"], auth)).json().site;
     expect(site.viewerUrl).toBe(root);
     expect(site.id).toBe(published.json().site.id);
   }
-  expect((await cli(["sites", "get", root + "-wrong"], auth)).code).not.toBe(0);
+  for (const wrong of ["table.agenticpages.test", "sprinklr.agenticpages.test", root + "-wrong", root.replace("sprinklr", "another")]) {
+    expect((await cli(["sites", "get", wrong], auth)).code).not.toBe(0);
+  }
   expect((await cli(["pages", "open", "table", "--quiet"], auth)).stdout.trim()).toBe(root);
 });
 

@@ -3,7 +3,7 @@
  * The config below is production. Local dev (ops/scripts/dev.sh sets AGENTICPAGES_LOCAL=1) swaps in local vars and names.
  * Resource ids are recorded in void.lock.json. Secrets are never stored here (docs/deploy.md).
  * Auth is Clerk only (docs/decisions/auth-session.md): never enable Void's built-in auth.
- * Hosts: app.agenticpages.dev (API, MCP, readiness), {site}.agenticpages.dev plus customer domains (user sites), and the API,
+ * Hosts: app.agenticpages.dev (API, MCP, readiness), workspace and source hosts plus verified customer domains, and the API,
  * MCP and CLI paths on agenticpages.dev (APEX_API_PATHS) and the docs (APEX_DOCS_PATHS: /docs, /docs/api-reference and
  * their hashed files under /_docs/) reach this Worker; middleware/01.hosts.ts routes by exact hostname. The landing and
  * blog pages on agenticpages.dev are a separate Worker from the private landing repo (docs/docs-hosting.md).
@@ -22,10 +22,8 @@ const buildVars = process.env.GITHUB_SHA ? { GIT_SHA: process.env.GITHUB_SHA.sli
 const sourceSites = String(process.env.SOURCE_SITES || "").split(",").map(s => s.trim()).filter(Boolean);
 if (sourceSites.some(s => !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(s))) throw Error("Invalid source site label");
 const productionVars = {
-  ...(sourceSites.length ? { SOURCE_SITES: sourceSites.join(",") } : {}),
-  ...(process.env.WORKSPACE_VIEWER === "1" ? { WORKSPACE_VIEWER: "1" } : {}),
+  WORKSPACE_VIEWER: "1",
   BASE_DOMAIN: "agenticpages.dev",
-  ...(process.env.WORKSPACE_HTTPS ? { WORKSPACE_HTTPS: process.env.WORKSPACE_HTTPS } : {}),
   PUBLIC_URL: "https://agenticpages.dev",
   APP_URL: "https://app.agenticpages.dev",
   CLERK_AUTHORIZED_PARTIES: "https://app.agenticpages.dev",
@@ -101,7 +99,7 @@ export default defineConfig({
           // Keep the existing origin only during the first split deployment. Subsequent releases cannot claim it.
           ...(process.env.KEEP_CONSOLE_ORIGIN === "1" ? [{ pattern: "app.agenticpages.dev", custom_domain: true as const }] : []),
           { pattern: "agenticpages.dev", custom_domain: true },
-          ...(process.env.WORKSPACE_VIEWER === "1" ? [{ pattern: "source.agenticpages.dev", custom_domain: true as const }] : []),
+          { pattern: "source.agenticpages.dev", custom_domain: true },
           ...sourceSites.map(label => ({ pattern: label + ".source.agenticpages.dev", custom_domain: true as const })),
           ...[...APEX_API_PATHS, ...APEX_DOCS_PATHS].map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
           { pattern: "*/*", zone_name: "agenticpages.dev" },

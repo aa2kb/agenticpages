@@ -173,27 +173,27 @@ describe("viewer frame", () => {
   const nav = { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" };
   const framed = { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate" };
 
-  it("sends a browser that opens a page directly to the viewer, keeping the path and query", async () => {
+  it("serves standalone files without redirecting to the app", async () => {
     const h = makeServeHarness();
     await seedSite(h, { files: { "index.html": page(), "deck.pdf": "x" } });
     const r = await fetchHost(h, HOST, "/slides/2?x=1", { headers: nav });
-    expect(r.status).toBe(302);
-    expect(r.headers.get("location")).toBe("https://app.agenticpages.test/p/acme/slides/2?x=1");
+    expect(r.status).toBe(404);
+    expect(r.headers.has("location")).toBe(false);
     // Files, scripts and the raw escape hatch are served as they are.
     expect((await fetchHost(h, HOST, "/deck.pdf", { headers: nav })).status).toBe(200);
     expect((await fetchHost(h, HOST, "/?ap_raw=1", { headers: nav })).status).toBe(200);
     expect((await fetchHost(h, HOST, "/")).status).toBe(200);
   });
 
-  it("opens the same viewer on a custom address and checks access before serving frame content", async () => {
+  it("checks access for direct and frame requests on standalone custom domains", async () => {
     const h = makeServeHarness();
     const { site } = await seedSite(h, { access: "private" });
     const custom = "docs.example.org";
     await addDomain(h, site.id, custom);
     await addDomain(h, site.id, "pending.example.org", { dnsStatus: "pending" });
     const opened = await fetchHost(h, custom, "/", { headers: nav });
-    expect(opened.status).toBe(302);
-    expect(opened.headers.get("location")).toBe("https://app.agenticpages.test/p/acme");
+    expect(opened.status).toBe(401);
+    expect(opened.headers.has("location")).toBe(false);
     expect((await fetchHost(h, custom, "/", { headers: framed })).status).toBe(401);
     expect((await fetchHost(h, "pending.example.org", "/", { headers: nav })).status).toBe(404);
   });

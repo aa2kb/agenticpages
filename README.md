@@ -31,7 +31,7 @@ Recorded with [VHS](https://github.com/charmbracelet/vhs) from [`scripts/vhs/dem
 
 - **One-command publishing.** `agenticpages publish <dir>` hashes every file, uploads only what the site doesn't already store, and makes the version live. [Guide](https://agenticpages.dev/docs/publish)
 - **Versions and instant rollback.** Each publish is a new numbered version. Nothing changes for visitors until a version is activated, and activating an older one is the rollback. [Guide](https://agenticpages.dev/docs/versions)
-- **Your own address.** Share `https://<workspace>.agenticpages.dev/<name>`. Existing site addresses and verified custom domains redirect to the workspace viewer. [Guide](https://agenticpages.dev/docs/domains)
+- **Your own address.** Share `https://<workspace>.agenticpages.dev/<name>`. Verified custom domains redirect to the workspace viewer. [Guide](https://agenticpages.dev/docs/domains)
 - **Access control.** Make a site public, gated (anyone who proves an email with a one-time code) or private (only the emails you share with). Changing access signs every viewer out at once. [Guide](https://agenticpages.dev/docs/access)
 - **Agent-first access.** Create named, revocable API keys, as many as you need. `agenticpages login` uses a device code you approve in the console, and connecting a new tool never revokes the keys you already have. [Guide](https://agenticpages.dev/docs/agents)
 - **API, CLI and MCP parity.** The REST API, the CLI and the MCP server cover the same operations with the same permissions and errors. A test fails the build when an API operation has no CLI command. [CLI reference](https://agenticpages.dev/docs/cli)
