@@ -131,6 +131,7 @@ export const sites = sqliteTable(
     source: text("source"),
     /** What the general audience (scope other than private) may do: view or comment. */
     audienceRole: text("audience_role", { enum: ["view", "comment"] }).notNull().default("comment"),
+    headerEnabled: integer("header_enabled", { mode: "boolean" }).notNull().default(true),
     commentsEnabled: integer("comments_enabled", { mode: "boolean" }).notNull().default(true),
     /** Null follows the workspace setting. */
     commentVisibility: text("comment_visibility", { enum: ["all", "own"] }),
@@ -365,6 +366,10 @@ export const workspaces = sqliteTable(
     headerShowName: integer("header_show_name", { mode: "boolean" }).notNull().default(true),
     headerLabel: text("header_label"),
     headerNotice: text("header_notice"),
+    headerLogo: text("header_logo"),
+    headerBackground: text("header_background"),
+    headerText: text("header_text"),
+    headerAccent: text("header_accent"),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },

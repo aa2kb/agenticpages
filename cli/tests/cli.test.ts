@@ -2,7 +2,7 @@
  * The CLI against the real API, in process: every request (API calls and presigned uploads) goes through
  * the Worker's own entry point, so these tests cover the same routes, permissions and storage as production.
  */
-import { mkdir, mkdtemp, stat, writeFile } from "node:fs/promises";
+import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it } from "vitest";
@@ -101,7 +101,7 @@ describe("help, version and usage", () => {
 it("publishes and resolves the correct page under a shared workspace origin", async () => {
   h.env.WORKSPACE_VIEWER = "1";
   const auth = await h.user();
-  await cli(["workspaces", "update", "--subdomain", "sprinklr"], auth);
+  await cli(["workspaces", "update", "--subdomain", "sprinklr", "--confirm-subdomain", "sprinklr"], auth);
   const dir = await folder({ "index.html": "Example" });
   const root = "https://sprinklr.agenticpages.test/table";
   const published = await cli(["publish", dir, "--site", "table", "--activate", "--json"], auth);
@@ -180,7 +180,7 @@ describe("permissions", () => {
   it("changes workspace and site labels independently without changing the original lookup", async () => {
     const { key } = await h.user();
     const made = (await cli(["sites", "create", "Handbook", "--json"], { key })).json();
-    const ws = await cli(["workspaces", "update", "--subdomain", "acme", "--json"], { key });
+    const ws = await cli(["workspaces", "update", "--subdomain", "acme", "--confirm-subdomain", "acme", "--json"], { key });
     expect(ws.json().workspace.workspaceSubdomain).toBe("acme");
     const changed = await cli(["sites", "update", made.site.id, "--subdomain", "guides", "--json"], { key });
     expect(changed.json().site.workspaceSiteUrl).toBe("https://guides.acme.agenticpages.test");
@@ -287,6 +287,29 @@ describe("account", () => {
     expect(ci).toBeTruthy();
     expect((await cli(["keys", "revoke", ci.id, "--yes"], { key })).code).toBe(0);
   });
+});
+
+it("confirms workspace changes and reads versioned bytes without overwriting local files", async () => {
+  const auth = await h.user();
+  const rename = ["workspaces", "update", "--subdomain", "my-team"];
+  const rejected = await cli(rename, auth);
+  expect(rejected.code).toBe(2);
+  expect(rejected.stderr).toContain("24 hours");
+  expect((await cli([...rename, "--confirm-subdomain", "another"], auth)).code).toBe(2);
+  const logo = "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  await writeFile(join(home, "logo.png"), Buffer.from(logo, "base64"));
+  const saved = await cli([...rename, "--confirm-subdomain", "my-team", "--header-logo", "logo.png", "--header-accent", "#123abc", "--json"], auth);
+  expect(saved.json().workspace.settings).toMatchObject({ headerLogo: "data:image/png;base64," + logo, headerAccent: "#123abc" });
+  const created = (await cli(["sites", "create", "My deck", "--json"], auth)).json().site;
+  const site = created.id;
+  const updated = await cli(["sites", "update", site, "--no-header", "--json"], auth);
+  expect(updated.json().site).toMatchObject({ role: "manage", headerEnabled: false });
+  expect((await cli(["files", "upload", site, "0", "logo.png"], auth)).code).toBe(0);
+  const read = ["files", "preview", site, "0", "logo.png", "--output", "saved.png", "--json"];
+  expect((await cli(read, auth)).code).toBe(0);
+  expect((await readFile(join(home, "saved.png"))).toString("base64")).toBe(logo);
+  expect((await cli(read, auth)).code).not.toBe(0);
+  expect((await cli(["files", "preview", site, "0", "logo.png", "--output", "private.png"], await h.user())).code).toBe(4);
 });
 
 describe("page invitations", () => {

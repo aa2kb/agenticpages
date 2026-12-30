@@ -3,6 +3,8 @@
  * comments, visitors and workspace analytics. Part of the command table in commands.ts.
  * See docs/features/team-workspaces.md.
  */
+import { readFile, stat } from "node:fs/promises";
+import { extname, resolve } from "node:path";
 import { resolveSite } from "./client";
 import { details, table, when } from "./output";
 import { UsageError, type ArgSpec, type Command, type Ctx, type FlagSpec } from "./types";
@@ -24,6 +26,7 @@ type Workspace = {
   domainRecord: { type: string; name: string; value: string } | null;
   settings: {
     detailedAnalytics: boolean; allowJoin: boolean; domainSharing: boolean; clientAccess: boolean; analyticsEnabled: boolean; commentsEnabled: boolean; commentVisibility: string;
+    headerLogo: string | null; headerBackground: string | null; headerText: string | null; headerAccent: string | null;
     headerShowName: boolean; headerLabel: string | null; headerNotice: string | null;
   };
   createdAt: string;
@@ -56,6 +59,8 @@ const wsBlock = (w: Workspace, ctx: Ctx) => {
         ["join with work email", yesNo(w.settings.allowJoin)], ["share with the domain", yesNo(w.settings.domainSharing)], ["client access", yesNo(w.settings.clientAccess)],
         ["analytics", yesNo(w.settings.analyticsEnabled)], ["detailed analytics", yesNo(w.settings.detailedAnalytics)], ["comments", w.settings.commentsEnabled ? `on (${w.settings.commentVisibility})` : "off"],
         ["header", [w.settings.headerShowName ? "page name" : "", w.settings.headerLabel ?? "", w.settings.headerNotice ?? ""].filter(Boolean).join(" | ") || "-"],
+        ["header logo", w.settings.headerLogo ? "custom" : "default"],
+        ["background", w.settings.headerBackground ?? "default"], ["text", w.settings.headerText ?? "default"], ["accent", w.settings.headerAccent ?? "default"],
         ["created", when(w.createdAt)],
       ],
       ctx.out.style,
@@ -79,8 +84,21 @@ const threadsText = (threads: Thread[], ctx: Ctx) =>
     )
     .join("\n\n");
 
+async function readLogo(ctx: Ctx, file: string | null | undefined) {
+  if (!file) return file;
+  const mime = new Map([[".png", "png"], [".jpg", "jpeg"], [".jpeg", "jpeg"], [".webp", "webp"]]).get(extname(file).toLowerCase());
+  if (!mime) throw new UsageError("Choose a PNG, JPEG or WebP logo.");
+  const path = resolve(ctx.io.cwd, file);
+  const info = await stat(path);
+  if (!info.isFile() || info.size > 65536) throw new UsageError("Use a logo file up to 64 KiB.");
+  return "data:image/" + mime + ";base64," + (await readFile(path)).toString("base64");
+}
+
 const settingsFlags: FlagSpec[] = [
-  { name: "subdomain", type: "string", value: "<label>", description: "Change the workspace address label once every five minutes." },
+  { name: "subdomain", type: "string", value: "<label>", description: "Change all page links. After a change, wait 24 hours before changing again." },
+  { name: "confirm-subdomain", type: "string", value: "<label>", description: "Confirm the new label after reviewing the effects on shared links." },
+  { name: "header-logo", type: "string", value: "<file>", description: 'PNG, JPEG or WebP, up to 64 KiB. Recommended 320 × 64 px. Use "" to reset.' },
+  ...["background", "text", "accent"].map(part => ({ name: "header-" + part, type: "string" as const, value: "<hex>", description: 'Header ' + part + ' color in #RRGGBB. Use "" to reset.' })),
   { name: "name", type: "string", value: "<text>", description: "New workspace name." },
   { name: "allow-join", type: "boolean", negatable: true, description: "Let people with a verified work email join without an invitation." },
   { name: "domain-sharing", type: "boolean", negatable: true, description: "Allow sharing pages with everyone at the work domain." },
@@ -136,8 +154,18 @@ export const TEAM_COMMANDS: Command[] = [
         const v = ctx.str(flag);
         return v === undefined ? undefined : v.trim() === "" ? null : v;
       };
+      const workspaceSubdomain = ctx.str("subdomain");
+      const confirmSubdomain = ctx.str("confirm-subdomain");
+      if (workspaceSubdomain !== undefined && (!workspaceSubdomain.trim() ||
+          workspaceSubdomain.trim().toLowerCase() !== confirmSubdomain?.trim().toLowerCase())) {
+        throw new UsageError("All page links will change. Old links will stop working and the workspace cannot be renamed again for 24 hours.",
+          "Repeat the new label with --confirm-subdomain to proceed.");
+      }
+      if (workspaceSubdomain === undefined && confirmSubdomain !== undefined) throw new UsageError("Include --subdomain with --confirm-subdomain.");
       const json = {
-        workspaceSubdomain: ctx.str("subdomain"), name: ctx.str("name"), allowJoin: ctx.bool("allow-join"), domainSharing: ctx.bool("domain-sharing"), clientAccess: ctx.bool("client-access"),
+        headerLogo: await readLogo(ctx, text("header-logo")), headerBackground: text("header-background"),
+        headerText: text("header-text"), headerAccent: text("header-accent"),
+        workspaceSubdomain, confirmSubdomain, name: ctx.str("name"), allowJoin: ctx.bool("allow-join"), domainSharing: ctx.bool("domain-sharing"), clientAccess: ctx.bool("client-access"),
         analyticsEnabled: ctx.bool("analytics"), detailedAnalytics: ctx.bool("detailed-analytics"), commentsEnabled: ctx.bool("comments"), commentVisibility: vis, headerShowName: ctx.bool("header-name"),
         headerLabel: text("header-label"), headerNotice: text("header-notice"),
       };
@@ -367,8 +395,8 @@ export const TEAM_COMMANDS: Command[] = [
   {
     path:"drives list",summary:"List drives and your role. Your Personal Drive appears first. Workspace owners and admins can read other members’ Personal Drives and private pages.",ops:["listDrives"],args:[],flags:[wsFlag,{name:"page",type:"number",value:"<n>",description:"Page number."},{name:"limit", type:"number",value:"<n>",description:"Rows per page."}],examples:["agenticpages drives list", "agenticpages drives list --workspace ws_a1b2c3d4e5f6g7h8 --json"],
     async run(ctx) {
-      const data = await ctx.api.request<{drives:Array<{id:string;name:string;role:string}>}>("GET",`/api/workspaces/${ws(ctx)}/drives`,{query:{page:ctx.num("page"),limit:ctx.num("limit")}});
-      ctx.out.data(data,()=>table(["ID","DRIVE","ROLE"],data.drives.map(d=>[d.id,d.name,d.role]),ctx.out.style),()=>data.drives.map(d=>d.id).join("\n"));
+      const data = await ctx.api.request<{drives:Array<{id:string;name:string;role:string;memberCount:number;owner?:Person}>}>("GET",`/api/workspaces/${ws(ctx)}/drives`,{query:{page:ctx.num("page"),limit:ctx.num("limit")}});
+      ctx.out.data(data,()=>table(["ID","DRIVE","ROLE","OWNER","MEMBERS"],data.drives.map(d=>[d.id,d.name,d.role,d.owner ? who(d.owner) : "-",d.owner ? String(d.memberCount) : "-"]),ctx.out.style),()=>data.drives.map(d=>d.id).join("\n"));
     },
   },
   {

@@ -12,7 +12,7 @@ async function setup() {
     (await h.call("POST", "/api/sites", { key: token, json: { subdomain } })).data.site;
   const site = await create("original");
   const renameWs = (workspaceSubdomain: string, token = key) =>
-    h.call("PATCH", "/api/workspaces/current", { key: token, json: { workspaceSubdomain } });
+    h.call("PATCH", "/api/workspaces/current", { key: token, json: { workspaceSubdomain, confirmSubdomain: workspaceSubdomain } });
   const renameSite = (siteSubdomain: string, id = site.id, token = key) =>
     h.call("PATCH", "/api/sites/" + id, { key: token, json: { siteSubdomain } });
   const read = async () => (await h.call("GET", "/api/sites/" + site.id, { key })).data.site;
@@ -33,29 +33,77 @@ describe("workspace site names", () => {
     expect((await renameSite("another", second.id)).status).toBe(200);
   });
 
-  it("rejects competing writes, preserves deadlines on retries and accepts the exact five-minute boundary", async () => {
+  it("rejects competing writes, preserves deadlines on retries and accepts the exact workspace and local label deadlines", async () => {
     const { h, site, key, renameWs, renameSite, read } = await setup();
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const start = Date.now();
     try {
-      for (const rename of [renameWs, renameSite]) {
+      for (const [rename, seconds] of [[renameWs, 86400], [renameSite, 300]] as const) {
         const results = await Promise.all([rename("alpha"), rename("bravo")]);
         expect(results.map(r => r.status).sort()).toEqual([200, 429]);
-        expect(results.find(r => r.status === 429)?.headers.get("Retry-After")).toBe("300");
+        expect(results.find(r => r.status === 429)?.headers.get("Retry-After")).toBe(String(seconds));
       }
       const before = await read();
       expect(before.subdomainChangeAllowedAt).toBe(new Date(start + 300000).toISOString());
       clock.mockReturnValue(start + 299999);
       expect((await renameSite(before.siteSubdomain)).status).toBe(200);
       expect((await renameWs(before.workspaceSubdomain)).status).toBe(200);
-      expect((await renameWs("charlie")).headers.get("Retry-After")).toBe("1");
+      expect((await renameWs("charlie")).headers.get("Retry-After")).toBe("86101");
       const early = await h.call("PATCH", "/api/sites/" + site.id, { key, json: { siteSubdomain: "charlie", name: "Blocked" } });
       expect(early.status).toBe(429);
       expect((await read()).name).toBe(before.name);
       clock.mockReturnValue(start + 300000);
       expect((await renameSite("charlie")).status).toBe(200);
+      expect((await renameWs("charlie")).status).toBe(429);
+      clock.mockReturnValue(start + 86_399_999);
+      expect((await renameWs("charlie")).headers.get("Retry-After")).toBe("1");
+      clock.mockReturnValue(start + 86_400_000);
       expect((await renameWs("charlie")).status).toBe(200);
     } finally { clock.mockRestore(); }
+  });
+
+  it("requires confirmation before applying any part of a rename and keeps the original deadline on retries", async () => {
+    const { h, key, ws } = await setup();
+    const update = (json: object) => h.call("PATCH", "/api/workspaces/current", { key, json });
+    for (const confirmSubdomain of [undefined, "different"]) {
+      const denied = await update({ workspaceSubdomain: "brand-new", confirmSubdomain, headerText: "#DEDDEF" });
+      expect(denied.status).toBe(400);
+      expect(denied.data.error.code).toBe("confirmation_required");
+    }
+    expect((await h.call("GET", "/api/workspaces/current", { key })).data.workspace).toMatchObject({
+      workspaceSubdomain: ws.workspaceSubdomain, subdomainChangeAllowedAt: null, settings: { headerText: null },
+    });
+    const start = Date.now();
+    const saved = await update({ workspaceSubdomain: " Brand-New ", confirmSubdomain: "brand-new" });
+    expect(saved.status).toBe(200);
+    const until = saved.data.workspace.subdomainChangeAllowedAt;
+    expect(Date.parse(until)).toBeGreaterThanOrEqual(start + 86_400_000);
+    expect(Date.parse(until)).toBeLessThanOrEqual(Date.now() + 86_400_000);
+    const retry = await update({ workspaceSubdomain: "brand-new", headerText: "#FFFFFF" });
+    expect(retry.data.workspace).toMatchObject({ subdomainChangeAllowedAt: until, settings: { headerText: "#FFFFFF" } });
+    const early = await update({ workspaceSubdomain: "brand-next", confirmSubdomain: "brand-next", headerText: null });
+    expect(early.status).toBe(429);
+    expect(early.data.error.code).toBe("subdomain_cooldown");
+    expect((await h.call("GET", "/api/workspaces/current", { key })).data.workspace.settings.headerText).toBe("#FFFFFF");
+  });
+
+  it("shares the expanded allocation rules and keeps display titles independent", async () => {
+    const { h, key, renameWs, renameSite } = await setup();
+    h.env.RESERVED_EXTRA = "tenant-dns,APP,tenant-dns";
+    const { reserved } = (await h.call("GET", "/api/sites/reserved-subdomains")).data;
+    expect(reserved.length).toBeGreaterThan(500);
+    expect(reserved).toEqual([...new Set(reserved)].sort());
+    for (const subdomain of ["sso", "cdn7", "api-v2", "abuse", "account", "oauth2", "webhook", "invoice", "tenant-dns"]) {
+      expect(reserved).toContain(subdomain);
+      expect((await renameWs(subdomain.toUpperCase())).data.error.code).toBe("invalid_subdomain");
+      expect((await renameSite(subdomain)).status).toBe(400);
+      expect((await h.call("POST", "/api/sites", { key, json: { subdomain } })).data.error.code).toBe("invalid_subdomain");
+    }
+    const created = await h.call("POST", "/api/sites", { key, json: { name: "Roadmap" } });
+    expect(created.data.site).toMatchObject({ name: "Roadmap", subdomain: "page-roadmap" });
+    const dns = await h.call("POST", "/api/sites", { key, json: { name: "Tenant DNS" } });
+    expect(dns.data.site.subdomain).toBe("page-tenant-dns");
+    expect((await renameWs("my-accounting-team")).status).toBe(200);
   });
 
   it("enforces uniqueness at the right level and keeps failed changes free", async () => {

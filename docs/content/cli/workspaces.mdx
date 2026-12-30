@@ -83,7 +83,12 @@ agenticpages workspaces update [flags]
 | Flag | Description |
 | --- | --- |
 | `--workspace <id>` | Workspace id. Default: your current workspace. |
-| `--subdomain <label>` | Change the workspace address label once every five minutes. |
+| `--subdomain <label>` | Change all page links. After a change, wait 24 hours before changing again. |
+| `--confirm-subdomain <label>` | Confirm the new label after reviewing the effects on shared links. |
+| `--header-logo <file>` | PNG, JPEG or WebP, up to 64 KiB. Recommended 320 × 64 px. Use "" to reset. |
+| `--header-background <hex>` | Header background color in #RRGGBB. Use "" to reset. |
+| `--header-text <hex>` | Header text color in #RRGGBB. Use "" to reset. |
+| `--header-accent <hex>` | Header accent color in #RRGGBB. Use "" to reset. |
 | `--name <text>` | New workspace name. |
 | `--[no-]allow-join` | Let people with a verified work email join without an invitation. |
 | `--[no-]domain-sharing` | Allow sharing pages with everyone at the work domain. |

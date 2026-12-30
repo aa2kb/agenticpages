@@ -5,6 +5,7 @@
 import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { activity, sites, users, workspaceMembers, workspaces } from "../../db/schema";
+import { headerColor, headerLogo } from "../helpers/branding";
 import { updateAddress } from "../services/subdomains";
 import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
@@ -18,7 +19,12 @@ import {
 import type { AppEnv, Bindings } from "../types";
 
 const Settings = z.object({
-  workspaceSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ description: "Workspace address label, unique across the platform. Once every five minutes. Does not affect email verification." }),
+  workspaceSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ description: "Workspace address label, unique across the platform. Once every 24 hours. Changes every page link. Does not affect email verification." }),
+  confirmSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ description: "Repeat the new label after confirming the change and 24-hour wait." }),
+  headerLogo: headerLogo.optional(),
+  headerBackground: headerColor.optional(),
+  headerText: headerColor.optional(),
+  headerAccent: headerColor.optional(),
   name: z.string().trim().min(1).max(60).optional(),
   allowJoin: z.boolean().optional(),
   domainSharing: z.boolean().optional(),
@@ -203,11 +209,12 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
   });
 
   api.openapi(updateWorkspace, async (c) => {
-    const body = c.req.valid("json");
+    const { confirmSubdomain, ...body } = c.req.valid("json");
     if (Object.keys(body).length === 0) throw badRequest("Send at least one setting to change");
     const a = await requireWsAdmin(c, c.req.valid("param").ws);
     const db = c.get("db");
-    const ws = await updateAddress(db, c.env, a.workspace, body);
+    if (confirmSubdomain !== undefined && body.workspaceSubdomain === undefined) throw badRequest("Include workspaceSubdomain when confirming");
+    const ws = await updateAddress(db, c.env, a.workspace, body, confirmSubdomain);
     // Access rules changed: everyone viewing the workspace's pages on their own host signs in again.
     if (body.clientAccess !== undefined || body.domainSharing !== undefined) {
       await db.update(sites).set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` }).where(eq(sites.workspaceId, ws!.id));

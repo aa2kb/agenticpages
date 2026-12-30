@@ -27,6 +27,47 @@ async function team() {
 
 const APP = { origin: "https://app.agenticpages.test", "x-ap-csrf": "1" };
 
+describe("workspace branding and page settings", () => {
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
+  it("applies branding across a workspace and toggles only the selected page, keeping its access", async () => {
+    const { h, ws, owner, mia, lee, page } = await team();
+    const path = "/api/workspaces/" + ws.id;
+    const a = await page(mia.key, { accessLevel: "private" });
+    const b = await page(owner.key, { accessLevel: "public" });
+    const branding = { headerLogo: png, headerBackground: "#123456", headerText: "#ffffff", headerAccent: "#88AAFF" };
+    const change = (key: string, json: object) => h.call("PATCH", path, { key, json });
+    expect((await change(mia.key, branding)).status).toBe(403);
+    const member = (await h.call("GET", path + "/members", { key: owner.key })).data.members.find((m: any) => m.email === lee.user.email);
+    expect((await h.call("PATCH", path + "/members/" + member.id, { key: owner.key, json: { role: "admin" } })).status).toBe(200);
+    expect((await change(lee.key, branding)).data.workspace.settings).toMatchObject(branding);
+    const read = (label: string, key?: string) => h.call("GET", "/api/view/" + label + "?track=false", { key });
+    expect((await read(b.subdomain)).data.header).toMatchObject({ enabled: true, logo: png, background: "#123456", text: "#ffffff", accent: "#88AAFF" });
+    const site = "/api/sites/" + a.id;
+    expect((await h.call("GET", site, { key: owner.key })).data.site).toMatchObject({ role: "view", headerEnabled: true });
+    expect((await h.call("PATCH", site, { key: owner.key, json: { headerEnabled: false } })).status).toBe(403);
+    expect((await h.call("GET", site + "/versions/0/files/preview?path=index.html", { key: owner.key })).status).toBe(403);
+    expect((await h.call("PATCH", site, { key: mia.key, json: { headerEnabled: false } })).data.site).toMatchObject({ role: "manage", headerEnabled: false });
+    expect((await read(a.subdomain, mia.key)).data).toMatchObject({ access: "allow", header: { enabled: false, accent: "#88AAFF" } });
+    expect((await read(a.subdomain)).data).toMatchObject({ access: "sign_in", page: null, frameUrl: null });
+    expect((await read(b.subdomain)).data.header.enabled).toBe(true);
+    expect((await change(owner.key, { headerLogo: null, headerBackground: null, headerText: null, headerAccent: null })).status).toBe(200);
+    expect((await read(b.subdomain)).data.header).toMatchObject({ logo: null, background: null, text: null, accent: null });
+  });
+
+  it("rejects executable or remote logos, oversized bytes, mismatched image formats and arbitrary CSS", async () => {
+    const { h, ws, owner } = await team();
+    const update = (json: object) => h.call("PATCH", "/api/workspaces/" + ws.id, { key: owner.key, json });
+    for (const headerLogo of ["https://example.org/a.png", "data:image/svg+xml;base64,PHN2Zy8+", png.replace("png","jpeg"),
+      "data:image/webp;base64,broken", "data:image/png;base64," + btoa("x".repeat(65537)), "data:image/png;base64,AAAA=="]) {
+      expect((await update({ headerLogo })).status).toBe(400);
+    }
+    for (const headerText of ["#fff", "blue", "#01234567", "url(//example.org)", "#FFFFFG"]) {
+      expect((await update({ headerText })).status).toBe(400);
+    }
+    expect((await update({ headerLogo: png })).status).toBe(200);
+  });
+});
+
 describe("workspaces", () => {
   it("gives everyone a personal workspace on sign-in", async () => {
     const h = makeHarness();
@@ -539,6 +580,34 @@ describe("Personal Drive", () => {
 });
 
 describe("Open workspace drives",()=>{
+  it("caps avatar previews, counts every active member once and drops former members", async () => {
+    const { h, ws, owner, mia, lee } = await team();
+    const base = "/api/workspaces/" + ws.id;
+    const emails = ["ali@acme.com", "jo@acme.com", "dev@acme.com"];
+    const key = owner.key;
+    expect((await h.call("POST", base + "/members", { key, json: { emails } })).status).toBe(201);
+    const id = (await h.call("POST", base + "/folders", { key, json: { kind: "drive", name: "Design" } })).data.folder.id;
+    const readers = [mia, lee];
+    for (const email of emails) readers.push(await h.user(email));
+    for (const reader of readers) {
+      expect((await h.call("POST", base + "/drives/" + id + "/join", { key: reader.key })).status).toBe(200);
+    }
+    const preview = async () => (await h.call("GET", base + "/drives", { key: mia.key })).data.drives.find((d: { id: string }) => d.id === id);
+    const drive = await preview();
+    expect(drive.memberCount).toBe(6);
+    expect(drive.members).toHaveLength(5);
+    expect(drive.members[0].id).toBe(owner.user.id);
+    expect(new Set(drive.members.map((m: { id: string }) => m.id)).size).toBe(5);
+    const former = drive.members.find((m: { id: string }) => m.id !== owner.user.id && m.id !== mia.user.id);
+    const members = (await h.call("GET", base + "/members", { key })).data.members;
+    const ref = members.find((m: { userId: string }) => m.userId === former.id).id;
+    expect((await h.call("DELETE", base + "/members/" + ref, { key })).status).toBe(200);
+    const after = await preview();
+    expect(after.memberCount).toBe(5);
+    expect(after.members).toHaveLength(5);
+    expect(after.members).not.toContainEqual(expect.objectContaining({ id: former.id }));
+  });
+
   it("keeps shared drives joinable once, rejects outsiders and grants editing without management",async()=>{
     const {h,owner,ws,mia,outsider,page}=await team();
     const path=`/api/workspaces/${ws.id}/drives`;
@@ -548,6 +617,8 @@ describe("Open workspace drives",()=>{
     expect(list.data.drives).toHaveLength(2);
     const drive=list.data.drives[1];
     expect(drive).toMatchObject({id:created.data.folder.id,primary:false,personal:false,role:"none",can:{join:true}});
+    expect(drive).toMatchObject({members:[],memberCount:0});
+    expect(drive).not.toHaveProperty("owner");
     const site=await page(owner.key,{folderId:drive.id});
     expect(site.folderId).toBe(drive.id);
     const join=path+"/"+drive.id+"/join";
@@ -559,7 +630,12 @@ describe("Open workspace drives",()=>{
     expect((await h.call("PATCH","/api/sites/"+site.id,{key:mia.key,json:{folderId:null}})).status).toBe(403);
     expect((await h.call("PATCH","/api/folders/"+drive.id,{key:mia.key,json:{name:"Other"}})).status).toBe(403);
     expect((await h.call("PATCH","/api/sites/"+site.id+"/access",{key:mia.key,json:{accessLevel:"public"}})).status).toBe(403);
-    expect((await h.call("GET",path,{key:mia.key})).data.drives).toMatchObject([{personal:true},{id:drive.id,role:"edit"}]);
+    expect((await h.call("GET",path,{key:mia.key})).data.drives).toMatchObject([
+      { personal: true, memberCount: 1, members: [{ id: mia.user.id }] },
+      { id: drive.id, role: "edit", owner: { id: owner.user.id }, memberCount: 2, members: [{ id: owner.user.id }, { id: mia.user.id }] },
+    ]);
+    expect((await h.call("GET", "/api/sites/" + site.id, {key:mia.key})).data.site.role).toBe("edit");
+    expect((await h.call("PATCH", "/api/sites/" + site.id, {key:mia.key, json:{headerEnabled:false}})).status).toBe(200);
     expect((await h.call("DELETE","/api/folders/"+drive.id,{key:owner.key})).status).toBe(200);
   });
 });

@@ -2,7 +2,7 @@
  * The command table. One entry per CLI command; `path` equals the `cli` string of the API operations it covers.
  * `backend/tests/ops.test.ts` checks that every operation is reachable from here.
  */
-import { readFile, stat } from "node:fs/promises";
+import { readFile, stat, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 import { login, logout, skill, status, whoami } from "./account";
 import { GLOBAL_FLAGS } from "./args";
@@ -26,6 +26,7 @@ const pageFlags: FlagSpec[] = [
 
 type Page = { total: number; page: number; limit: number; pages: number };
 type Site = {
+  role?: string; headerEnabled: boolean;
   commentsEnabled: boolean;
   workspaceSiteUrl?: string | null; workspaceSiteReady?: boolean; subdomainChangeAllowedAt?: string | null;
   activeDomainUrl?: string | null; hasHomePage?: boolean;
@@ -68,6 +69,7 @@ const siteBlock = (s: Site, ctx: Ctx) =>
       ...(s.hasHomePage === false && s.activeDomainUrl ? [["home page", "Missing. Set a default page or publish index.html."]] as Array<[string, string]> : []),
       ...(s.archivedAt ? ([["archived", when(s.archivedAt)]] as Array<[string, string]>) : []),
       ["live version", s.activeVersion === null ? "none" : s.activeVersion],
+      ["your role", s.role ?? "-"], ["page header", s.headerEnabled ? "on" : "off"],
       ["description", s.description ?? "-"], ["analytics", s.analyticsEnabled ? "on" : "off"], ["sandbox", s.sandbox ? "on" : "off"],
       ["created", when(s.createdAt)], ["updated", when(s.updatedAt)],
     ],
@@ -284,6 +286,7 @@ export const COMMANDS: Command[] = [
       { name: "subdomain", type: "string", value: "<label>", description: "Change the workspace-local label once every five minutes. The public site ID stays the same." },
       { name: "description", type: "string", value: "<text>", description: "New description." },
       { name: "clear-description", type: "boolean", description: "Remove the description." },
+      { name: "header", type: "boolean", negatable: true, description: "Show the workspace header in this page viewer." },
       { name: "analytics", type: "boolean", negatable: true, description: "Count visitors." },
       { name: "sandbox", type: "boolean", negatable: true, description: "Serve pages with a sandboxed Content-Security-Policy." },
       kindFlag,
@@ -295,7 +298,7 @@ export const COMMANDS: Command[] = [
       if (ctx.has("description") && ctx.bool("clear-description")) throw new UsageError("Use either --description or --clear-description");
       const folder = ctx.str("folder");
       const json = {
-        siteSubdomain: ctx.str("subdomain"), name: ctx.str("name"),
+        siteSubdomain: ctx.str("subdomain"), headerEnabled: ctx.bool("header"), name: ctx.str("name"),
         description: ctx.bool("clear-description") ? null : ctx.str("description"),
         analyticsEnabled: ctx.bool("analytics"),
         sandbox: ctx.bool("sandbox"),
@@ -303,7 +306,7 @@ export const COMMANDS: Command[] = [
         source: ctx.str("source"),
         folderId: folder === undefined ? undefined : folder.trim() === "" ? null : folder,
       };
-      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --name, --subdomain, --description, --clear-description, --analytics, --sandbox, --kind, --source or --folder.");
+      if (Object.values(json).every((v) => v === undefined)) throw new UsageError("Nothing to change", "Pass --name, --subdomain, --description, --clear-description, --header, --analytics, --sandbox, --kind, --source or --folder.");
       const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}`, { json });
       ctx.out.data(res, () => `Updated.\n\n${siteBlock(res.site, ctx)}`);
     },
@@ -504,6 +507,20 @@ export const COMMANDS: Command[] = [
     async run(ctx) {
       const res = await ctx.api.request<{ version: Version; files: Array<{ path: string; size: number; contentType: string; createdAt: string; modifiedAt: string }> }>("GET", `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files`, { query: paging(ctx) });
       ctx.out.data(res, () => listOrEmpty(res.files, () => table(["PATH", "SIZE", "CREATED", "MODIFIED"], res.files.map((f) => [f.path, bytes(f.size), f.createdAt, f.modifiedAt ?? f.createdAt]), ctx.out.style), "No files in this version.", ctx), () => res.files.map((f) => f.path).join("\n"));
+    },
+  },
+  {
+    path: "files preview", summary: "Save a file from a specific version for local preview. Requires edit access.",
+    ops: ["previewFile"], args: [siteArg, versionArg, { name: "path", required: true, description: "Complete file path in the version." }],
+    flags: [{ name: "output", type: "string", value: "<file>", description: "Required local filename. Existing files are never replaced." }],
+    examples: ["agenticpages files preview my-portfolio 3 assets/style.css --output style.css"],
+    async run(ctx) {
+      const output = ctx.str("output");
+      if (!output) throw new UsageError("Choose a new local file with --output.");
+      const path = ctx.arg("path");
+      const data = await ctx.api.request<Uint8Array>("GET", `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files/preview`, { binary: true, query: { path } });
+      await writeFile(resolve(ctx.io.cwd, output), data, { flag: "wx", mode: 0o600 });
+      ctx.out.data({ path, output, size: data.length }, () => "Saved " + bytes(data.length) + " to " + output, () => output);
     },
   },
   {

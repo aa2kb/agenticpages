@@ -16,7 +16,7 @@ async function setup(access: "public" | "gated" | "private" = "public") {
     "index.html": "<p>File contents</p>", "img/photo.png": "bytes", "nested/index.html": "inner",
   } });
   const { key } = await h.user(owner.email);
-  const ws = (await h.call("PATCH", "/api/workspaces/current", { key, json: { workspaceSubdomain: "sprinklr" } })).data.workspace;
+  const ws = (await h.call("PATCH", "/api/workspaces/current", { key, json: { workspaceSubdomain: "sprinklr", confirmSubdomain: "sprinklr" } })).data.workspace;
   await h.db.update(sites).set({ workspaceId: ws.id, siteSubdomain: "table" }).where(eq(sites.id, site.id));
   await h.db.insert(workspaces).values({ id: "other", ownerId: owner.id, name: "Other", workspaceSubdomain: "another" });
   const shell = await fetchHost(h, host, "/table/nested/?slide=2", { headers: top });
@@ -30,6 +30,17 @@ async function setup(access: "public" | "gated" | "private" = "public") {
   });
   return { h, site, key, ws, view };
 }
+
+it("keeps previously issued workspace and site names routable when the allocation policy expands", async () => {
+  const { h, site, ws } = await setup();
+  await h.db.update(workspaces).set({ workspaceSubdomain: "roadmap" }).where(eq(workspaces.id, ws.id));
+  await h.db.update(sites).set({ subdomain: "invites" }).where(eq(sites.id, site.id));
+  const viewer = await fetchHost(h, "roadmap.agenticpages.test", "/invites", { headers: top });
+  expect(viewer.status).toBe(200);
+  expect(viewer.text).toContain("/viewer/invites");
+  const read = await h.call("GET", "/api/view/invites?track=false");
+  expect(read.data.page.viewerUrl).toBe("https://roadmap.agenticpages.test/invites");
+});
 
 it.each(["public", "private", "gated"] as const)("confines %s pages to the correct workspace and source", async access => {
   const { h, site, key, view, ws } = await setup(access);
@@ -105,6 +116,6 @@ it("uses the same address for site details, listings, new pages and directory ro
   expect(second.data.site.viewerUrl).toBe("https://" + host + "/second");
   expect((await fetchHost(h, host, "/second")).status).toBe(200);
   const other = await h.user();
-  const conflict = await h.call("PATCH", "/api/workspaces/current", { key: other.key, json: { workspaceSubdomain: "table" } });
+  const conflict = await h.call("PATCH", "/api/workspaces/current", { key: other.key, json: { workspaceSubdomain: "table", confirmSubdomain: "table" } });
   expect(conflict.status).toBe(409);
 });

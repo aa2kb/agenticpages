@@ -58,6 +58,7 @@ export type Api = {
 };
 
 export type RequestOptions = {
+  binary?: boolean;
   query?: Record<string, string | number | boolean | undefined>;
   json?: unknown;
   body?: BodyInit;

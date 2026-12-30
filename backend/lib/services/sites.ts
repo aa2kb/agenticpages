@@ -2,7 +2,7 @@ import { and, eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { sites, workspaces, type Site, type Workspace } from "../../db/schema";
 import { forbidden, notFound } from "../helpers/errors";
-import { atLeast, isWorkspaceAdmin, loadAccess, roleFor, type PageRole } from "./permissions";
+import { atLeast, isWorkspaceAdmin, loadAccess, policyColumns, roleFor, type PageRole } from "./permissions";
 import type { AppEnv, Bindings } from "../types";
 
 /** The site's address on the platform domain, e.g. `docs.agenticpages.dev`. */
@@ -21,7 +21,7 @@ export async function requireSiteAccess(c: Context<AppEnv>, id: string, min: Pag
   return (await requirePage(c, id, min)).site;
 }
 
-export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole = "view"): Promise<{ site: Site; role: PageRole; workspace: Workspace | null }> {
+export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole = "view"): Promise<{ site: Site; role: Exclude<PageRole, "none">; workspace: Workspace | null }> {
   const user = c.get("user");
   const [site] = await c
     .get("db")
@@ -32,7 +32,7 @@ export async function requirePage(c: Context<AppEnv>, id: string, min: PageRole 
   if (!site) throw notFound("No such site");
   const db = c.get("db");
   let ws: Workspace | null = null;
-  if (site.workspaceId) [ws = null] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
+  if (site.workspaceId) [ws = null] = await db.select(policyColumns).from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
   const access = await loadAccess(db, ws, { userId: user.id, email: user.email, platformAdmin: user.isAdmin }, [site.id]);
   const role = roleFor(access, site);
   if (role === "none") throw notFound("No such site");

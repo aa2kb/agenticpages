@@ -5,7 +5,7 @@ import { updateAddress, workspaceAddress } from "../services/subdomains";
 import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
-import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/reserved";
+import { RESERVED_LABELS, isReservedLabel, reservedExtra, siteNameProblem } from "../helpers/reserved";
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
 import { requirePage, requireSiteAccess } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView, viewerUrl } from "../services/siteviews";
@@ -38,7 +38,7 @@ const createSite = defineOp({
   summary: "Create a site",
   description:
     "Creates a site at `<workspace>.agenticpages.dev/<subdomain>` with an empty version 0 already live. " +
-    "Without `subdomain` the address comes from `name`; with neither, a random one is made.",
+    "Omit `subdomain` to derive the label from `name`. Reserved names get a page- prefix. Omit both for a random address.",
   tags: ["Sites"],
   access: "user",
   cli: "sites create",
@@ -100,7 +100,7 @@ const reserved = defineOp({
   method: "get",
   path: "/api/sites/reserved-subdomains",
   operationId: "listReservedSubdomains",
-  summary: "Names that can't be used for a site",
+  summary: "Reserved workspace and site names",
   tags: ["Sites"],
   access: "public",
   cli: "domains reserved",
@@ -137,6 +137,7 @@ const updateSite = defineOp({
         name: z.string().trim().min(1).max(80).optional(),
         description: z.string().trim().max(500).nullable().optional().openapi({ description: "`null` clears it." }),
         analyticsEnabled: z.boolean().optional(),
+        headerEnabled: z.boolean().optional().openapi({ description: "Show the workspace header in this page viewer." }),
         siteSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({ description: "Address label within this workspace." }),
         sandbox: z.boolean().optional().openapi({ description: "Serve pages with a sandboxed Content-Security-Policy." }),
         kind: PageKindSchema.optional(),
@@ -230,8 +231,13 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const body = c.req.valid("json");
     const db = c.get("db");
     const user = c.get("user");
-    const label = body.subdomain ?? (body.name ? slugify(body.name) : `site-${randomId(8)}`);
-    const problem = siteNameProblem(label, reservedExtra(c.env));
+    const extra = reservedExtra(c.env);
+    let label = body.subdomain ?? (body.name ? slugify(body.name) : `site-${randomId(8)}`);
+    // Preserve display titles even when the derived ID is reserved. Explicit IDs must match exactly.
+    if (body.subdomain === undefined && isReservedLabel(label, extra)) {
+      label = "page-" + label.slice(0, 58).replace(/-+$/, "");
+    }
+    const problem = siteNameProblem(label, extra);
     if (problem) {
       throw badRequest(body.subdomain ? problem : `${problem}. Pass a "subdomain" for the address`, "invalid_subdomain");
     }
@@ -306,7 +312,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
   api.openapi(reserved, (c) =>
     c.json(
       {
-        reserved: [...RESERVED_LABELS, ...reservedExtra(c.env)].sort(),
+        reserved: [...new Set([...RESERVED_LABELS, ...reservedExtra(c.env)])].sort(),
         rules: "3 to 63 lowercase letters, numbers or hyphens; not starting or ending with a hyphen; no two hyphens in a row. Names starting with clkmail, clk-, clk. or xn-- are reserved too.",
       },
       200,
@@ -317,7 +323,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const id = c.req.valid("param").id;
     // Other modules own fixed paths like /api/sites/available-domains; let them answer.
     if (!id.startsWith("st_")) return (await next()) as never;
-    const { site, workspace } = await requirePage(c, id, "view");
+    const { site, workspace, role } = await requirePage(c, id, "view");
     // Keep this on the detail read. Match the live version only, including the
     // index.html fallback used by serveContent. Never expose a file listing.
     const [live] = site.activeVersion === null ? [] : await c.get("db")
@@ -340,7 +346,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const address = c.env.WORKSPACE_VIEWER === "1" ? nested.workspaceSiteUrl : custom && hasVerifiedCertificate(custom) ? `https://${custom.hostname}` :
       nested.workspaceSiteReady ? nested.workspaceSiteUrl : view.url;
     const activeDomainUrl = live?.version.fileCount && !site.archivedAt ? address : null;
-    return c.json({ site: { ...view, ...nested, activeDomainUrl, hasHomePage: !!live?.hasHomePage } }, 200);
+    return c.json({ site: { ...view, ...nested, role, activeDomainUrl, hasHomePage: !!live?.hasHomePage } }, 200);
   });
 
   api.openapi(updateSite, async (c) => {
@@ -357,7 +363,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     }
     const row = await updateAddress(c.get("db"), c.env, site, set);
     if (body.folderId !== undefined) await logActivity(c.get("db"), site.workspaceId, c.get("user").email, "moved a page", "page", site.id, site.name);
-    return c.json({ site: { ...siteView(c.env, row, await currentVersion(c.get("db"), row), workspace?.workspaceSubdomain), ...workspaceAddress(c.env, row, workspace) } }, 200);
+    return c.json({ site: { ...siteView(c.env, row, await currentVersion(c.get("db"), row), workspace?.workspaceSubdomain), ...workspaceAddress(c.env, row, workspace), role } }, 200);
   });
 
   api.openapi(deleteSite, async (c) => {

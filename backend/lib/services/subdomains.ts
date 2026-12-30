@@ -2,13 +2,14 @@ import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { sites, workspaces, type Site, type Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, HttpError, notFound } from "../helpers/errors";
-import { reservedExtra, siteNameProblem } from "../helpers/reserved";
+import { reservedExtra, routingProblem, siteNameProblem } from "../helpers/reserved";
 import type { Bindings } from "../types";
 
-const COOLDOWN_MS = 300_000;
+const SITE_COOLDOWN_MS = 300_000;
+const WORKSPACE_COOLDOWN_MS = 86_400_000;
 
 export function labelProblem(label: string, env: Bindings) {
-  return siteNameProblem(label, ["source", ...reservedExtra(env)]);
+  return routingProblem(label, reservedExtra(env));
 }
 
 function cooldown(deadline: Date, now: number) {
@@ -18,7 +19,7 @@ function cooldown(deadline: Date, now: number) {
 
 /** Apply other settings in the same conditional write. Only a successful rename starts the timer. */
 export async function updateAddress<T extends Site | Workspace>(
-  db: Db, env: Bindings, current: T, changes: Partial<T>,
+  db: Db, env: Bindings, current: T, changes: Partial<T>, confirmSubdomain?: string,
 ): Promise<T> {
   const isSite = "siteSubdomain" in current;
   const table = isSite ? sites : workspaces;
@@ -31,9 +32,12 @@ export async function updateAddress<T extends Site | Workspace>(
   if (label !== undefined && typeof label !== "string") throw badRequest("A subdomain is required", "invalid_subdomain");
   const rename = label !== undefined && label !== before;
   if (rename) {
-    const problem = labelProblem(label, env);
+    const problem = siteNameProblem(label, reservedExtra(env));
     if (problem) throw badRequest(problem, "invalid_subdomain");
     if (deadline && deadline.getTime() > now) throw cooldown(deadline, now);
+    if (!isSite && confirmSubdomain !== label) {
+      throw badRequest("Confirm the new workspace label. Every page link will change and you must wait 24 hours to rename again.", "confirmation_required");
+    }
   }
   // Compare the stored name even for an idempotent PATCH so a stale retry cannot undo a concurrent edit.
   const guard = and(
@@ -46,7 +50,7 @@ export async function updateAddress<T extends Site | Workspace>(
   );
   try {
     const [row] = await db.update(table).set({
-      ...changes, ...(rename ? { subdomainChangeAllowedAt: new Date(now + COOLDOWN_MS) } : {}),
+      ...changes, ...(rename ? { subdomainChangeAllowedAt: new Date(now + (isSite ? SITE_COOLDOWN_MS : WORKSPACE_COOLDOWN_MS)) } : {}),
     }).where(guard).returning();
     if (row) return row as T;
   } catch (error) {
@@ -62,7 +66,7 @@ export async function updateAddress<T extends Site | Workspace>(
 
 /** The globally unique public ID stays the same in the viewer path and the isolated source hostname. */
 export function workspaceViewerUrl(env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">, label: string, workspace?: string | null) {
-  if (env.WORKSPACE_VIEWER !== "1" || !workspace || siteNameProblem(workspace, reservedExtra(env)) || siteNameProblem(label)) return null;
+  if (env.WORKSPACE_VIEWER !== "1" || !workspace || routingProblem(workspace, reservedExtra(env)) || routingProblem(label)) return null;
   return `https://${workspace}.${env.BASE_DOMAIN}/${label}`;
 }
 

@@ -9,7 +9,7 @@ import { MAX_PATH_LENGTH, normalizePath, isHiddenEntry } from "../helpers/paths"
 import { OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
 import { MAX_FILES_PER_REQUEST, MAX_FILES_PER_VERSION, MAX_FILE_BYTES, MAX_REQUEST_BYTES, assertFileSize, collectBlob, contentTypeOf, extractZip, knownBlobs, saveFiles, signUploadToken, upsertRows, uploadTokenAllows, type Incoming } from "../services/files";
 import { transferFiles } from "../services/transfer";
-import { requireSiteAccess } from "../services/sites";
+import { blobKey, requireSiteAccess } from "../services/sites";
 import { VersionSchema, versionView } from "../services/siteviews";
 import { getVersion, ensureDefaultPage, recalcTotals } from "../services/versions";
 import type { AppEnv } from "../types";
@@ -133,6 +133,22 @@ const listFiles = defineOp({
   })), page: PageMetaSchema })) },
 });
 
+const previewFile = defineOp({
+  method: "get",
+  path: "/api/sites/{id}/versions/{version}/files/preview",
+  operationId: "previewFile",
+  summary: "Read a versioned file for preview",
+  description: "Editors and managers only. Fetch the bytes with credentials. Use the file list for type information. Never execute this data on the app origin.",
+  tags: ["Files"],
+  access: "user",
+  cli: "files preview",
+  cliExample: "agenticpages files preview my-portfolio 3 assets/style.css --output style.css",
+  request: { params: versionParam, query: z.object({ path: z.string().min(1).max(MAX_PATH_LENGTH).openapi({ example: "assets/style.css" }) }) },
+  responses: { 200: { description: "File bytes, attachment only", content: {
+    "application/octet-stream": { schema: z.string().openapi({ format: "binary" }) },
+  } } },
+});
+
 const transfer = defineOp({
   method: "post",
   path: "/api/sites/{id}/versions/{version}/files/transfer",
@@ -206,6 +222,27 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     const rows = await c.get("db").select().from(files).where(eq(files.versionId, v.id)).orderBy(asc(files.path));
     const { items, page } = pageOf(rows, c.req.valid("query"));
     return c.json({ version: versionView(v, site.activeVersion), files: items.map((r) => ({ ...view(r), createdAt: r.createdAt.toISOString(), modifiedAt: (r.modifiedAt ?? r.createdAt).toISOString() })), page }, 200);
+  });
+
+  api.openapi(previewFile, async (c) => {
+    const { id, version } = c.req.valid("param");
+    const site = await requireSiteAccess(c, id, "edit");
+    const path = normalizePath(c.req.valid("query").path);
+    if (isHiddenEntry(path)) throw notFound("No such file");
+    const [file] = await c.get("db").select({ hash: files.hash }).from(versions)
+      .innerJoin(files, eq(files.versionId, versions.id))
+      .where(and(eq(versions.siteId, site.id), eq(versions.version, version), eq(files.path, path))).limit(1);
+    if (!file) throw notFound("No such file");
+    const object = await c.env.SITES.get(blobKey(site.id, file.hash));
+    if (!object) throw notFound("No such file");
+    // Never trust the uploaded MIME type or serve active content inline on the API origin.
+    return c.body(object.body, 200, {
+      "Content-Type": "application/octet-stream",
+      "Content-Disposition": "attachment",
+      "Content-Security-Policy": "default-src 'none'; sandbox; frame-ancestors 'none'",
+      "X-Content-Type-Options": "nosniff",
+      "Cache-Control": "private, no-store",
+    });
   });
 
   api.openapi(transfer, async (c) => {

@@ -39,6 +39,18 @@ const fill = (path: string, ids: Record<string, string> = {}) =>
 
 afterEach(() => vi.restoreAllMocks());
 
+it("publishes the settings fields and binary preview contract", async () => {
+  const doc = await getDoc(makeHarness());
+  const request = (id: string) => opDoc(doc, id).requestBody.content["application/json"].schema.properties;
+  expect(Object.keys(request("updateWorkspace"))).toEqual(expect.arrayContaining([
+    "workspaceSubdomain", "confirmSubdomain", "headerLogo", "headerBackground", "headerText", "headerAccent",
+  ]));
+  expect(request("updateSite").headerEnabled.type).toBe("boolean");
+  const read = opDoc(doc, "previewFile");
+  expect(read["x-cli"]).toBe("files preview");
+  expect(read.responses[200].content["application/octet-stream"].schema.format).toBe("binary");
+});
+
 describe("error contract", () => {
   it("answers every user and admin operation without a key with 401, and service ones without the token with 401", async () => {
     const h = makeHarness();
@@ -168,7 +180,7 @@ describe("authorization", () => {
     expect(siteOps.length).toBeGreaterThan(20);
     const before = JSON.stringify(await h.db.select().from(sites).where(eq(sites.id, site.id)));
     for (const op of siteOps) {
-      const path = fill(op.path, { id: site.id });
+      const path = fill(op.path, { id: site.id }) + (op.operationId === "previewFile" ? "?path=index.html" : "");
       const media = opDoc(doc, op.operationId).requestBody?.content ?? {};
       let r;
       if (media["multipart/form-data"]) {
