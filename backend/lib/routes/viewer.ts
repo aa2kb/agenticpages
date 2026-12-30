@@ -7,7 +7,7 @@ import { and, desc, eq, isNull, lt, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { comments, pageViewDays, pageVisits, readerCodes, readers, sites, users, workspaces, type Site, type Workspace } from "../../db/schema";
+import { comments, pageViewDays, pageVisits, readerOpens, viewerDeviceDays, readerCodes, readers, sites, users, workspaces, type Site, type Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { headerLogo, headerColor } from "../helpers/branding";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
@@ -17,7 +17,8 @@ import { newId } from "../helpers/ids";
 import { clientIp, limitRequest } from "../helpers/ratelimit";
 import { OkSchema } from "../helpers/schemas";
 import { assertSameOrigin } from "../middleware/auth";
-import { challenge, privateRequest, verified } from "../serve/measure";
+import { invitationImage } from "../services/invite-activity";
+import { challenge, dimensions, privateRequest, verified } from "../serve/measure";
 import { clearInvites, invitationPage, invitedReader, redeemPageLink } from "../services/page-invites";
 import { sendEmail } from "../services/email";
 import { atLeast, pageRole, type PageRole } from "../services/permissions";
@@ -92,18 +93,24 @@ async function track(c: Context<AppEnv>, site: Site, ws: Workspace | null, who: 
   const db = c.get("db");
   const now = new Date();
   if (!site.analyticsEnabled || (ws && !ws.analyticsEnabled) || privateRequest(c.req.raw)) return;
-  if (who.email) {
-    await db
-      .insert(pageVisits)
-      .values({ siteId: site.id, email: who.email, views: 1, firstAt: now, lastAt: now })
-      .onConflictDoUpdate({ target: [pageVisits.siteId, pageVisits.email], set: { views: sql`${pageVisits.views} + 1`, lastAt: now } });
-  }
-  // Anonymous readers count once a day per network and browser, without storing either.
-  const visitor = who.email ?? `anon:${(await sha256Hex(`${day(now)}|${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)).slice(0, 16)}`;
-  await db
-    .insert(pageViewDays)
-    .values({ siteId: site.id, day: day(now), visitor, known: Boolean(who.email), views: 1 })
-    .onConflictDoUpdate({ target: [pageViewDays.siteId, pageViewDays.day, pageViewDays.visitor], set: { views: sql`${pageViewDays.views} + 1` } });
+  const { device, browser, platform } = dimensions(c.req.raw);
+  const siteId = site.id;
+  const today = day(now);
+  const visitor = who.email ?? `anon:${(await sha256Hex(`${today}|${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)).slice(0, 16)}`;
+  // Only signed-in readers of protected pages or page-specific invitation sessions get a personal timeline.
+  const reader = site.accessLevel !== "public" || (who.kind === "reader" && who.inviteSession) ? who.email : null;
+  await db.batch([
+    db.insert(pageViewDays).values({ siteId, day: today, visitor, known: Boolean(who.email), views: 1 })
+      .onConflictDoUpdate({ target: [pageViewDays.siteId, pageViewDays.day, pageViewDays.visitor], set: { views: sql`${pageViewDays.views} + 1` } }),
+    db.insert(viewerDeviceDays).values({ siteId, day: today, device, views: 1 })
+      .onConflictDoUpdate({ target: [viewerDeviceDays.siteId, viewerDeviceDays.day, viewerDeviceDays.device], set: { views: sql`${viewerDeviceDays.views} + 1` } }),
+    ...(who.email ? [db.insert(pageVisits).values({ siteId, email: who.email, views: 1, firstAt: now, lastAt: now })
+      .onConflictDoUpdate({ target: [pageVisits.siteId, pageVisits.email], set: { views: sql`${pageVisits.views} + 1`, lastAt: now } })] : []),
+    ...(reader ? [db.insert(readerOpens).values({
+      id: crypto.randomUUID(), siteId, reader, device, at: now.getTime(), version: site.activeVersion,
+      ...(ws?.detailedAnalytics ? { browser, platform } : {}),
+    })] : []),
+  ]);
 }
 
 // ---------------------------------------------------------------- operations
@@ -163,6 +170,12 @@ const viewPage = defineOp({
   responses: { 200: jsonResponse(ViewSchema), 404: jsonResponse(z.object({ error: z.object({ code: z.string(), message: z.string() }) }), "No such page") },
 });
 
+const emailImage = defineOp({
+  method: "get", path: "/api/reader/open.gif", operationId: "getInviteImage", summary: "Load the invitation image",
+  tags: ["Viewer"], access: "public", noCli: "Mail client image only. Never signs in or consumes the invitation.",
+  request: { query: z.object({ key: z.string().max(43).optional() }) },
+  responses: { 200: { description: "Transparent pixel", content: { "image/gif": { schema: z.string().openapi({ format: "binary" }) } } } },
+});
 const openInvite = defineOp({
   method: "get", path: "/api/reader/invite", operationId: "openPageInvite", summary: "Open a personal page invitation",
   tags: ["Viewer"], access: "public", noCli: "Browser landing page for a personal email link.",
@@ -300,6 +313,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
 }
 
 export function registerViewer(api: OpenAPIHono<AppEnv>) {
+  api.openapi(emailImage, invitationImage);
   api.openapi(openInvite, (c) => c.html(invitationPage(c), 200));
   api.openapi(useInvite, async (c) => {
     const who = await identify(c);
@@ -312,7 +326,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     if (!site) throw notFound("No such page");
     const who = await pageIdentity(c, site);
     const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/", c.req.header("X-AP-Viewer-Proof"));
-    if (view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who);
+    if (view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who).catch(() => console.error("Viewer analytics write failed"));
     c.header("cache-control", "private, no-store");
     return c.json(view, 200);
   });

@@ -10,6 +10,9 @@ export default defineScheduled(async (_controller, env) => {
   const bindings = env as unknown as Bindings;
   const day = 86400000;
   await bindings.DB.batch([
+    bindings.DB.prepare("DELETE FROM invite_messages WHERE created < ?").bind(Date.now() - 30 * day),
+    bindings.DB.prepare("DELETE FROM reader_opens WHERE at < ?").bind(Date.now() - 30 * day),
+    bindings.DB.prepare("DELETE FROM viewer_device_days WHERE day < ?").bind(new Date(Date.now() - 90 * day).toISOString().slice(0, 10)),
     bindings.DB.prepare("DELETE FROM observations WHERE at < ?").bind(Date.now() - 90 * day),
     bindings.DB.prepare(
       "UPDATE observations SET reader=NULL,browser_id=NULL,city=NULL,region=NULL WHERE at < ? AND (reader IS NOT NULL OR browser_id IS NOT NULL OR city IS NOT NULL OR region IS NOT NULL)",

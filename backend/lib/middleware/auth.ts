@@ -37,7 +37,8 @@ const PUBLIC: Array<[method: string, pattern: RegExp]> = [
   ["GET", /^\/api\/connect\/authorize$/],
   // The page viewer works for readers without an account; each handler checks who is reading (lib/routes/viewer.ts).
   ["GET", /^\/api\/view\/[^/]+$/],
-  ["GET", /^\/api\/reader\/(me|invite)$/],
+  ["GET", /^\/api\/reader\/(me|invite|open\.gif)$/],
+  ["HEAD", /^\/api\/reader\/open\.gif$/],
   ["POST", /^\/api\/reader\/(send-code|verify|logout|invite)$/],
   ["GET", /^\/api\/sites\/[^/]+\/comments$/],
   ["POST", /^\/api\/sites\/[^/]+\/comments$/],
@@ -100,7 +101,7 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Reads who is calling. Runs for every /api request; sets `user` when the caller is known. */
 export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   const path = c.req.path;
-  if (path.startsWith("/api/")) {
+  if (path.startsWith("/api/") && path !== "/api/reader/open.gif") {
     const viaKey = await userFromApiKey(c);
     if (!viaKey && (await userFromSession(c)) && !SAFE.has(c.req.method)) assertSameOrigin(c);
   }

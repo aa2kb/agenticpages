@@ -9,6 +9,7 @@ import { comments, pageViewDays, pageVisits, readers, siteShares, sites, users, 
 import type { Db } from "../helpers/db";
 import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
 import { registerDashboard } from "./dashboard";
+import { registerVisitorActivity } from "./visitor-activity";
 import { registerReports } from "./reports";
 import { notFound } from "../helpers/errors";
 import { requirePage } from "../services/sites";
@@ -223,6 +224,7 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string,
 
 export function registerInsights(api: OpenAPIHono<AppEnv>) {
   registerReports(api);
+  registerVisitorActivity(api);
   registerDashboard(api);
   api.openapi(listVisitors, async (c) => {
     const { ws: ref } = c.req.valid("param");

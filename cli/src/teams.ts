@@ -20,6 +20,23 @@ const pageRef = (ctx: Ctx) => enc(ctx.arg("site").toLowerCase().replace(/^https?
 const yesNo = (b: boolean) => (b ? "on" : "off");
 const none = (ctx: Ctx, text: string) => ctx.out.style.dim(text);
 
+const deviceDays: FlagSpec = { name: "days", type: "number", value: "<7|30|90>", description: "UTC days including today. Default 30. Visitor detail covers up to 30 days." };
+const filterSite: FlagSpec = { name: "site", type: "string", value: "<id>", description: "Only activity on this site id." };
+async function showDevices(ctx: Ctx, url: string, siteOnly = false) {
+  const query = siteOnly ? { days: ctx.num("days") } : {
+    days: ctx.num("days"), site: ctx.str("site"), visitor: ctx.str("visitor"), source: ctx.str("source"), kind: ctx.str("kind"),
+  };
+  const res = await ctx.api.request<{
+    source: string; days: number; enabled: boolean;
+    items: { device: string; views: number; clicks: number | null; sessions: number | null }[];
+  }>("GET", url, { query });
+  ctx.out.data(res, () => [
+    res.days + " days · " + res.source + (res.enabled ? "" : " · paused"),
+    table(["DEVICE", res.source === "viewer" ? "OPENS" : "VIEWS", "CLICKS", "SESSIONS"],
+      res.items.map(r => [r.device, String(r.views), String(r.clicks ?? "-"), String(r.sessions ?? "-")]), ctx.out.style),
+  ].join("\n"));
+}
+
 type Workspace = {
   workspaceSubdomain?: string | null; subdomainChangeAllowedAt?: string | null;
   id: string; name: string; personal: boolean; role: string; current: boolean; memberCount?: number; domain: string | null; domainVerified: boolean;
@@ -103,7 +120,7 @@ const settingsFlags: FlagSpec[] = [
   { name: "allow-join", type: "boolean", negatable: true, description: "Let people with a verified work email join without an invitation." },
   { name: "domain-sharing", type: "boolean", negatable: true, description: "Allow sharing pages with everyone at the work domain." },
   { name: "client-access", type: "boolean", negatable: true, description: "Allow inviting people outside the workspace, and public or email-gated pages." },
-  { name: "detailed-analytics", type: "boolean", negatable: true, description: "Measure views, clicks and sign-ins when page analytics is enabled." },
+  { name: "detailed-analytics", type: "boolean", negatable: true, description: "Measure views, clicks, sign-ins and first invitation image loads when page analytics is enabled." },
   { name: "analytics", type: "boolean", negatable: true, description: "Count page views in the viewer." },
   { name: "comments", type: "boolean", negatable: true, description: "Allow comments on pages." },
   { name: "comment-visibility", type: "string", value: "<all|own>", description: "all: everyone sees every comment. own: readers see their own and the team's." },
@@ -596,6 +613,49 @@ export const TEAM_COMMANDS: Command[] = [
         ].filter(Boolean).join("\n"),
       );
     },
+  },
+  {
+    path: "visitors timeline", summary: "Invitation, reading and discussion history for one external visitor (admins).",
+    ops: ["getVisitorTimeline"], args: [{ name: "email", required: true, description: "Visitor email." }],
+    flags: [wsFlag, filterSite,
+      { name: "days", type: "number", value: "<7|30>", description: "UTC days including today. Default 30." },
+      { name: "limit", type: "number", value: "<rows>", description: "Page size from 1 to 100. Default 25." },
+      { name: "cursor", type: "string", value: "<value>", description: "Continue with nextCursor and the same filters." },
+    ],
+    examples: ["agenticpages visitors timeline ana@client.com --days 7", "agenticpages visitors timeline ana@client.com --limit 10 --json"],
+    async run(ctx) {
+      const query = { days: ctx.num("days"), site: ctx.str("site"), cursor: ctx.str("cursor"), limit: ctx.num("limit") };
+      const res = await ctx.api.request<{
+        items: { at: number; type: string; siteName: string; device: string | null; browser: string | null; platform: string | null;
+          path: string | null; target: string | null; version: number | null; commentId: string | null }[];
+        nextCursor: string | null;
+      }>("GET", `/api/workspaces/${ws(ctx)}/visitors/${enc(ctx.arg("email"))}/timeline`, { query });
+      const labels: Record<string, string> = {
+        email_open: "Email image loaded", email_sent: "Email accepted", link_open: "Invitation link used", viewer_open: "Viewer opened",
+        sign_in: "Signed in", invited: "Invited", view: "Measured view", click: "Click", comment: "Comment", reply: "Reply",
+      };
+      ctx.out.data(res, () => [
+        ...res.items.map(r => [new Date(r.at).toISOString(), labels[r.type] ?? r.type, r.siteName,
+          r.version == null ? null : "v" + r.version, r.path, r.target, r.commentId, r.device, r.browser, r.platform].filter(Boolean).join(" · ")),
+        res.items.length ? "" : "No activity in this period.", res.nextCursor ? "Continue with --cursor " + res.nextCursor : "",
+      ].filter(Boolean).join("\n"));
+    },
+  },
+  {
+    path: "analytics devices", summary: "Device breakdown for the dashboard or one external visitor (admins).",
+    ops: ["getWorkspaceDevices"], args: [], flags: [wsFlag, deviceDays, filterSite,
+      { name: "source", type: "string", value: "<viewer|measured>", description: "Viewer opens or measured views. Defaults to the dashboard source." },
+      { name: "kind", type: "string", value: "<type>", description: "page, website, presentation or app." },
+      { name: "visitor", type: "string", value: "<email>", description: "One external visitor." },
+    ],
+    examples: ["agenticpages analytics devices --source viewer", "agenticpages analytics devices --visitor ana@client.com --days 30 --json"],
+    async run(ctx) { await showDevices(ctx, `/api/workspaces/${ws(ctx)}/devices`); },
+  },
+  {
+    path: "sites devices", summary: "Viewer opens by device (page editors and managers).",
+    ops: ["getPageDevices"], args: [siteArg], flags: [deviceDays],
+    examples: ["agenticpages sites devices q3-review --days 7"],
+    async run(ctx) { await showDevices(ctx, `/api/sites/${enc(await resolveSite(ctx.api, ctx.arg("site")))}/devices`, true); },
   },
   {
     path:"analytics dashboard",summary:"Daily traffic, sites and open threads for workspace admins.",ops:["getWorkspaceDashboard"],args:[],

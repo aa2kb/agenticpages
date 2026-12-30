@@ -493,7 +493,8 @@ export const comments = sqliteTable(
     updatedAt: integer("updated_at", { mode: "timestamp_ms" }),
     createdAt: createdAt(),
   },
-  (t) => [index("comments_site_idx").on(t.siteId), index("comments_parent_idx").on(t.parentId), index("comments_author_idx").on(t.authorEmail)],
+  (t) => [index("comments_site_idx").on(t.siteId), index("comments_parent_idx").on(t.parentId), index("comments_author_idx").on(t.authorEmail),
+    index("comments_reader_history").on(t.siteId, sql`lower(${t.authorEmail})`, t.createdAt)],
 );
 
 /** People outside a workspace who verified an email to read or comment (one row per email, platform wide). */
@@ -610,5 +611,53 @@ export const observations = sqliteTable(
     index("obs_time").on(t.at), index("obs_ws").on(t.workspaceId, t.at),
     index("obs_site").on(t.siteId, t.at), index("obs_reader").on(t.workspaceId, t.reader, t.at),
     index("obs_parent").on(t.viewId, t.kind, t.at), index("obs_challenge").on(t.challenge),
+  ],
+);
+
+/** Coarse daily totals. No reader or browser identifier. */
+export const viewerDeviceDays = sqliteTable(
+  "viewer_device_days",
+  {
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    day: text("day").notNull(),
+    device: text("device").notNull(),
+    views: integer("views").notNull(),
+  },
+  (t) => [primaryKey({ columns: [t.siteId, t.day, t.device] }), index("viewer_devices_day").on(t.day)],
+);
+
+/** Separate from measured HTML views. Only known readers, short retention. */
+export const readerOpens = sqliteTable(
+  "reader_opens",
+  {
+    id: text("id").primaryKey(),
+    siteId: text("site_id").notNull().references(() => sites.id, { onDelete: "cascade" }),
+    reader: text("reader").notNull(),
+    at: integer("at").notNull(),
+    version: integer("version"),
+    device: text("device").notNull(),
+    browser: text("browser"),
+    platform: text("platform"),
+  },
+  (t) => [index("reader_opens_history").on(t.siteId, t.reader, t.at), index("reader_opens_age").on(t.at)],
+);
+
+/** One record per message. Neither the image secret nor the login secret is stored. */
+export const inviteMessages = sqliteTable(
+  "invite_messages",
+  {
+    id: text("id").primaryKey(),
+    shareId: text("share_id").notNull().references(() => siteShares.id, { onDelete: "cascade" }),
+    created: integer("created").notNull(),
+    sentAt: integer("sent_at"),
+    pixelHash: text("pixel_hash"),
+    openedAt: integer("opened_at"),
+    linkedAt: integer("linked_at"),
+    device: text("device"),
+  },
+  (t) => [
+    uniqueIndex("invite_messages_pixel").on(t.pixelHash),
+    index("invite_messages_share").on(t.shareId, t.created),
+    index("invite_messages_age").on(t.created),
   ],
 );

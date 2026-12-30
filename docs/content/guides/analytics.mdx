@@ -1,16 +1,60 @@
 ---
 title: "Analytics"
-description: "See weekly visitors and pageviews for a site, or turn analytics off."
+description: "Compare devices on the dashboard and on each page, then follow an invited visitor’s activity."
 ---
 
-Each site can count visitors and pageviews per week.
+## Dashboard and page devices
+
+Use **Dashboard** for the workspace overview. **Devices** groups traffic into Desktop, Mobile, Tablet and Unknown. The browser supplies the information used to estimate a device class. Older opens and unclassified requests appear under Unknown. One person can use several devices.
+
+- **Viewer opens** count allowed opens of the page viewer. Use this metric to compare device counts with the page’s Analytics tab. Editors and managers can read their page totals.
+- **Measured activity** counts visible HTML views, clicks and distinct sessions when detailed analytics is enabled. It can differ from opens because an open can lead to several documents or none. A click on a previously loaded page can also fall in a different period.
+- Workspace owners and admins can filter devices by site, site type or external visitor. Periods cover 7, 30 or 90 UTC calendar days including today. Personal activity covers up to 30 days.
+
+```sh
+agenticpages analytics devices --days 30 --source viewer
+agenticpages analytics devices --days 7 --source measured --kind website
+agenticpages sites devices my-site --days 30
+```
+
+## Visitor timeline
+
+Open **Visitors** and choose a person to see their sites, activity, devices and timeline. Owners and admins can review activity across their workspace, excluding other members’ Personal Drives. Select a site or choose 7 or 30 days. Times in the API are UTC milliseconds.
+
+| Activity | What it means |
+| --- | --- |
+| Invited | Access was granted. A share can exist even if sending failed. |
+| Invitation email sent | The email service accepted the message. Delivery to an inbox is unconfirmed. Resends have their own history. |
+| Email image loaded | The first request for that invitation’s image. A mail app can preload, cache or block images. This is only an estimate of an open. |
+| Invitation link used | The personal link was successfully redeemed. Loading an email preview alone does not use it. Anyone holding an unused link can redeem it. |
+| Signed in | A new email code was verified for a protected page. Sessions can be reused without another sign-in. |
+| Viewer opened | An authorized viewer opened the page. |
+| Measured view or click | A visible document or an interaction with a link or button. Public measurements remain anonymous. |
+| Comment or reply | A visible discussion entry. Deleted comments are omitted. |
+
+```sh
+agenticpages visitors timeline ana@example.org --days 30 --limit 10 --json
+agenticpages analytics devices --visitor ana@example.org --source viewer
+```
+
+Use `--site` with a site ID to narrow either command. Pass `nextCursor` as `--cursor` with the same timeline filters to read the next page. See the [Visitors CLI reference](/docs/cli/visitors) and [Analytics CLI reference](/docs/cli/analytics).
+
+## Collection and privacy
+
+Both the workspace and site must allow analytics. Basic analytics counts viewer opens by device and records accepted invitations and link use. **Detailed visitor analytics** is off by default. When enabled it adds a disclosed image to new invitation emails and collects browser, platform, protected sign-in and measured HTML activity. Review your visitor notices and permissions before enabling it. The image cannot sign anyone in. Removing the share removes its message history.
+
+Requests with Do Not Track or Global Privacy Control skip measurement. Turning collection off preserves prior history. Viewer device totals cover 90 days. Individual open and message details expire after 30 days. Access records, comments and lifetime profile totals are separate. Older emails cannot report image loads retroactively.
+
+```sh
+agenticpages workspaces update --detailed-analytics
+agenticpages workspaces update --no-detailed-analytics
+agenticpages sites update my-site --no-analytics
+```
+
+## Weekly traffic
+
+Weekly site traffic is counted separately from the viewer and measured activity.
 
 ```sh
 agenticpages analytics weekly my-site --weeks 12
-```
-
-To turn analytics off for a site:
-
-```sh
-agenticpages sites update my-site --no-analytics
 ```

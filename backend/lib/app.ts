@@ -84,6 +84,7 @@ export function createApi() {
 
   // Request id, database, and the shared response headers. Error bodies get `error.requestId`.
   api.use("*", async (c, next) => {
+    const started = performance.now();
     const given = c.req.header(REQUEST_ID_HEADER);
     c.set("requestId", given && VALID_REQUEST_ID.test(given) ? given : `req_${randomId(20)}`);
     c.set("db", createDb(c.env.DB));
@@ -91,6 +92,7 @@ export function createApi() {
     c.header("X-Content-Type-Options", "nosniff");
     if (!c.req.path.startsWith("/api/") || c.res.headers.has(FALLTHROUGH_HEADER)) return;
     c.header(REQUEST_ID_HEADER, c.get("requestId"));
+    c.header("Server-Timing", "api;dur=" + (performance.now() - started).toFixed(1));
     if (c.res.status >= 400 && c.res.headers.get("content-type")?.includes("application/json")) {
       const body = (await c.res.clone().json().catch(() => null)) as { error?: Record<string, unknown> } | null;
       if (body?.error && typeof body.error === "object" && !body.error.requestId) {

@@ -49,3 +49,30 @@ Examples:
 ```sh
 agenticpages visitors get ana@client.com
 ```
+
+## `agenticpages visitors timeline`
+
+Invitation, reading and discussion history for one external visitor (admins).
+
+```sh
+agenticpages visitors timeline <email> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<email>` | Visitor email. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--site <id>` | Only activity on this site id. |
+| `--days <7\|30>` | UTC days including today. Default 30. |
+| `--limit <rows>` | Page size from 1 to 100. Default 25. |
+| `--cursor <value>` | Continue with nextCursor and the same filters. |
+
+Examples:
+
+```sh
+agenticpages visitors timeline ana@client.com --days 7
+agenticpages visitors timeline ana@client.com --limit 10 --json
+```

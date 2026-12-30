@@ -29,6 +29,52 @@ Examples:
 agenticpages analytics weekly my-portfolio --weeks 12
 ```
 
+## `agenticpages analytics devices`
+
+Device breakdown for the dashboard or one external visitor (admins).
+
+```sh
+agenticpages analytics devices [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--days <7\|30\|90>` | UTC days including today. Default 30. Visitor detail covers up to 30 days. |
+| `--site <id>` | Only activity on this site id. |
+| `--source <viewer\|measured>` | Viewer opens or measured views. Defaults to the dashboard source. |
+| `--kind <type>` | page, website, presentation or app. |
+| `--visitor <email>` | One external visitor. |
+
+Examples:
+
+```sh
+agenticpages analytics devices --source viewer
+agenticpages analytics devices --visitor ana@client.com --days 30 --json
+```
+
+## `agenticpages sites devices`
+
+Viewer opens by device (page editors and managers).
+
+```sh
+agenticpages sites devices <site> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<site>` | Page id (st_...) or its address, e.g. q3-review. |
+
+| Flag | Description |
+| --- | --- |
+| `--days <7\|30\|90>` | UTC days including today. Default 30. Visitor detail covers up to 30 days. |
+
+Examples:
+
+```sh
+agenticpages sites devices q3-review --days 7
+```
+
 ## `agenticpages analytics dashboard`
 
 Daily traffic, sites and open threads for workspace admins.
