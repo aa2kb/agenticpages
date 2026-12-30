@@ -1,0 +1,100 @@
+import { eq } from "drizzle-orm";
+import { expect, it } from "vitest";
+import { sites, workspaces } from "../../db/schema";
+import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
+
+const app = "https://app.agenticpages.test";
+const host = "sprinklr.agenticpages.test";
+const source = "table.source.agenticpages.test";
+const root = "https://" + host + "/table";
+const frame = { "sec-fetch-dest": "iframe", "sec-fetch-mode": "navigate", referer: app + "/" };
+const top = { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" };
+
+async function setup(access: "public" | "gated" | "private" = "public") {
+  const h = makeServeHarness({ WORKSPACE_VIEWER: "1" });
+  const { site, owner } = await seedSite(h, { subdomain: "table", access, files: {
+    "index.html": "<p>File contents</p>", "img/photo.png": "bytes", "nested/index.html": "inner",
+  } });
+  const { key } = await h.user(owner.email);
+  const ws = (await h.call("PATCH", "/api/workspaces/current", { key, json: { workspaceSubdomain: "sprinklr" } })).data.workspace;
+  await h.db.update(sites).set({ workspaceId: ws.id, siteSubdomain: "table" }).where(eq(sites.id, site.id));
+  await h.db.insert(workspaces).values({ id: "other", ownerId: owner.id, name: "Other", workspaceSubdomain: "another" });
+  const shell = await fetchHost(h, host, "/table/nested/?slide=2", { headers: top });
+  expect(shell.status).toBe(200);
+  expect(shell.text).toContain("/viewer/table");
+  expect(shell.text).toContain('const prefix="/table"');
+  expect(shell.text).not.toContain("File contents");
+  const proof = shell.text.match(/proof:'([^']+)'/)![1]!;
+  const view = (token?: string) => h.call("GET", "/api/view/table?track=false&path=/nested/%3Fslide%3D2%23chart", {
+    key: token, headers: { "X-AP-Viewer-Proof": proof },
+  });
+  return { h, site, key, ws, view };
+}
+
+it.each(["public", "private", "gated"] as const)("confines %s pages to the correct workspace and source", async access => {
+  const { h, site, key, view, ws } = await setup(access);
+  await addDomain(h, site.id, "pages.example.org");
+  for (const legacy of ["table.agenticpages.test", "pages.example.org"]) {
+    for (const path of ["/", "/nested/?a=b", "/img/photo.png"]) {
+      const old = await fetchHost(h, legacy, path, { headers: top });
+      expect(old.status).toBe(302);
+      expect(old.headers.get("location")).toBe(root + (path === "/" ? "" : path));
+    }
+    expect((await fetchHost(h, legacy, "/", { method: "HEAD" })).headers.get("location")).toBe(root);
+    expect((await fetchHost(h, legacy, "/__ap/enter")).status).toBe(404);
+  }
+  for (const path of ["/", "/other", "/table/__ap/enter", "/table//example.org", "/table%2fother"]) {
+    expect((await fetchHost(h, host, path)).status).toBe(404);
+  }
+  expect((await fetchHost(h, "another.agenticpages.test", "/table")).status).toBe(404);
+  expect((await fetchHost(h, host, "/table", { method: "POST" })).status).toBe(405);
+  const anon = await view();
+  if (access !== "public") expect(anon.data).toMatchObject({ access: "sign_in", frameUrl: null, page: null });
+  if (access === "private") expect((await view((await h.user()).key)).data.access).toBe("forbidden");
+  expect((await h.call("GET", "/api/view/table", { key })).data.frameUrl).toBeNull();
+  const allowed = access === "public" ? anon : await view(key);
+  expect(allowed.data).toMatchObject({ domainViewer: true, access: "allow", page: { viewerUrl: root, url: root } });
+  const ticket = new URL(allowed.data.frameUrl);
+  expect(ticket.hostname).toBe(source);
+  const start = () => fetchHost(h, source, ticket.pathname + ticket.search, { headers: frame });
+  expect((await fetchHost(h, source, ticket.pathname + ticket.search, { headers: top })).status).toBe(404);
+  const redeemed = await start();
+  expect(redeemed.headers.get("location")).toBe("/nested/?slide=2#chart");
+  expect((await start()).status).toBe(404);
+  const cookie = redeemed.headers.get("set-cookie")!.split(";")[0]!;
+  const read = () => fetchHost(h, source, "/", { headers: { ...frame, cookie } });
+  const file = await read();
+  expect(file.text).toContain("File contents");
+  expect(file.headers.get("content-security-policy")).toContain("https://" + host);
+  expect((await fetchHost(h, source, "/", { headers: { ...top, cookie } })).status).toBe(404);
+  expect((await fetchHost(h, source, "/img/photo.png", { headers: {
+    "sec-fetch-dest": "image", "sec-fetch-mode": "no-cors", referer: "https://" + source + "/", cookie,
+  } })).text).toBe("bytes");
+  await h.db.update(workspaces).set({ workspaceSubdomain: "renamed" }).where(eq(workspaces.id, ws.id));
+  expect((await read()).status).toBe(404);
+  expect((await view(key)).status).toBe(404);
+  expect((await fetchHost(h, host, "/table")).status).toBe(404);
+  expect((await fetchHost(h, "renamed.agenticpages.test", "/table")).status).toBe(200);
+  await h.db.update(sites).set({ archivedAt: new Date() });
+  expect((await fetchHost(h, "renamed.agenticpages.test", "/table")).status).toBe(404);
+});
+
+it("uses the same address for site details, listings, new pages and directory rows", async () => {
+  const { h, site, key } = await setup();
+  const get = async (path: string) => (await h.call("GET", "/api/" + path, { key })).data;
+  expect((await get("sites/" + site.id)).site).toMatchObject({
+    activeDomainUrl: root, workspaceSiteUrl: root, workspaceSiteReady: true, viewerUrl: root, url: root,
+  });
+  for (const path of ["sites", "workspaces/current/pages/rows?view=sites", "workspaces/current/pages?view=sites"]) {
+    const res = await get(path);
+    expect((res.sites ?? res.pages)[0]).toMatchObject({ url: root, viewerUrl: root });
+  }
+  const create = (subdomain: string) => h.call("POST", "/api/sites", { key, json: { subdomain } });
+  expect((await create("sprinklr")).status).toBe(409);
+  const second = await create("second");
+  expect(second.data.site.viewerUrl).toBe("https://" + host + "/second");
+  expect((await fetchHost(h, host, "/second")).status).toBe(200);
+  const other = await h.user();
+  const conflict = await h.call("PATCH", "/api/workspaces/current", { key: other.key, json: { workspaceSubdomain: "table" } });
+  expect(conflict.status).toBe(409);
+});

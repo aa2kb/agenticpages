@@ -295,7 +295,7 @@ async function pageBatch(c: Context<AppEnv>, ws: WsAccess, rows: Array<{ site: S
   const st = await db.select({ id: stars.itemId }).from(stars).where(and(eq(stars.userId, c.get("user").id), eq(stars.itemType, "page"), inArray(stars.itemId, ids)));
   const starred = new Set(st.map((s) => s.id));
   return rows.map(({ site: s, role }) => ({
-    ...pageRow(c, s, role, starred.has(s.id)),
+    ...pageRow(c, s, role, starred.has(s.id), ws.workspace.workspaceSubdomain),
     folderId: s.folderId && folderName.has(s.folderId) ? s.folderId : null,
     folderName: s.folderId ? folderName.get(s.folderId) ?? null : null,
     owner: person(owners.get(s.ownerId), s.ownerId),
@@ -305,15 +305,16 @@ async function pageBatch(c: Context<AppEnv>, ws: WsAccess, rows: Array<{ site: S
   }));
 }
 
-function pageRow(c: Context<AppEnv>, s: Pick<Site, keyof typeof rowFields>, role: PageRole, starred: boolean) {
+function pageRow(c: Context<AppEnv>, s: Pick<Site, keyof typeof rowFields>, role: PageRole, starred: boolean, workspace: string | null) {
+  const url = viewerUrl(c.env, s, workspace);
   return {
     id: s.id,
     name: s.name,
     // Keep older clients compatible without deriving artwork from site details.
     artwork: { seed: 0, hue: 0, variant: 0, remote: false },
     subdomain: s.subdomain,
-    url: `https://${siteHost(c.env, s)}`,
-    viewerUrl: viewerUrl(c.env, s),
+    url: c.env.WORKSPACE_VIEWER === "1" ? url : `https://${siteHost(c.env, s)}`,
+    viewerUrl: url,
     kind: s.kind,
     source: s.source,
     folderId: s.folderId,
@@ -478,7 +479,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const pages = rows.flatMap(s => {
       const role = ctx ? roleFor(ctx, s) : "manage";
       if (!ws.admin && s.folderId && ctx?.otherPersonal.has(s.folderId)) s.folderId = null;
-      return role === "none" ? [] : [pageRow(c, s, role, Boolean(s.starred))];
+      return role === "none" ? [] : [pageRow(c, s, role, Boolean(s.starred), ws.workspace.workspaceSubdomain)];
     });
     return c.json({ pages, page: pageMeta(total!.n, page, limit) }, 200);
   });

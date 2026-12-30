@@ -134,13 +134,19 @@ export function createApi(io: Pick<Io, "fetch" | "sleep" | "now">, apiUrl: strin
   };
 }
 
-/** `st_...` ids pass through. Anything else is looked up by address (`my-site`, `my-site.agenticpages.dev`) or name. */
+/** `st_...` ids pass through. Anything else is looked up by address (`my-site`, `acme.agenticpages.dev/my-site`) or name. */
 export async function resolveSite(api: Api, ref: string): Promise<string> {
   if (/^st_[A-Za-z0-9]+$/.test(ref)) return ref;
-  const wanted = ref.toLowerCase().replace(/^https?:\/\//, "").replace(/\/.*$/, "");
+  const address = ref.replace(/^https?:\/\//i, "").split(/[?#]/, 1)[0]!;
+  const wanted = address.split("/", 1)[0]!.toLowerCase();
   for (let page = 1; page <= 20; page++) {
-    const res = await api.request<{ sites: Array<{ id: string; name: string; subdomain: string; host: string }>; page: { pages: number } }>("GET", "/api/sites", { query: { page, limit: 100 } });
-    const hit = res.sites.find((s) => s.subdomain === wanted || s.host === wanted) ?? res.sites.find((s) => s.name.toLowerCase() === wanted);
+    const res = await api.request<{ sites: Array<{ id: string; name: string; subdomain: string; host: string; url: string }>; page: { pages: number } }>("GET", "/api/sites", { query: { page, limit: 100 } });
+    const hit = res.sites.find((s) => {
+      if (s.host === wanted) return true; // Existing site-only host, including deep links.
+      if (!address.includes("/")) return s.subdomain === wanted;
+      const root = s.url?.replace(/^https?:\/\//i, "");
+      return !!root && (address === root || address.startsWith(root + "/"));
+    }) ?? (!address.includes("/") && res.sites.find((s) => s.name.toLowerCase() === wanted));
     if (hit) return hit.id;
     if (page >= res.page.pages) break;
   }

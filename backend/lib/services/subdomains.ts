@@ -1,4 +1,4 @@
-import { and, eq, isNull, lte, or } from "drizzle-orm";
+import { and, eq, isNull, lte, or, sql } from "drizzle-orm";
 import { sites, workspaces, type Site, type Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, HttpError, notFound } from "../helpers/errors";
@@ -38,6 +38,8 @@ export async function updateAddress<T extends Site | Workspace>(
   // Compare the stored name even for an idempotent PATCH so a stale retry cannot undo a concurrent edit.
   const guard = and(
     eq(table.id, current.id),
+    rename && !isSite ? sql`not exists (select 1 from sites where subdomain=${label})
+      and not exists (select 1 from domains where hostname=${label + "." + env.BASE_DOMAIN})` : undefined,
     isSite ? eq(sites.status, "active") : undefined,
     label === undefined ? undefined : before === null ? isNull(column) : eq(column, before),
     rename ? or(isNull(table.subdomainChangeAllowedAt), lte(table.subdomainChangeAllowedAt, new Date(now))) : undefined,
@@ -54,13 +56,25 @@ export async function updateAddress<T extends Site | Workspace>(
   const [latest] = await db.select({ until: table.subdomainChangeAllowedAt }).from(table).where(eq(table.id, current.id));
   if (!latest) throw notFound();
   if (latest.until && latest.until.getTime() > now) throw cooldown(latest.until, now);
+  if (rename && !isSite) throw conflict("That workspace address is unavailable", "name_taken");
   throw conflict("The address changed. Refresh and try again.");
+}
+
+/** The globally unique public ID stays the same in the viewer path and the isolated source hostname. */
+export function workspaceViewerUrl(env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">, label: string, workspace?: string | null) {
+  if (env.WORKSPACE_VIEWER !== "1" || !workspace || siteNameProblem(workspace, reservedExtra(env)) || siteNameProblem(label)) return null;
+  return `https://${workspace}.${env.BASE_DOMAIN}/${label}`;
 }
 
 /** Only promote DNS + certificate coverage verified by operations for this workspace and suffix. */
 export function workspaceAddress(env: Bindings, site: Site, workspace: Workspace | null) {
   const workspaceSubdomain = workspace?.workspaceSubdomain ?? null;
   const siteSubdomain = site.siteSubdomain ?? site.subdomain;
+  if (env.WORKSPACE_VIEWER === "1") {
+    const workspaceSiteUrl = workspaceViewerUrl(env, site.subdomain, workspaceSubdomain);
+    return { siteSubdomain, workspaceSubdomain, workspaceSiteUrl, workspaceSiteReady: !!workspaceSiteUrl,
+      subdomainChangeAllowedAt: site.subdomainChangeAllowedAt?.toISOString() ?? null };
+  }
   const suffix = workspaceSubdomain && `${workspaceSubdomain}.${env.BASE_DOMAIN}`;
   const workspaceSiteUrl = suffix ? `https://${siteSubdomain}.${suffix}` : null;
   const workspaceSiteReady = !!(workspace && suffix && workspaceSubdomain &&

@@ -108,7 +108,7 @@ const getPageStats = defineOp({
 
 const dayOf = (d: Date) => d.toISOString().slice(0, 10);
 const since = (days: number) => dayOf(new Date(Date.now() - (days - 1) * 86_400_000));
-const pageRef = (env: AppEnv["Bindings"], s: Site) => ({ id: s.id, name: s.name, subdomain: s.subdomain, viewerUrl: viewerUrl(env, s) });
+const pageRef = (env: AppEnv["Bindings"], s: Site, workspace: string | null) => ({ id: s.id, name: s.name, subdomain: s.subdomain, viewerUrl: viewerUrl(env, s, workspace) });
 
 function fillDays(days: number, rows: Array<{ day: string; views: number; visitors: number }>) {
   const by = new Map(rows.map((r) => [r.day, r]));
@@ -134,7 +134,7 @@ async function teamEmails(db: Db, workspaceId: string) {
 }
 
 /** Everyone outside the team with an invitation, a view or a comment on the workspace's pages. */
-async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string, actor: { id: string; email: string }) {
+async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string, actor: { id: string; email: string }, workspaceLabel: string | null) {
   const [pages, members] = await Promise.all([db.select().from(sites).where(reportScope(workspaceId, actor.id)), teamEmails(db, workspaceId)]);
   const byId = new Map(pages.map((p) => [p.id, p]));
   const team = new Set(members.map((r) => r.member.email.toLowerCase()));
@@ -207,7 +207,7 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string,
       name: names.get(a.email) ?? null,
       status: (a.views > 0 || a.commented ? "active" : "invited") as "active" | "invited",
       source: a.invited ? { type: "invited" as const, by: a.invitedBy ? inviters.get(a.invitedBy) ?? (a.invitedBy.includes("@") ? a.invitedBy : null) : null } : a.commented ? { type: "comment" as const, by: null } : { type: "verified" as const, by: null },
-      lastPage: lastSite ? pageRef(env, lastSite) : null,
+      lastPage: lastSite ? pageRef(env, lastSite, workspaceLabel) : null,
       sites: Array.from(a.sites, ([id, invitedByMe]) => ({ id, name: byId.get(id)!.name, invitedByMe })),
       pages: a.pages.size,
       views: a.views,
@@ -228,7 +228,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const { ws: ref } = c.req.valid("param");
     const { status = "all", q } = c.req.valid("query");
     const { workspace } = await requireWsAdmin(c, ref);
-    const { rows: all, pagesViewed } = await visitorRows(c.get("db"), c.env, workspace.id, c.get("user"));
+    const { rows: all, pagesViewed } = await visitorRows(c.get("db"), c.env, workspace.id, c.get("user"), workspace.workspaceSubdomain);
     const stats = {
       active: all.filter((v) => v.status === "active").length,
       invited: all.filter((v) => v.status === "invited").length,
@@ -248,7 +248,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const email = raw.toLowerCase();
     const db = c.get("db");
     const { workspace } = await requireWsAdmin(c, ref);
-    const { rows, byId } = await visitorRows(db, c.env, workspace.id, c.get("user"));
+    const { rows, byId } = await visitorRows(db, c.env, workspace.id, c.get("user"), workspace.workspaceSubdomain);
     const visitor = rows.find((v) => v.email === email);
     if (!visitor) throw notFound("No such visitor");
     const ids = db.select({ id: sites.id }).from(sites).where(reportScope(workspace.id, c.get("user").id));
@@ -266,10 +266,10 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     const out = [...siteIds].filter((id) => byId.has(id))
       .map((id) => {
         const v = visits.find((x) => x.siteId === id);
-        return { page: pageRef(c.env, byId.get(id)!), views: v?.views ?? 0, lastAt: v?.lastAt.toISOString() ?? null, comments: cms.filter((m) => m.siteId === id).length, firstAt: v?.firstAt.toISOString() ?? null, role: invited.get(id)?.role ?? null, invitedAt: invited.get(id)?.createdAt.toISOString() ?? null, invited: invited.has(id) };
+        return { page: pageRef(c.env, byId.get(id)!, workspace.workspaceSubdomain), views: v?.views ?? 0, lastAt: v?.lastAt.toISOString() ?? null, comments: cms.filter((m) => m.siteId === id).length, firstAt: v?.firstAt.toISOString() ?? null, role: invited.get(id)?.role ?? null, invitedAt: invited.get(id)?.createdAt.toISOString() ?? null, invited: invited.has(id) };
       })
       .sort((a, b) => (b.lastAt ?? "").localeCompare(a.lastAt ?? ""));
-    const recentComments = cms.filter((m) => byId.has(m.siteId)).slice(0, 10).map((m) => ({ id: m.id, page: pageRef(c.env, byId.get(m.siteId)!), body: m.body, createdAt: m.createdAt.toISOString() }));
+    const recentComments = cms.filter((m) => byId.has(m.siteId)).slice(0, 10).map((m) => ({ id: m.id, page: pageRef(c.env, byId.get(m.siteId)!, workspace.workspaceSubdomain), body: m.body, createdAt: m.createdAt.toISOString() }));
     return c.json({ visitor, pages: out, recentComments }, 200);
   });
 
@@ -311,7 +311,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
     for (const m of recentCms) cmByPage.set(m.siteId, (cmByPage.get(m.siteId) ?? 0) + 1);
 
     const topPages = [...pageAgg.entries()]
-      .map(([id, a]) => ({ page: pageRef(c.env, byId.get(id)!), views: a.views, visitors: a.visitors.size, comments: cmByPage.get(id) ?? 0 }))
+      .map(([id, a]) => ({ page: pageRef(c.env, byId.get(id)!, workspace.workspaceSubdomain), views: a.views, visitors: a.visitors.size, comments: cmByPage.get(id) ?? 0 }))
       .sort((a, b) => b.views - a.views)
       .slice(0, 10);
 
@@ -340,7 +340,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
       cbp.set(m.siteId, e);
     }
     const commentsByPage = [...cbp.entries()]
-      .map(([id, e]) => ({ page: pageRef(c.env, byId.get(id)!), ...e }))
+      .map(([id, e]) => ({ page: pageRef(c.env, byId.get(id)!, workspace.workspaceSubdomain), ...e }))
       .sort((a, b) => b.open + b.resolved - (a.open + a.resolved))
       .slice(0, 10);
 

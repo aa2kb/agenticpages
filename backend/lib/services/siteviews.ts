@@ -1,6 +1,7 @@
 /** Public shapes of sites and versions (OpenAPI schemas and the functions that build them). */
 import { z } from "@hono/zod-openapi";
 import type { Site, Version } from "../../db/schema";
+import { workspaceViewerUrl } from "./subdomains";
 import { usesSource } from "../serve/viewer-shell";
 import { siteHost, siteUrl } from "./sites";
 import type { Bindings } from "../types";
@@ -34,11 +35,11 @@ export const SiteSchema = z
     subdomain: z.string().openapi({ example: "my-portfolio" }),
     siteSubdomain: z.string().optional(),
     workspaceSubdomain: z.string().nullable().optional(),
-    workspaceSiteUrl: z.string().url().nullable().optional().openapi({ description: "Address preview. Use activeDomainUrl to open the published site." }),
+    workspaceSiteUrl: z.string().url().nullable().optional().openapi({ description: "Workspace viewer address. Use activeDomainUrl to open a published page." }),
     workspaceSiteReady: z.boolean().optional().openapi({ description: "Verified workspace HTTPS coverage." }),
     subdomainChangeAllowedAt: z.string().datetime().nullable().optional(),
     host: z.string().openapi({ example: "my-portfolio.agenticpages.dev" }),
-    url: z.string().url().openapi({ example: "https://my-portfolio.agenticpages.dev" }),
+    url: z.string().url().openapi({ example: "https://acme.agenticpages.dev/my-portfolio" }),
     status: z.enum(["active", "deleted"]),
     accessLevel: AccessLevelSchema,
     commentsEnabled: z.boolean(),
@@ -49,10 +50,10 @@ export const SiteSchema = z
     kind: PageKindSchema,
     source: z.string().nullable().openapi({ example: "claude", description: "Where the page was made (claude, chatgpt, html, cli...)." }),
     activeDomainUrl: z.string().url().nullable().optional().openapi({
-      description: "Browser address on GET /sites/{id}. Prefers the verified custom domain, otherwise the platform domain. Null for empty or archived sites.",
+      description: "Browser address on GET /sites/{id}. The workspace viewer URL on hosted deployments. Null for empty or archived sites.",
     }),
     hasHomePage: z.boolean().optional().openapi({ description: "On GET /sites/{id}, the live version contains its selected default file or a root index.html." }),
-    viewerUrl: z.string().url().openapi({ example: "https://my-portfolio.agenticpages.dev", description: "Opens the page in the viewer with comments." }),
+    viewerUrl: z.string().url().openapi({ example: "https://acme.agenticpages.dev/my-portfolio", description: "Opens the page in the viewer with comments." }),
     archivedAt: z.string().datetime().nullable(),
     activeVersion: z.number().int().nullable(),
     analyticsEnabled: z.boolean(),
@@ -85,10 +86,11 @@ export const versionView = (v: Version, activeVersion: number | null) => ({
   createdAt: v.createdAt.toISOString(),
 });
 
-export const viewerUrl = (env: Pick<Bindings, "APP_URL" | "BASE_DOMAIN" | "SOURCE_SITES">, site: Pick<Site, "subdomain">) =>
-  usesSource(env, site.subdomain) ? siteUrl(env, site) : `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}`;
+export const viewerUrl = (env: Pick<Bindings, "APP_URL" | "BASE_DOMAIN" | "SOURCE_SITES" | "WORKSPACE_VIEWER">, site: Pick<Site, "subdomain">, workspace?: string | null) =>
+  workspaceViewerUrl(env, site.subdomain, workspace) ??
+    (usesSource(env, site.subdomain) ? siteUrl(env, site) : `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}`);
 
-export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL">, site: Site, currentVersion?: Version | null) {
+export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL" | "WORKSPACE_VIEWER">, site: Site, currentVersion?: Version | null, workspace?: string | null) {
   return {
     id: site.id,
     ownerId: site.ownerId,
@@ -96,7 +98,7 @@ export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL">, site: S
     description: site.description,
     subdomain: site.subdomain,
     host: siteHost(env, site),
-    url: siteUrl(env, site),
+    url: workspaceViewerUrl(env, site.subdomain, workspace) ?? siteUrl(env, site),
     status: site.status,
     accessLevel: site.accessLevel,
     commentsEnabled: site.commentsEnabled,
@@ -106,7 +108,7 @@ export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL">, site: S
     folderId: site.folderId,
     kind: site.kind,
     source: site.source,
-    viewerUrl: viewerUrl(env, site),
+    viewerUrl: viewerUrl(env, site, workspace),
     archivedAt: site.archivedAt?.toISOString() ?? null,
     activeVersion: site.activeVersion,
     analyticsEnabled: site.analyticsEnabled,

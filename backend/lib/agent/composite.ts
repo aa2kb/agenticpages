@@ -61,7 +61,7 @@ const versionList = (data: unknown): Obj[] =>
 
 const SITE_PROP = {
   type: "string",
-  description: "The site: its id (st_...), its address label (the part before .agenticpages.dev) or its name.",
+  description: "The site: its id (st_...), its public ID (the first path segment on the workspace host) or its name.",
 };
 
 type FileArg = { path: string; content: string; encoding: "utf8" | "base64" };
