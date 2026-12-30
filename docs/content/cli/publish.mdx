@@ -58,6 +58,30 @@ Examples:
 agenticpages files list my-portfolio 3
 ```
 
+## `agenticpages files preview`
+
+Save a file from a specific version for local preview. Requires edit access.
+
+```sh
+agenticpages files preview <site> <version> <path> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<site>` | Site id (st_...) or its address, e.g. my-site. |
+| `<version>` | Version number. |
+| `<path>` | Complete file path in the version. |
+
+| Flag | Description |
+| --- | --- |
+| `--output <file>` | Required local filename. Existing files are never replaced. |
+
+Examples:
+
+```sh
+agenticpages files preview my-portfolio 3 assets/style.css --output style.css
+```
+
 ## `agenticpages files transfer`
 
 Copy or move a file or folder in a draft cloned from the live version. Activate separately.

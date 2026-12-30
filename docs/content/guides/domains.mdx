@@ -9,15 +9,20 @@ Every workspace has a subdomain. A page with the public ID `guides` in workspace
 
 Use the page’s `viewerUrl` to share it. The same address appears in `workspaceSiteUrl` and, once published, `activeDomainUrl`. The viewer loads files from `guides.source.agenticpages.dev` after checking access. Opening a source link directly returns 404.
 
-Owners and admins can change the workspace subdomain. This updates every page address in the workspace. It leaves the email domain used for sign-in unchanged.
+Owners and admins can change the workspace subdomain. Before you confirm, review the new address. **Every shared page link will change.** Old workspace links stop working. The sign-in email domain stays the same.
 
 ```sh
-agenticpages workspaces update --subdomain acme
+agenticpages domains reserved
+agenticpages workspaces update --subdomain acme --confirm-subdomain acme
 agenticpages sites get guides --json
 agenticpages pages open guides --quiet
 ```
 
-A workspace name uses 3 to 63 letters, digits or single hyphens, with a letter or digit at each end. Use `workspaceSubdomain` on `PATCH /api/workspaces/{ws}` to set it. An unavailable name returns 409. Wait five minutes after a successful change before renaming again. An early change returns 429 with the remaining seconds in `Retry-After`.
+A workspace name uses 3 to 63 letters, digits or single hyphens, with a letter or digit at each end. Check [reserved names](/api/sites/reserved-subdomains) before you choose one. Reserved labels include sign-in, mail, payment and infrastructure names. A reserved page title can still be used. If you omit the public ID, the API prefixes a reserved label with `page-`, so a page titled Roadmap can use `page-roadmap`.
+
+**One successful workspace subdomain change starts a 24-hour wait for the whole workspace.** Run `agenticpages workspaces get --json` and check `workspace.subdomainChangeAllowedAt` for the next allowed time in UTC. Failed requests and saving the same address leave this time unchanged.
+
+For the API, send the same new label in `workspaceSubdomain` and `confirmSubdomain` on `PATCH /api/workspaces/{ws}`. Invalid or reserved labels and missing confirmation return 400. An address already in use returns 409. An early change returns 429 with the remaining seconds in `Retry-After`.
 
 The public ID is the site's original `subdomain`. The optional workspace-local `siteSubdomain` label does not change it. Share the full workspace URL. Site-only addresses and old app bookmarks return 404.
 

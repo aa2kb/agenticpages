@@ -11,6 +11,7 @@ export type Bindings = {
   EMAIL: SendEmail;
   HITS?: AnalyticsEngineDataset;
   BASE_DOMAIN: string;
+  RESERVED_EXTRA?: string;
   WORKSPACE_HTTPS?: string;
   SOURCE_SITES?: string;
   WORKSPACE_VIEWER?: string;

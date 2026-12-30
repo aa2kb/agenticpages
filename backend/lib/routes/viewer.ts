@@ -9,6 +9,7 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { comments, pageViewDays, pageVisits, readerCodes, readers, sites, users, workspaces, type Site, type Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
+import { headerLogo, headerColor } from "../helpers/branding";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { HttpError, badRequest, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, timingSafeEqual, verifyToken } from "../helpers/hash";
@@ -131,7 +132,10 @@ const ViewSchema = z
       .openapi({ description: "Only when access is `allow`." }),
     domainViewer:z.boolean().optional(),
     frameUrl: z.string().url().nullable().openapi({ description: "What the viewer loads in its frame. Private pages get a short-lived sign-in link." }),
-    header: z.object({ workspaceName: z.string().nullable(), showName: z.boolean(), label: z.string().nullable(), notice: z.string().nullable() }),
+    header: z.object({
+      workspaceName: z.string().nullable(), showName: z.boolean(), label: z.string().nullable(), notice: z.string().nullable(),
+      enabled: z.boolean(), logo: headerLogo, background: headerColor, text: headerColor, accent: headerColor,
+    }),
     comments: z.object({
       enabled: z.boolean(),
       visibility: z.enum(["all", "own"]),
@@ -216,7 +220,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
   const ws = await workspaceOf(db, site);
   const root = workspaceViewerUrl(c.env, site.subdomain, ws?.workspaceSubdomain);
   if (c.env.WORKSPACE_VIEWER === "1" && !root) throw notFound("No such page");
-  const role: PageRole = await pageRole(db, site, whoOf(who));
+  const role: PageRole = await pageRole(db, site, whoOf(who), ws);
   const allowed = atLeast(role, "view");
   const access = allowed ? "allow" : who.kind === "anonymous" ? "sign_in" : "forbidden";
   let frameUrl: string | null = null;
@@ -255,11 +259,12 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
       frameUrl = `${siteUrl(c.env, site)}/__ap/enter?t=${encodeURIComponent(t)}&to=${encodeURIComponent(to)}`;
     }
   }
-  const [owner] = await db.select().from(users).where(eq(users.id, site.ownerId)).limit(1);
   const enabled = site.commentsEnabled && (ws?.commentsEnabled ?? true);
-  const [{ n }] = allowed && enabled
-    ? await db.select({ n: sql<number>`count(*)` }).from(comments).where(and(eq(comments.siteId, site.id), isNull(comments.deletedAt), isNull(comments.parentId), isNull(comments.resolvedAt)))
-    : [{ n: 0 }];
+  const [[owner], [{ n }]] = await Promise.all([
+    allowed ? db.select().from(users).where(eq(users.id, site.ownerId)).limit(1) : [],
+    allowed && enabled ? db.select({ n: sql<number>`count(*)` }).from(comments).where(and(eq(comments.siteId, site.id), isNull(comments.deletedAt), isNull(comments.parentId), isNull(comments.resolvedAt)))
+    : [{ n: 0 }],
+  ]);
   return {
     access,
     role,
@@ -278,7 +283,11 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
       : null,
     ...(usesSource(c.env,site.subdomain) ? {domainViewer:true} : {}),
     frameUrl,
-    header: { workspaceName: ws?.name ?? null, showName: ws?.headerShowName ?? true, label: ws?.headerLabel ?? null, notice: ws?.headerNotice ?? null },
+    header: {
+      workspaceName: ws?.name ?? null, showName: ws?.headerShowName ?? true, label: ws?.headerLabel ?? null, notice: ws?.headerNotice ?? null,
+      enabled: site.headerEnabled, logo: ws?.headerLogo ?? null, background: ws?.headerBackground ?? null,
+      text: ws?.headerText ?? null, accent: ws?.headerAccent ?? null,
+    },
     comments: {
       enabled,
       visibility: commentVisibilityFor(site, ws),

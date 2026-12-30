@@ -1,0 +1,29 @@
+import { z } from "./openapi";
+
+const maxBytes = 64 * 1024;
+const maxEncoded = 4 * Math.ceil(maxBytes / 3) + 24;
+
+// Only inline raster images. The reader must never fetch an admin-supplied remote URL
+// or interpret a logo as markup. Check the file signature as well as the MIME label.
+function validLogo(value: string) {
+  if (value.length > maxEncoded) return false;
+  const parts = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
+  if (!parts || parts[2]!.length % 4) return false;
+  const data = atob(parts[2]!);
+  if (data.length > maxBytes || data.length < 24 || btoa(data) !== parts[2]) return false;
+  switch (parts[1]) {
+    case "png":
+      return data.startsWith("\x89PNG\r\n\x1a\n\x00\x00\x00\x0dIHDR") && data.includes("IDAT") && data.endsWith("IEND\xaeB\x60\x82");
+    case "jpeg":
+      return data.startsWith("\xff\xd8\xff") && data.includes("\xff\xda") && data.endsWith("\xff\xd9");
+    case "webp":
+      return data.startsWith("RIFF") && ["WEBPVP8 ", "WEBPVP8L", "WEBPVP8X"].includes(data.slice(8, 16));
+    default:
+      return false;
+  }
+}
+
+export const headerLogo = z.string().max(maxEncoded).refine(validLogo, "Use a PNG, JPEG or WebP data URL up to 64 KiB.")
+  .nullable().openapi({ description: "Base64 PNG, JPEG or WebP. Maximum 64 KiB decoded. Recommended 320 × 64 px. Null resets." });
+export const headerColor = z.string().max(7).regex(/^#[0-9a-fA-F]{6}$/, "Use a six-digit color such as #0E1833.")
+  .nullable().openapi({ description: "Six-digit #RRGGBB color. Null restores the default." });

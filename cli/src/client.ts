@@ -109,7 +109,7 @@ export function createApi(io: Pick<Io, "fetch" | "sleep" | "now">, apiUrl: strin
       for (const [k, v] of Object.entries(opts.query ?? {})) if (v !== undefined) url.searchParams.set(k, String(v));
       const headers = new Headers(opts.headers);
       if (key) headers.set("authorization", `Bearer ${key}`);
-      headers.set("accept", "application/json");
+      headers.set("accept", opts.binary ? "application/octet-stream" : "application/json");
       let body = opts.body;
       if (opts.json !== undefined) {
         headers.set("content-type", "application/json");
@@ -123,6 +123,12 @@ export function createApi(io: Pick<Io, "fetch" | "sleep" | "now">, apiUrl: strin
       }
       const res = await send(url.toString(), { method, headers, body }, idempotent);
       if (!res.ok) throw await errorFromResponse(res);
+      if (opts.binary) {
+        if (res.headers.get("content-type")?.split(";")[0] !== "application/octet-stream") {
+          throw new CliError("Expected file bytes from the API.", { code: "unexpected_response", status: res.status });
+        }
+        return new Uint8Array(await res.arrayBuffer()) as T;
+      }
       const text = await res.text();
       if (!text) return {} as T;
       try {

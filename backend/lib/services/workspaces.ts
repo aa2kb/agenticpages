@@ -6,6 +6,7 @@ import { activity, users, workspaceMembers, workspaces, type User, type Workspac
 import type { Db } from "../helpers/db";
 import { forbidden, notFound } from "../helpers/errors";
 import { newId, randomId } from "../helpers/ids";
+import { headerColor, headerLogo } from "../helpers/branding";
 import { idParam } from "../helpers/openapi";
 import type { AppEnv } from "../types";
 import type { WsRole } from "./permissions";
@@ -33,6 +34,10 @@ export const WorkspaceSchema = z
       analyticsEnabled: z.boolean(),
       commentsEnabled: z.boolean(),
       commentVisibility: z.enum(["all", "own"]).openapi({ description: "all: everyone who can comment sees every comment. own: people see their own comments and the owner's." }),
+      headerLogo,
+      headerBackground: headerColor,
+      headerText: headerColor,
+      headerAccent: headerColor,
       headerShowName: z.boolean(),
       headerLabel: z.string().nullable().openapi({ description: "Company name in the viewer header (34 characters)." }),
       headerNotice: z.string().nullable().openapi({ description: "Short notice in the viewer header (32 characters)." }),
@@ -80,6 +85,10 @@ export function workspaceView(ws: Workspace, role: WsRole, current: boolean, mem
       analyticsEnabled: ws.analyticsEnabled,
       commentsEnabled: ws.commentsEnabled,
       commentVisibility: ws.commentVisibility,
+      headerLogo: ws.headerLogo,
+      headerBackground: ws.headerBackground,
+      headerText: ws.headerText,
+      headerAccent: ws.headerAccent,
       headerShowName: ws.headerShowName,
       headerLabel: ws.headerLabel,
       headerNotice: ws.headerNotice,

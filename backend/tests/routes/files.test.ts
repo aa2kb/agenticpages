@@ -21,6 +21,40 @@ async function setup() {
   return { h, owner, other, admin, site, upload };
 }
 
+describe("file previews", () => {
+  it("streams only the specified version, never active content inline, and requires edit access", async () => {
+    const { h, owner, other, site, upload } = await setup();
+    const base = "/api/sites/" + site.id;
+    const file = "slides/one + two.html";
+    const key = owner.key;
+    const get = (version: number, path = file, token = key) =>
+      h.call("GET", base + "/versions/" + version + "/files/preview?path=" + encodeURIComponent(path), { key: token });
+    const html = "<!doctype html><title>Original</title>";
+    await upload(key, [[file, html], ["file.json", "{}"]]);
+    const draft = (await h.call("POST", base + "/versions?baseVersion=0", {key})).data.version.version;
+    await upload(key, [[file, "draft"]], draft);
+    const res = await get(0);
+    expect(res.status).toBe(200);
+    expect(res.data).toBe(html);
+    expect(res.headers.get("content-type")).toBe("application/octet-stream");
+    expect(res.headers.get("content-disposition")).toBe("attachment");
+    expect(res.headers.get("cache-control")).toContain("no-store");
+    expect(res.headers.get("content-security-policy")).toContain("sandbox");
+    expect(res.headers.get("x-content-type-options")).toBe("nosniff");
+    expect((await get(draft)).data).toBe("draft");
+    expect((await get(12345)).status).toBe(404);
+    expect((await get(0, "nope")).status).toBe(404);
+    expect((await get(0, "../index.html")).status).toBe(400);
+    expect((await get(0, ".env")).status).toBe(404);
+    expect((await h.call("GET", base + "/versions/0/files/preview?path=index.html")).status).toBe(401);
+    const different = (await h.call("POST", "/api/sites", {key, json:{ name:"Different" }})).data.site.id;
+    expect((await h.call("GET", "/api/sites/" + different + "/versions/0/files/preview?path=" + encodeURIComponent(file), { key })).status).toBe(404);
+    expect((await get(0, file, other.key)).status).toBe(404);
+    expect((await h.call("PATCH", base + "/access", {key, json:{accessLevel:"public"}})).status).toBe(200);
+    expect((await get(0, file, other.key)).status).toBe(404);
+  });
+});
+
 describe("multipart upload", () => {
   it("copies only the live version, merges exact paths, refuses collisions and keeps rollback intact", async () => {
     const { h, owner, site, upload } = await setup();

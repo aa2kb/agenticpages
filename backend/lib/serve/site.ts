@@ -10,7 +10,7 @@ import { signToken, verifyToken } from "../helpers/hash";
 import { newId, randomSecret } from "../helpers/ids";
 import { contentTypeFor, isHtml } from "../helpers/mime";
 import { isHiddenEntry, normalizePath } from "../helpers/paths";
-import { isReservedLabel } from "../helpers/reserved";
+import { isReservedHost } from "../helpers/reserved";
 import { viewerShell, usesSource } from "./viewer-shell";
 import { sourceAccess } from "./source";
 import type { HostKind } from "../helpers/hosts";
@@ -45,7 +45,7 @@ function plain(env: Bindings, kind: ErrorKind, extra: Record<string, string> = {
 /** The site this host belongs to, or null. */
 async function resolveSite(db: Db, host: UserHost, hostname: string): Promise<Site | null> {
   if (host.kind === "site") {
-    if (isReservedLabel(host.label)) return null;
+    if (isReservedHost(host.label)) return null;
     const [site] = await db.select().from(sites).where(and(eq(sites.subdomain, host.label), eq(sites.status, "active"), isNull(sites.archivedAt))).limit(1);
     if (site) return site;
   }
@@ -82,7 +82,7 @@ export async function handleSiteRequest(request: globalThis.Request, env: Bindin
   const sourceSuffix = ".source." + env.BASE_DOMAIN.toLowerCase();
   if (url.hostname.endsWith(sourceSuffix)) {
     const label = url.hostname.slice(0, -sourceSuffix.length);
-    if (!usesSource(env, label) || !label || label.includes(".") || isReservedLabel(label)) return plain(env, "not_found");
+    if (!usesSource(env, label) || !label || label.includes(".") || isReservedHost(label)) return plain(env, "not_found");
     const [record] = await db
       .select({ site: sites, workspace: workspaces.workspaceSubdomain })
       .from(sites)

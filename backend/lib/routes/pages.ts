@@ -428,8 +428,8 @@ const byRecent = <T extends { updatedAt: string }>(a: T, b: T) => b.updatedAt.lo
 
 const listDrives = defineOp({
   method:"get", path:"/api/workspaces/{ws}/drives", operationId:"listDrives", summary:"List drives in this workspace", tags:["Pages"], access:"user",
-  description:"Your Personal Drive is primary. Workspace owners and admins can view every drive, including other members’ Personal Drives and private pages. Other Personal Drives include the owner in the display name and have read-only access.", cli:"drives list", request:{params:wsParam,query:OptionalPageQuery}, responses:{200:jsonResponse(z.object({page:PageMetaSchema,drives:z.array(z.object({
-    id:z.string(), name:z.string(), owner:Person.optional(), role:z.enum(["none","edit","manage","view","comment"]), primary:z.boolean(), ...driveFlags
+  description:"Your Personal Drive is primary. Workspace owners and admins can view every drive, including other members’ Personal Drives and private pages. Other Personal Drives include the owner in the display name and have read-only access. Accessible drives include the owner first and up to four active members, with the full count including the owner. Joinable drives hide membership until joined.", cli:"drives list", request:{params:wsParam,query:OptionalPageQuery}, responses:{200:jsonResponse(z.object({page:PageMetaSchema,drives:z.array(z.object({
+    id:z.string(), name:z.string(), owner:Person.optional(), members:z.array(Person).max(5), memberCount:z.number().int().nonnegative(), role:z.enum(["none","edit","manage","view","comment"]), primary:z.boolean(), ...driveFlags
   }))}))}
 });
 const join = defineOp({
@@ -522,7 +522,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
       owner: { id: users.id, email: users.email, firstName: users.firstName, lastName: users.lastName, profileImageUrl: users.profileImageUrl },
     }).from(folders)
       .leftJoin(folderMembers, and(eq(folderMembers.folderId, folders.id), eq(folderMembers.userId, userId)))
-      .leftJoin(users, and(eq(users.id, folders.ownerId), eq(folders.personal, true)))
+      .leftJoin(users, eq(users.id, folders.ownerId))
       .where(and(eq(folders.workspaceId, ws.workspace.id), eq(folders.kind, "drive"),
         ws.admin ? undefined : or(eq(folders.personal, false), eq(folders.ownerId, userId))));
     const drives = rows.flatMap(({ drive: f, grant, owner }) => {
@@ -531,10 +531,36 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
       const primary = f.personal && f.ownerId === userId;
       // The list label identifies the owner even on older clients. The stored name stays fixed.
       const name = f.personal && !primary ? (owner?.email || f.ownerId) + " · " + f.name : f.name;
-      return [{ id: f.id, name, primary, role, ...folderFlags(f, role), ...(owner ? { owner: person(owner, f.ownerId) } : {}) }];
+      const ownerView = role === "none" ? undefined : person(owner ?? undefined, f.ownerId);
+      const members = ownerView ? [ownerView] : [];
+      return [{ id: f.id, name, primary, role, ...folderFlags(f, role), owner: ownerView, members, memberCount: members.length }];
     })
       .sort((a,b)=>Number(b.primary)-Number(a.primary)||a.name.localeCompare(b.name)||a.id.localeCompare(b.id));
     const {items,page}=pageOf(drives,c.req.valid("query"));
+    // One bounded lookup for this page. Never expose people on a drive a member has not joined.
+    const shared = new Map(items.filter(d => !d.personal && d.role !== "none").map(d => [d.id, d]));
+    if (shared.size) {
+      const ids = JSON.stringify([...shared.keys()]);
+      type Member = Pick<User, "id" | "email" | "firstName" | "lastName" | "profileImageUrl">;
+      const people = await db.all<Member & { driveId: string; total: number }>(sql`
+        WITH ranked AS (
+          SELECT fm.folder_id AS driveId, u.id, u.email, u.first_name AS firstName, u.last_name AS lastName,
+            u.profile_image_url AS profileImageUrl, count(*) OVER (PARTITION BY fm.folder_id) AS total,
+            row_number() OVER (PARTITION BY fm.folder_id ORDER BY fm.created_at, fm.user_id) AS position
+          FROM folder_members fm
+          JOIN folders d ON d.id = fm.folder_id AND d.workspace_id = ${ws.workspace.id} AND d.personal = 0
+          JOIN users u ON u.id = fm.user_id AND u.deleted = 0 AND u.id <> d.owner_id
+          WHERE fm.folder_id IN (SELECT value FROM json_each(${ids}))
+            AND EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = d.workspace_id
+              AND wm.user_id = fm.user_id AND wm.status = 'active')
+        )
+        SELECT * FROM ranked WHERE position <= 4 ORDER BY driveId, position`);
+      for (const member of people) {
+        const drive = shared.get(member.driveId)!;
+        drive.memberCount = 1 + Number(member.total);
+        drive.members.push(person(member, member.id));
+      }
+    }
     return c.json({drives:items,page},200);
   });
   api.openapi(join, async c => {

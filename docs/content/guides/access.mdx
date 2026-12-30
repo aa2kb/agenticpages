@@ -9,7 +9,7 @@ When you sign up or join a workspace, you get your own **Personal Drive** there.
 
 Regular members cannot browse anyone else's Personal Drive. You can still publish or share an individual site without sharing the drive. An invitation to comment on one site applies only to that site. For collaboration on a collection, [create a shared drive](/docs/cli/folders) and move the sites you choose into it.
 
-Run [`agenticpages drives list`](/docs/cli/folders) to see your role on each drive. Your Personal Drive comes first. For admins, other Personal Drives show the owner's email and the `view` role. Use `agenticpages pages list --folder DRIVE_ID` to browse one, then `agenticpages pages open PAGE_NAME` with the page subdomain to get its viewer link.
+Run [`agenticpages drives list`](/docs/cli/folders) to see your role on each drive. Your Personal Drive comes first. On drives you can open, `--json` includes the owner, a preview of up to five people including the owner, and the full member count. Joinable drives keep membership hidden until you join. For admins, other Personal Drives show the owner's email and the `view` role. Use `agenticpages pages list --folder DRIVE_ID` to browse one, then `agenticpages pages open PAGE_NAME` with the page subdomain to get its viewer link.
 
 Every site has one of five access levels. New sites are `private` until you change it.
 
@@ -82,3 +82,16 @@ agenticpages shares remove my-site <share-id>
 ```sh title="Viewers"
 agenticpages viewers list
 ```
+
+## Page headers and workspace branding
+
+Workspace owners and admins can set the viewer logo and colors for all pages in **Admin → Settings**. Use a **320 × 64 px** logo that fits within 160 × 32 px. A transparent PNG or WebP works well. JPEG is also supported. Keep the file at or below 64 KiB. Choose a text color that stands out against the header.
+
+```sh
+agenticpages workspaces update --header-logo logo.png \
+  --header-background '#0E1833' --header-text '#FFFFFF' --header-accent '#FF5C35'
+```
+
+To restore a default, pass an empty value such as `--header-logo ""`. In the API, set the corresponding field to `null`. The viewer uses your branding without modifying uploaded files.
+
+The header is on by default. Page editors and managers can hide it under **Page settings** or run `agenticpages sites update my-site --no-header`. Use `--header` to restore it. Hiding the header keeps the page’s sign-in and access rules in effect.

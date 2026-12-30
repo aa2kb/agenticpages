@@ -13,6 +13,17 @@ agenticpages versions list my-site
 
 Versions are listed newest first.
 
+## Preview a file before publishing
+
+Editors and managers can open a file in the console’s file tree or save a local copy from a specific version. Use the full path from the file list. A draft can be inspected without making it live.
+
+```sh
+agenticpages files list my-site 3
+agenticpages files preview my-site 3 assets/style.css --output preview.css
+```
+
+Choose a new output filename. The CLI saves the original bytes and refuses to overwrite an existing file. The [API](/docs/api-reference) returns the file as an attachment. Use the file list for its media type.
+
 ## Make a version live
 
 ```sh title="Activate"

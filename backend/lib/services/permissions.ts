@@ -10,7 +10,7 @@
  * - the page's audience (`accessLevel` other than private): `audienceRole`.
  * Archived pages are closed to everyone but editors and managers.
  */
-import { and, eq, inArray, sql } from "drizzle-orm";
+import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { folderMembers, folders, siteShares, sites, users, workspaceMembers, workspaces, type Site, type Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 
@@ -52,35 +52,31 @@ export async function loadAccess(db: Db, workspace: Workspace | null, who: Who, 
   const email = who.email?.toLowerCase() ?? null;
   const userId = who.userId ?? (email ? await userIdForEmail(db, email) : null);
   const ctx: AccessCtx = { userId, email, platformAdmin: Boolean(who.platformAdmin), workspace, wsRole: null, otherPersonal: new Set(), folderParents: new Map(), folderRoles: new Map(), shareRoles: new Map() };
-  if (workspace && userId) {
-    const [m] = await db
-      .select({ role: workspaceMembers.role })
-      .from(workspaceMembers)
+  const grants = !email ? undefined : siteIds
+    ? and(eq(siteShares.email, email), inArray(siteShares.siteId, siteIds.length ? siteIds : ["-"]))
+    : workspace
+      ? and(eq(siteShares.email, email), eq(sites.workspaceId, workspace.id))
+      : eq(siteShares.email, email);
+  const [[membership], visibleFolders, folderGrants, invitations] = await Promise.all([
+    workspace && userId ? db.select({ role: workspaceMembers.role }).from(workspaceMembers)
       .where(and(eq(workspaceMembers.workspaceId, workspace.id), eq(workspaceMembers.userId, userId), eq(workspaceMembers.status, "active")))
-      .limit(1);
-    ctx.wsRole = m?.role ?? null;
-    const fl = await db.select({ id: folders.id, parentId: folders.parentId, ownerId: folders.ownerId, personal: folders.personal }).from(folders).where(eq(folders.workspaceId, workspace.id));
-    for (const f of fl) {
-      if (f.personal && f.ownerId !== userId) ctx.otherPersonal.add(f.id);
-      ctx.folderParents.set(f.id, f.parentId);
-      if (f.ownerId === userId) ctx.folderRoles.set(f.id, "edit");
-    }
-    const fm = await db
-      .select({ folderId: folderMembers.folderId, role: folderMembers.role })
-      .from(folderMembers)
-      .innerJoin(folders, eq(folders.id, folderMembers.folderId))
-      .where(and(eq(folders.workspaceId, workspace.id), eq(folderMembers.userId, userId)));
-    for (const r of fm) if (ctx.folderRoles.get(r.folderId) !== "edit") ctx.folderRoles.set(r.folderId, r.role === "editor" ? "edit" : "view");
+      .limit(1) : [],
+    workspace && userId ? db.select({ id: folders.id, parentId: folders.parentId, ownerId: folders.ownerId, personal: folders.personal })
+      .from(folders).where(eq(folders.workspaceId, workspace.id)) : [],
+    workspace && userId ? db.select({ folderId: folderMembers.folderId, role: folderMembers.role })
+      .from(folderMembers).innerJoin(folders, eq(folders.id, folderMembers.folderId))
+      .where(and(eq(folders.workspaceId, workspace.id), eq(folderMembers.userId, userId))) : [],
+    grants ? db.select({ siteId: siteShares.siteId, role: siteShares.role }).from(siteShares)
+      .innerJoin(sites, eq(sites.id, siteShares.siteId)).where(grants) : [],
+  ]);
+  ctx.wsRole = membership?.role ?? null;
+  for (const f of visibleFolders) {
+    if (f.personal && f.ownerId !== userId) ctx.otherPersonal.add(f.id);
+    ctx.folderParents.set(f.id, f.parentId);
+    if (f.ownerId === userId) ctx.folderRoles.set(f.id, "edit");
   }
-  if (email) {
-    const where = siteIds
-      ? and(eq(siteShares.email, email), inArray(siteShares.siteId, siteIds.length ? siteIds : ["-"]))
-      : workspace
-        ? and(eq(siteShares.email, email), eq(sites.workspaceId, workspace.id))
-        : eq(siteShares.email, email);
-    const rows = await db.select({ siteId: siteShares.siteId, role: siteShares.role }).from(siteShares).innerJoin(sites, eq(sites.id, siteShares.siteId)).where(where);
-    for (const r of rows) ctx.shareRoles.set(r.siteId, r.role);
-  }
+  for (const r of folderGrants) if (ctx.folderRoles.get(r.folderId) !== "edit") ctx.folderRoles.set(r.folderId, r.role === "editor" ? "edit" : "view");
+  for (const r of invitations) ctx.shareRoles.set(r.siteId, r.role);
   return ctx;
 }
 
@@ -135,10 +131,12 @@ export function roleFor(ctx: AccessCtx, site: Pick<Site, "id" | "ownerId" | "sta
   return role;
 }
 
+// A permission check runs for each source asset. Do not read logo bytes here.
+export const policyColumns = { ...getTableColumns(workspaces), headerLogo: sql<null>`NULL` };
 /** The caller's role on one page (loads what it needs). */
-export async function pageRole(db: Db, site: Site, who: Who): Promise<PageRole> {
-  let ws: Workspace | null = null;
-  if (site.workspaceId) [ws = null] = await db.select().from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
+export async function pageRole(db: Db, site: Site, who: Who, loadedWorkspace?: Workspace | null): Promise<PageRole> {
+  let ws = loadedWorkspace ?? null;
+  if (loadedWorkspace === undefined && site.workspaceId) [ws = null] = await db.select(policyColumns).from(workspaces).where(eq(workspaces.id, site.workspaceId)).limit(1);
   const ctx = await loadAccess(db, ws, who, [site.id]);
   const role = roleFor(ctx, site);
   // An email link never inherits account, drive or workspace privileges.
