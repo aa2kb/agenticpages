@@ -147,11 +147,11 @@ it("checks reader expiry and sign-out on pending and redeemed tickets", async ()
   expect((await fetchHost(h, source, "/", { headers: { ...frame, cookie } })).status).toBe(404);
 });
 
-it("leaves sites without a certificate on the old viewer and never serves their source", async () => {
+it("never redirects standalone sites to the app or serves an unconfigured source", async () => {
   const h = makeServeHarness({ SOURCE_SITES: "another" });
   await seedSite(h);
   const old = await fetchHost(h, primary, "/", { headers: top });
-  expect(old.headers.get("location")).toBe("https://app.agenticpages.test/p/acme");
+  expect(old.headers.has("location")).toBe(false);
   expect((await fetchHost(h, source, "/", { headers: frame })).status).toBe(404);
 });
 

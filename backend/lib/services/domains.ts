@@ -41,7 +41,7 @@ export function hasVerifiedCertificate(domain: Pick<Domain, "sslStatus" | "verif
   return domain.sslStatus === "active" && parseMeta(domain.verificationErrors).errors.length === 0;
 }
 
-export const availableDomains = (env: Pick<Bindings, "BASE_DOMAIN">) => [env.BASE_DOMAIN];
+export const availableDomains = (env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">) => env.WORKSPACE_VIEWER === "1" ? [] : [env.BASE_DOMAIN];
 
 export function domainView(env: Pick<Bindings, "SAAS_CNAME_TARGET"|"ROUTES"|"PUBLISHED_SITES">, d: Domain) {
   const meta = parseMeta(d.verificationErrors);

@@ -9,7 +9,8 @@ import { emailDomain } from "../services/permissions";
 import { logActivity } from "../services/workspaces";
 import { newId } from "../helpers/ids";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, PageQuery, pageMeta, pageOf } from "../helpers/schemas";
-import { requireSiteAccess, siteHost } from "../services/sites";
+import { requireSiteAccess } from "../services/sites";
+import { viewerUrl } from "../services/siteviews";
 import type { AppEnv } from "../types";
 
 const ShareSchema = z
@@ -213,16 +214,16 @@ export function registerShares(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     const [total] = await db.all<{ n: number }>(sql`select count(distinct v.email) as n from viewer_activity v join sites s on s.id = v.site_id where s.status = 'active'${mine}`);
     // `max(v.verified_at)` makes SQLite return the other columns of that same row (the latest visit).
-    const rows = await db.all<{ email: string; siteCount: number; siteId: string; siteName: string; subdomain: string; lastVerifiedAt: number }>(
-      sql`select v.email as email, count(distinct v.site_id) as siteCount, s.id as siteId, s.name as siteName, s.subdomain as subdomain, max(v.verified_at) as lastVerifiedAt
-        from viewer_activity v join sites s on s.id = v.site_id
+    const rows = await db.all<{ email: string; siteCount: number; siteId: string; siteName: string; subdomain: string; workspace: string | null; lastVerifiedAt: number }>(
+      sql`select v.email as email, count(distinct v.site_id) as siteCount, s.id as siteId, s.name as siteName, s.subdomain as subdomain, w.workspace_subdomain as workspace, max(v.verified_at) as lastVerifiedAt
+        from viewer_activity v join sites s on s.id = v.site_id left join workspaces w on w.id = s.workspace_id
         where s.status = 'active'${mine}
         group by v.email order by lastVerifiedAt desc, v.email asc limit ${limit} offset ${(page - 1) * limit}`,
     );
     const viewers = rows.map((r) => ({
       email: r.email,
       siteCount: Number(r.siteCount),
-      lastSite: { id: r.siteId, name: r.siteName, host: siteHost(c.env, r) },
+      lastSite: { id: r.siteId, name: r.siteName, host: new URL(viewerUrl(c.env, r, r.workspace)).hostname },
       lastVerifiedAt: new Date(Number(r.lastVerifiedAt)).toISOString(),
     }));
     return c.json({ viewers, page: pageMeta(Number(total?.n ?? 0), page, limit) }, 200);

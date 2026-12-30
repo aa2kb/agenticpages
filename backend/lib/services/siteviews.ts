@@ -2,8 +2,8 @@
 import { z } from "@hono/zod-openapi";
 import type { Site, Version } from "../../db/schema";
 import { workspaceViewerUrl } from "./subdomains";
-import { usesSource } from "../serve/viewer-shell";
-import { siteHost, siteUrl } from "./sites";
+import { notFound } from "../helpers/errors";
+import { siteUrl } from "./sites";
 import type { Bindings } from "../types";
 
 export const AccessLevelSchema = z.enum(["public", "gated", "private", "workspace", "domain"]).openapi("AccessLevel", {
@@ -38,7 +38,7 @@ export const SiteSchema = z
     workspaceSiteUrl: z.string().url().nullable().optional().openapi({ description: "Workspace viewer address. Use activeDomainUrl to open a published page." }),
     workspaceSiteReady: z.boolean().optional().openapi({ description: "Verified workspace HTTPS coverage." }),
     subdomainChangeAllowedAt: z.string().datetime().nullable().optional(),
-    host: z.string().openapi({ example: "my-portfolio.agenticpages.dev" }),
+    host: z.string().openapi({ example: "acme.agenticpages.dev" }),
     url: z.string().url().openapi({ example: "https://acme.agenticpages.dev/my-portfolio" }),
     status: z.enum(["active", "deleted"]),
     accessLevel: AccessLevelSchema,
@@ -86,19 +86,23 @@ export const versionView = (v: Version, activeVersion: number | null) => ({
   createdAt: v.createdAt.toISOString(),
 });
 
-export const viewerUrl = (env: Pick<Bindings, "APP_URL" | "BASE_DOMAIN" | "SOURCE_SITES" | "WORKSPACE_VIEWER">, site: Pick<Site, "subdomain">, workspace?: string | null) =>
-  workspaceViewerUrl(env, site.subdomain, workspace) ??
-    (usesSource(env, site.subdomain) ? siteUrl(env, site) : `${env.APP_URL.replace(/\/$/, "")}/p/${site.subdomain}`);
+export function viewerUrl(env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">, site: Pick<Site, "subdomain">, workspace?: string | null) {
+  if (env.WORKSPACE_VIEWER !== "1") return siteUrl(env, site);
+  const url = workspaceViewerUrl(env, site.subdomain, workspace);
+  if (!url) throw notFound("No such page");
+  return url;
+}
 
-export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL" | "WORKSPACE_VIEWER">, site: Site, currentVersion?: Version | null, workspace?: string | null) {
+export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">, site: Site, currentVersion?: Version | null, workspace?: string | null) {
+  const url = viewerUrl(env, site, workspace);
   return {
     id: site.id,
     ownerId: site.ownerId,
     name: site.name,
     description: site.description,
     subdomain: site.subdomain,
-    host: siteHost(env, site),
-    url: workspaceViewerUrl(env, site.subdomain, workspace) ?? siteUrl(env, site),
+    host: new URL(url).hostname,
+    url,
     status: site.status,
     accessLevel: site.accessLevel,
     commentsEnabled: site.commentsEnabled,
@@ -108,7 +112,7 @@ export function siteView(env: Pick<Bindings, "BASE_DOMAIN" | "APP_URL" | "WORKSP
     folderId: site.folderId,
     kind: site.kind,
     source: site.source,
-    viewerUrl: viewerUrl(env, site, workspace),
+    viewerUrl: url,
     archivedAt: site.archivedAt?.toISOString() ?? null,
     activeVersion: site.activeVersion,
     analyticsEnabled: site.analyticsEnabled,

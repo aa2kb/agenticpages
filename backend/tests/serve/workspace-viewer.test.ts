@@ -34,15 +34,22 @@ async function setup(access: "public" | "gated" | "private" = "public") {
 it.each(["public", "private", "gated"] as const)("confines %s pages to the correct workspace and source", async access => {
   const { h, site, key, view, ws } = await setup(access);
   await addDomain(h, site.id, "pages.example.org");
-  for (const legacy of ["table.agenticpages.test", "pages.example.org"]) {
-    for (const path of ["/", "/nested/?a=b", "/img/photo.png"]) {
+  for (const legacy of ["table.agenticpages.test", "table.sprinklr.agenticpages.test"]) {
+    for (const path of ["/", "/nested/?a=b", "/img/photo.png", "/?ap_raw=1", "/__ap/enter"]) {
       const old = await fetchHost(h, legacy, path, { headers: top });
-      expect(old.status).toBe(302);
-      expect(old.headers.get("location")).toBe(root + (path === "/" ? "" : path));
+      expect(old.status).toBe(404);
+      expect(old.headers.has("location")).toBe(false);
     }
-    expect((await fetchHost(h, legacy, "/", { method: "HEAD" })).headers.get("location")).toBe(root);
-    expect((await fetchHost(h, legacy, "/__ap/enter")).status).toBe(404);
+    expect((await fetchHost(h, legacy, "/", { method: "HEAD" })).status).toBe(404);
   }
+  expect((await fetchHost(h, "app.agenticpages.test", "/p/table")).status).toBe(404);
+  const alias = await fetchHost(h, "pages.example.org", "/nested/?a=b", { headers: top });
+  expect(alias.status).toBe(302);
+  expect(alias.headers.get("location")).toBe(root + "/nested/?a=b");
+  const parent = await fetchHost(h, host, "/table", { method: "HEAD" });
+  expect(parent.status).toBe(200);
+  expect(parent.headers.get("x-ap-viewer")).toBe("table");
+  expect((await fetchHost(h, "another.agenticpages.test", "/table", { method: "HEAD" })).status).toBe(404);
   for (const path of ["/", "/other", "/table/__ap/enter", "/table//example.org", "/table%2fother"]) {
     expect((await fetchHost(h, host, path)).status).toBe(404);
   }
@@ -83,12 +90,15 @@ it("uses the same address for site details, listings, new pages and directory ro
   const { h, site, key } = await setup();
   const get = async (path: string) => (await h.call("GET", "/api/" + path, { key })).data;
   expect((await get("sites/" + site.id)).site).toMatchObject({
-    activeDomainUrl: root, workspaceSiteUrl: root, workspaceSiteReady: true, viewerUrl: root, url: root,
+    host, activeDomainUrl: root, workspaceSiteUrl: root, workspaceSiteReady: true, viewerUrl: root, url: root,
   });
   for (const path of ["sites", "workspaces/current/pages/rows?view=sites", "workspaces/current/pages?view=sites"]) {
     const res = await get(path);
     expect((res.sites ?? res.pages)[0]).toMatchObject({ url: root, viewerUrl: root });
   }
+  expect((await get("sites/links")).links[0]).toMatchObject({ host, url: root });
+  expect((await get("sites/available-domains")).domains).toEqual([]);
+  expect((await h.call("POST", "/api/sites/" + site.id + "/domains", { key, json: { name: "alias" } })).status).toBe(400);
   const create = (subdomain: string) => h.call("POST", "/api/sites", { key, json: { subdomain } });
   expect((await create("sprinklr")).status).toBe(409);
   const second = await create("second");

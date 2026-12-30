@@ -1,14 +1,14 @@
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { domains, files, folders, sites, versions, workspaces, type Site } from "../../db/schema";
-import { updateAddress, workspaceAddress, workspaceViewerUrl } from "../services/subdomains";
+import { updateAddress, workspaceAddress } from "../services/subdomains";
 import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
 import { RESERVED_LABELS, reservedExtra, siteNameProblem } from "../helpers/reserved";
 import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
-import { requirePage, requireSiteAccess, siteHost } from "../services/sites";
-import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView } from "../services/siteviews";
+import { requirePage, requireSiteAccess } from "../services/sites";
+import { AccessLevelSchema, PageKindSchema, SiteSchema, siteView, viewerUrl } from "../services/siteviews";
 import { hasVerifiedCertificate } from "../services/domains";
 import { atLeast, folderRole, loadAccess } from "../services/permissions";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
@@ -292,13 +292,14 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
       from sites s join users u on u.id = s.owner_id left join workspaces w on w.id = s.workspace_id
       where s.status = 'active'${mine}
       order by s.created_at desc limit ${limit} offset ${(page - 1) * limit}`);
-    const links = rows.map(({ workspace, ...r }) => ({
-      ...r,
-      host: siteHost(c.env, r),
-      url: workspaceViewerUrl(c.env, r.subdomain, workspace) ?? `https://${siteHost(c.env, r)}`,
-      createdAt: new Date(Number(r.createdAt)).toISOString(),
-      viewerCount: Number(r.viewerCount),
-    }));
+    const links = rows.map(({ workspace, ...r }) => {
+      const url = viewerUrl(c.env, r, workspace);
+      return {
+        ...r, host: new URL(url).hostname, url,
+        createdAt: new Date(Number(r.createdAt)).toISOString(),
+        viewerCount: Number(r.viewerCount),
+      };
+    });
     return c.json({ links, page: pageMeta(Number(total?.n ?? 0), page, limit) }, 200);
   });
 

@@ -19,7 +19,7 @@ agenticpages pages open guides --quiet
 
 A workspace name uses 3 to 63 letters, digits or single hyphens, with a letter or digit at each end. Use `workspaceSubdomain` on `PATCH /api/workspaces/{ws}` to set it. An unavailable name returns 409. Wait five minutes after a successful change before renaming again. An early change returns 429 with the remaining seconds in `Retry-After`.
 
-The public ID is the site's original `subdomain`. The optional workspace-local `siteSubdomain` label does not change it. Existing links such as `https://guides.agenticpages.dev` and old app bookmarks redirect to the workspace viewer.
+The public ID is the site's original `subdomain`. The optional workspace-local `siteSubdomain` label does not change it. Share the full workspace URL. Site-only addresses and old app bookmarks return 404.
 
 ## Custom domains
 
@@ -43,4 +43,4 @@ To remove a domain:
 agenticpages domains remove my-site <domain-id>
 ```
 
-`agenticpages domains available` lists the domains a site name can live under.
+Platform subdomains are reserved for workspaces. Use your own verified domain for an additional address.
