@@ -10,3 +10,7 @@ allowBuilds:
   void: false
   skills: false
   vue-demi: false
+
+# Cloudflare build tools pin ws 8.23.1 (GHSA-rx28-c24h-x234).
+overrides:
+  ws@8.23.1: 8.23.2
