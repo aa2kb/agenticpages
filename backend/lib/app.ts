@@ -157,8 +157,7 @@ export function createApi() {
   api.openapi(healthOp, async (c) => {
     let database = false;
     try {
-      await c.env.DB.prepare("select 1").first();
-      database = true;
+      database = (await c.env.DB.query("SELECT 1 AS ok FROM users LIMIT 0")).rowCount === 0;
     } catch {
       database = false;
     }
@@ -217,6 +216,8 @@ function errorResponse(err: Error, c: Context<AppEnv>) {
     const message = malformed ? "The request body is not valid JSON" : err.message || (status === 413 ? "The request body is too large" : "Invalid request");
     return c.json(apiError(code, message), status as 400);
   }
-  console.error(JSON.stringify({ level: "error", requestId: c.get("requestId"), method: c.req.method, path: c.req.path, error: err.name, message: err.message, stack: err.stack?.split("\n").slice(0, 6).join("\n") }));
+  // Drizzle errors may include bound parameters. Never write values or SQL to Worker logs.
+  const dbError = err.name === "DrizzleQueryError" || err.message.startsWith("Failed query:") || "severity" in err;
+  console.error(JSON.stringify({ level: "error", requestId: c.get("requestId"), method: c.req.method, path: c.req.path, error: err.name, message: dbError ? "Database request failed" : err.message, stack: dbError ? undefined : err.stack?.split("\n").slice(0, 6).join("\n") }));
   return c.json(apiError("internal_error", "Something went wrong"), 500);
 }

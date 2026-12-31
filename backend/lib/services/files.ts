@@ -1,3 +1,4 @@
+import { rows as selectRows } from "../helpers/db";
 import { unzipSync } from "fflate";
 import { and, eq, inArray, sql } from "drizzle-orm";
 import { files, versions, type Version } from "../../db/schema";
@@ -17,7 +18,7 @@ export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 export const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
 export const MAX_FILES_PER_VERSION = 5000;
 export const UPLOAD_URL_SECONDS = 3600;
-/** D1 allows 100 bound values per statement. */
+/** Bound memory used by each parameterized insert. */
 const ROWS_PER_INSERT = 12;
 const HASHES_PER_QUERY = 90;
 
@@ -83,7 +84,7 @@ function singleFileGuard(versionId: string, path: string) {
   for (let i = path.indexOf("/"); i >= 0; i = path.indexOf("/", i + 1)) parents.push(path.slice(0, i));
   const parentConflict = parents.length
     ? sql`exists (select 1 from files where version_id = ${versionId} and path in ${parents})`
-    : sql`0`;
+    : sql`false`;
   return sql`case
     when ${parentConflict} or exists (select 1 from files where version_id = ${versionId}
       and path >= ${path + "/"} and path < ${path + "0"}) then 'path_conflict'
@@ -93,7 +94,7 @@ function singleFileGuard(versionId: string, path: string) {
 }
 
 async function checkSingleFile(db: Db, guard: ReturnType<typeof singleFileGuard>, path: string) {
-  const [row] = await db.all<{ problem: string | null }>(sql`select ${guard} as problem`);
+  const [row] = await selectRows<{ problem: string | null }>(db, sql`select ${guard} as problem`);
   if (row?.problem === "path_conflict") throw badRequest("A file and folder share a path in " + path, "path_conflict");
   if (row?.problem === "too_many_files") throw tooLarge(`A version can hold up to ${MAX_FILES_PER_VERSION} files`, "too_many_files");
 }
@@ -119,7 +120,7 @@ async function checkBatch(db: Db, versionId: string, incoming: Incoming[]) {
 
 // Null means the bytes have not changed since creation (also the baseline for legacy rows).
 const modifiedOnOverwrite = sql`case when files.hash = excluded.hash then files.modified_at
-  else max(excluded.created_at, coalesce(files.modified_at, files.created_at)) end`;
+  else greatest(excluded.created_at, coalesce(files.modified_at, files.created_at)) end`;
 
 /** Hashes and stores the bytes (skipping blobs the site already has), then writes the file rows. */
 export async function saveFiles(
@@ -142,21 +143,25 @@ export async function saveFiles(
     byPath.set(f.path, { path: f.path, size: f.bytes.byteLength, contentType, hash });
   }
   const stored = [...byPath.values()];
-  if (guard) {
-    // Another PUT can finish during the storage write. Check again atomically with the insert.
-    const f = stored[0]!;
-    const result = await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at)
-      select ${newId("fl")}, ${version.id}, ${f.path}, ${f.hash}, ${f.size}, ${f.contentType}, ${Date.now()}
-      where (${guard}) is null
-      on conflict(version_id, path) do update set hash = excluded.hash, size = excluded.size, content_type = excluded.content_type, modified_at = ${modifiedOnOverwrite}`);
-    if (!result.meta.changes) {
-      await checkSingleFile(db, guard, f.path);
-      throw new HttpError(409, "upload_conflict", "The file list changed. Retry this upload.");
+  await db.transaction(async tx => {
+    await tx.execute(sql`SELECT id FROM versions WHERE id=${version.id} FOR UPDATE`);
+    if (guard) {
+      // Another PUT can finish during the storage write. Check again atomically with the insert.
+      const f = stored[0]!;
+      const result = await tx.execute(sql`insert into files (id, version_id, path, hash, size, content_type, created_at)
+        select ${newId("fl")}, ${version.id}, ${f.path}, ${f.hash}, ${f.size}, ${f.contentType}, ${Date.now()}
+        where (${guard}) is null
+        on conflict(version_id, path) do update set hash = excluded.hash, size = excluded.size, content_type = excluded.content_type, modified_at = ${modifiedOnOverwrite}`);
+      if (!result.rowCount) {
+        await checkSingleFile(tx, guard, f.path);
+        throw new HttpError(409, "upload_conflict", "The file list changed. Retry this upload.");
+      }
+    } else {
+      await checkBatch(tx, version.id, incoming);
+      await upsertRows(tx, version.id, stored);
     }
-  } else {
-    await upsertRows(db, version.id, stored);
-  }
-  await recalcTotals(db, version.id);
+    await recalcTotals(tx, version.id);
+  });
   const fresh = await ensureDefaultPage(db, (await db.select().from(versions).where(eq(versions.id, version.id)).limit(1))[0]!);
   return { version: fresh, files: stored };
 }
@@ -180,11 +185,11 @@ export async function knownBlobs(db: Db, siteId: string, hashes: string[]): Prom
   const unique = [...new Set(hashes)];
   for (let i = 0; i < unique.length; i += HASHES_PER_QUERY) {
     const rows = await db
-      .select({ hash: files.hash, size: files.size, contentType: files.contentType })
+      .selectDistinctOn([files.hash], { hash: files.hash, size: files.size, contentType: files.contentType })
       .from(files)
       .innerJoin(versions, eq(versions.id, files.versionId))
       .where(and(eq(versions.siteId, siteId), inArray(files.hash, unique.slice(i, i + HASHES_PER_QUERY))))
-      .groupBy(files.hash);
+      .orderBy(files.hash, files.id);
     for (const r of rows) found.set(r.hash, { size: r.size, contentType: r.contentType });
   }
   return found;

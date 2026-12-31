@@ -133,12 +133,12 @@ describe("error contract", () => {
   it("turns an unexpected failure into 500 internal_error and logs the request id without secrets", async () => {
     const h = makeHarness();
     const { key } = await h.user();
-    const db = h.env.DB as unknown as { prepare: (sql: string) => unknown };
-    const prepare = db.prepare.bind(db);
-    db.prepare = (sql: string) => {
-      if (/^select .* from "sites"/i.test(sql)) throw new Error("database exploded");
-      return prepare(sql);
-    };
+    const db = h.env.DB;
+    const query = db.query.bind(db);
+    db.query = ((q: { text: string } | string, params: unknown[]) => {
+      if (/^select .* from "sites"/i.test(typeof q === "string" ? q : q.text)) throw Error("database exploded");
+      return query(q, params);
+    }) as typeof db.query;
     const log = vi.spyOn(console, "error").mockImplementation(() => {});
     const r = await h.call("GET", "/api/sites/st_aaaaaaaaaaaaaaaa", { key, headers: { "x-request-id": "trace-1234567" } });
     expectError(r, 500, "internal_error");
@@ -480,7 +480,7 @@ describe("health", () => {
 
   it("answers 503 degraded when the database does not", async () => {
     const h = makeHarness();
-    (h.env.DB as unknown as { prepare: () => never }).prepare = () => {
+    h.env.DB.query = () => {
       throw new Error("down");
     };
     const r = await h.call("GET", "/api/health");

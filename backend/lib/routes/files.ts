@@ -1,4 +1,4 @@
-import { and, asc, eq } from "drizzle-orm";
+import { and, asc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 import { files, sites, versions } from "../../db/schema";
@@ -260,10 +260,14 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     const v = await getVersion(db, site.id, version);
     const path = normalizePath(c.req.valid("json").path);
-    const [row] = await db.delete(files).where(and(eq(files.versionId, v.id), eq(files.path, path))).returning();
-    if (!row) throw notFound(`${path} isn't in version ${version}`);
-    await recalcTotals(db, v.id);
-    if (v.defaultPage === path) await db.update(versions).set({ defaultPage: null }).where(eq(versions.id, v.id));
+    const row = await db.transaction(async tx => {
+      await tx.execute(sql`SELECT id FROM versions WHERE id=${v.id} FOR UPDATE`);
+      const [deleted] = await tx.delete(files).where(and(eq(files.versionId, v.id), eq(files.path, path))).returning();
+      if (!deleted) throw notFound(`${path} isn't in version ${version}`);
+      await recalcTotals(tx, v.id);
+      await tx.update(versions).set({ defaultPage: null }).where(and(eq(versions.id, v.id), eq(versions.defaultPage, path)));
+      return deleted;
+    });
     await collectBlob(c.env, db, site.id, row.hash);
     const [fresh] = await db.select().from(versions).where(eq(versions.id, v.id)).limit(1);
     const done = await ensureDefaultPage(db, fresh!);
@@ -307,8 +311,11 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
       if (k && k.size === e.size) registered.push({ path: e.path, size: e.size, contentType: contentTypeOf(e.path, k.contentType), hash: e.sha256 });
       else missing.push(e);
     }
-    await upsertRows(db, v.id, registered);
-    await recalcTotals(db, v.id);
+    await db.transaction(async tx => {
+      await tx.execute(sql`SELECT id FROM versions WHERE id=${v.id} FOR UPDATE`);
+      await upsertRows(tx, v.id, registered);
+      await recalcTotals(tx, v.id);
+    });
     const [fresh] = await db.select().from(versions).where(eq(versions.id, v.id)).limit(1);
     const done = await ensureDefaultPage(db, fresh!);
     return c.json({ registered: registered.map((r) => r.path), missing, version: versionView(done, site.activeVersion) }, 200);

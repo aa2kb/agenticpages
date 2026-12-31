@@ -1,3 +1,4 @@
+import { rows as selectRows } from "../helpers/db";
 /**
  * The Pages directory, folders and drives, stars and the dashboard (docs/features/team-workspaces.md).
  * Folders and pages show together, folders first. A drive is a shared top-level folder that can hold folders.
@@ -157,7 +158,7 @@ const rowFields = {
   ...accessFields, name: sites.name, subdomain: sites.subdomain, kind: sites.kind, source: sites.source,
   activeVersion: sites.activeVersion, createdAt: sites.createdAt, updatedAt: sites.updatedAt,
 };
-const values = (ids: string[]) => sql`(select value from json_each(${JSON.stringify(ids)}))`;
+const values = (ids: string[]) => sql`(select value from jsonb_array_elements_text(${JSON.stringify(ids)}))`;
 const activitySource = (ws: WsAccess) => !ws.workspace.analyticsEnabled ? "off" : ws.admin && ws.workspace.detailedAnalytics ? "measured" : "viewer";
 
 const getDashboard = defineOp({
@@ -264,7 +265,7 @@ async function usersById(db: Db, ids: string[]) {
 
 /** Builds directory rows for pages: owners, folder names, counts and stars in a few queries. */
 async function pageItems(c: Context<AppEnv>, ws: WsAccess, rows: Array<{ site: Site; role: PageRole }>) {
-  // Keep each directory aggregation within D1's parameter limit across large drives.
+  // Keep each directory aggregation within PostgreSQL's parameter limit across large drives.
   if (rows.length > 90) {
     const items = [];
     for (let i = 0; i < rows.length; i += 90) items.push(...await pageBatch(c, ws, rows.slice(i, i + 90)));
@@ -332,7 +333,7 @@ function pageRow(c: Context<AppEnv>, s: Pick<Site, keyof typeof rowFields>, role
 async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
   const db = c.get("db");
   if (!rows.length) return [];
-  // A workspace can have more drives than one D1 statement can bind individually.
+  // Pass the workspace’s drive IDs as a single parameter.
   const ids = values(rows.map((f) => f.id));
   const [owners, mc, pc, st] = await Promise.all([
     usersById(db, rows.map((f) => f.ownerId)),
@@ -542,19 +543,19 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     if (shared.size) {
       const ids = JSON.stringify([...shared.keys()]);
       type Member = Pick<User, "id" | "email" | "firstName" | "lastName" | "profileImageUrl">;
-      const people = await db.all<Member & { driveId: string; total: number }>(sql`
+      const people = await selectRows<Member & { driveId: string; total: number }>(db, sql`
         WITH ranked AS (
-          SELECT fm.folder_id AS driveId, u.id, u.email, u.first_name AS firstName, u.last_name AS lastName,
-            u.profile_image_url AS profileImageUrl, count(*) OVER (PARTITION BY fm.folder_id) AS total,
+          SELECT fm.folder_id AS "driveId", u.id, u.email, u.first_name AS "firstName", u.last_name AS "lastName",
+            u.profile_image_url AS "profileImageUrl", count(*) OVER (PARTITION BY fm.folder_id) AS total,
             row_number() OVER (PARTITION BY fm.folder_id ORDER BY fm.created_at, fm.user_id) AS position
           FROM folder_members fm
           JOIN folders d ON d.id = fm.folder_id AND d.workspace_id = ${ws.workspace.id} AND d.personal = 0
           JOIN users u ON u.id = fm.user_id AND u.deleted = 0 AND u.id <> d.owner_id
-          WHERE fm.folder_id IN (SELECT value FROM json_each(${ids}))
+          WHERE fm.folder_id IN (SELECT value FROM jsonb_array_elements_text(${ids}))
             AND EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = d.workspace_id
               AND wm.user_id = fm.user_id AND wm.status = 'active')
         )
-        SELECT * FROM ranked WHERE position <= 4 ORDER BY driveId, position`);
+        SELECT * FROM ranked WHERE position <= 4 ORDER BY "driveId", position`);
       for (const member of people) {
         const drive = shared.get(member.driveId)!;
         drive.memberCount = 1 + Number(member.total);

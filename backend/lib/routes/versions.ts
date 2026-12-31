@@ -1,3 +1,4 @@
+import { transaction } from "../helpers/db";
 import { publishBuild } from "../hosting/publish";
 import { and, desc, eq } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -91,15 +92,13 @@ export function registerVersions(api: OpenAPIHono<AppEnv>) {
     const v = await getVersion(c.get("db"), site.id, version);
     const published = await publishBuild(c.env, site, v, c.get("user").id, expectedActive);
     if (!published) {
-      const d1 = c.env.DB;
-      const [updated] = await d1.batch([
-        d1.prepare("UPDATE sites SET active_version=?, updated_at=? WHERE id=? AND (? IS NULL OR active_version=?)")
-          .bind(version, Date.now(), site.id, expectedActive ?? null, expectedActive ?? null),
-        // Once published, this version must never become a transferable draft on rollback.
-        d1.prepare("UPDATE versions SET draft_base=NULL WHERE id=? AND EXISTS (SELECT 1 FROM sites WHERE id=? AND active_version=?)")
-          .bind(v.id, site.id, version),
-      ]);
-      if (!updated?.meta.changes) throw conflict("Site changed. Refresh before publishing.");
+      await transaction(c.env.DB, async client => {
+        const result = await client.query(
+          "UPDATE sites SET active_version=$1, updated_at=$2 WHERE id=$3 AND ($4::integer IS NULL OR active_version=$4)",
+          [version, Date.now(), site.id, expectedActive ?? null]);
+        if (!result.rowCount) throw conflict("Site changed. Refresh before publishing.");
+        await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [v.id]);
+      });
     }
     return c.json({ activeVersion: version, version: versionView(v, version) }, 200);
   });

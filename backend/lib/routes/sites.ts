@@ -1,3 +1,4 @@
+import { rows as selectRows } from "../helpers/db";
 import { and, count, desc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { domains, files, folders, sites, versions, workspaces, type Site } from "../../db/schema";
@@ -249,7 +250,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     // Reserve the legacy host atomically against workspace renames and platform aliases.
     const now = Date.now();
     try {
-      const inserted = await db.run(sql`insert into sites
+      const inserted = await db.execute(sql`insert into sites
         (id, owner_id, name, description, subdomain, site_subdomain, active_version, analytics_enabled,
           workspace_id, folder_id, kind, source, access_level, created_at, updated_at)
         select ${id}, ${user.id}, ${body.name ?? label}, ${body.description ?? null}, ${label}, ${label}, 0,
@@ -257,7 +258,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
           ${body.source ?? (c.get("via") === "api_key" ? "cli" : null)}, ${body.accessLevel ?? "private"}, ${now}, ${now}
         where not exists (select 1 from domains where hostname = ${hostname})
           and not exists (select 1 from workspaces where workspace_subdomain = ${label})`);
-      if (!inserted.meta.changes) throw taken.err();
+      if (!inserted.rowCount) throw taken.err();
     } catch (e) {
       if (isUniqueError(e)) throw taken.err();
       throw e;
@@ -288,13 +289,13 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     const user = c.get("user");
     const db = c.get("db");
     const mine = user.isAdmin ? sql`` : sql` and s.owner_id = ${user.id}`;
-    const [total] = await db.all<{ n: number }>(sql`select count(*) as n from sites s where s.status = 'active'${mine}`);
-    const rows = await db.all<{
+    const [total] = await selectRows<{ n: number }>(db, sql`select count(*) as n from sites s where s.status = 'active'${mine}`);
+    const rows = await selectRows<{
       id: string; name: string; subdomain: string; accessLevel: Site["accessLevel"]; activeVersion: number | null; createdAt: number;
       workspace: string | null; ownerId: string; ownerEmail: string; ownerFirstName: string | null; ownerLastName: string | null; viewerCount: number;
-    }>(sql`select s.id, s.name, s.subdomain, w.workspace_subdomain as workspace, s.access_level as accessLevel, s.active_version as activeVersion, s.created_at as createdAt,
-        u.id as ownerId, u.email as ownerEmail, u.first_name as ownerFirstName, u.last_name as ownerLastName,
-        (select count(distinct email) from viewer_activity where site_id = s.id) as viewerCount
+    }>(db, sql`select s.id, s.name, s.subdomain, w.workspace_subdomain as workspace, s.access_level as "accessLevel", s.active_version as "activeVersion", s.created_at as "createdAt",
+        u.id as "ownerId", u.email as "ownerEmail", u.first_name as "ownerFirstName", u.last_name as "ownerLastName",
+        (select count(distinct email) from viewer_activity where site_id = s.id) as "viewerCount"
       from sites s join users u on u.id = s.owner_id left join workspaces w on w.id = s.workspace_id
       where s.status = 'active'${mine}
       order by s.created_at desc limit ${limit} offset ${(page - 1) * limit}`);

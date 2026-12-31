@@ -1,9 +1,10 @@
+import type { Pool } from "pg";
 import type { Db } from "./helpers/db";
 import type { ApiKey, Session, User } from "../db/schema";
 
 /** Bindings and settings the Worker gets (void.config.ts + env.ts). */
 export type Bindings = {
-  DB: D1Database;
+  DB: Pool;
   SITES: R2Bucket;
   PUBLISHED_SITES?: R2Bucket;
   ROUTES?: KVNamespace;

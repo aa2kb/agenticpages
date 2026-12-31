@@ -1,3 +1,4 @@
+import { parameters } from "../helpers/db";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
@@ -79,20 +80,20 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
       "SELECT id,name,kind FROM sites WHERE workspace_id=? AND status='active'" +
       " AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=sites.folder_id AND f.personal=1 AND f.owner_id<>?)" +
       (kind ? " AND kind=?" : "") +
-      (q ? " AND instr(lower(name),lower(?))>0" : "");
+      (q ? " AND strpos(lower(name),lower(?))>0" : "");
     const params: (string | number)[] = [w.id, c.get("user").id];
     if (kind) params.push(kind);
     if (q) params.push(q);
     const byDay = group === "day";
-    const key = byDay ? (measured ? "date(o.at/1000,'unixepoch')" : "o.day") : "s.id";
-    const view = measured ? "(o.kind='view')" : "o.views";
+    const key = byDay ? (measured ? "to_char(to_timestamp(o.at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD')" : "o.day") : "s.id";
+    const view = measured ? "(o.kind='view')::int" : "o.views";
     const matched = measured
       ? "CASE WHEN o.kind='view' AND EXISTS(SELECT 1 FROM observations k WHERE k.view_id=o.id AND k.kind='click' AND k.at<=? AND k.workspace_id=o.workspace_id AND k.site_id=o.site_id) THEN 1 ELSE 0 END"
       : "o.views*o.known";
     const split = ["page", "presentation", "website", "app"]
       .map((k) => "sum(CASE WHEN s.kind='" + k + "' THEN " + view + " ELSE 0 END) AS " + k)
       .join(",");
-    const traffic = `SELECT ${key} AS k,sum(${view}) AS views,sum(${matched}) AS matched,${measured ? "sum(o.kind='click')" : "NULL"} AS clicks,${split}
+    const traffic = `SELECT ${key} AS k,sum(${view}) AS views,sum(${matched}) AS matched,${measured ? "count(*) FILTER (WHERE o.kind='click')" : "NULL"} AS clicks,${split}
       FROM chosen s JOIN ${measured ? "observations" : "page_view_days"} o ON o.site_id=s.id
       WHERE ${measured ? "o.workspace_id=? AND o.kind IN ('view','click') AND o.at BETWEEN ? AND ?" : "o.day BETWEEN ? AND ?"} GROUP BY 1`;
     if (measured) params.push(at, w.id, from, at);
@@ -105,9 +106,7 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
     const token = (rank: number, key: string) => signToken(secret, { t: "dashboard", scope, at, rank, key, exp: at + 900000 });
     if (byDay) {
       // Bound to at most 90 aggregate rows regardless of workspace size.
-      const { results } = await c.env.DB.prepare(`WITH chosen AS (${sites}) ${traffic}`)
-        .bind(...params)
-        .all<Row & { k: string }>();
+      const { rows: results } = await c.env.DB.query<Row & { k: string }>(parameters(`WITH chosen AS (${sites}) ${traffic}`), [...params]);
       const rows = new Map(results.map((r) => [r.k, r]));
       const sum = (current: boolean) =>
         results.reduce(
@@ -132,22 +131,21 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
       if (offset + limit < days) nextCursor = await token(offset + limit, "");
     } else {
       const sort = group === "threads" ? "openThreads" : "views";
+      const order = sort === "openThreads" ? '"openThreads"' : "views";
       params.push(start, at);
       if (resume) params.push(resume.rank, resume.rank, resume.key);
       params.push(limit + 1);
       const sql = `WITH chosen AS (${sites}), traffic AS (${traffic}),
         threads AS (SELECT site_id,count(*) n FROM comments JOIN chosen ON chosen.id=comments.site_id
           WHERE parent_id IS NULL AND deleted_at IS NULL AND resolved_at IS NULL AND created_at BETWEEN ? AND ? GROUP BY site_id),
-        ranked AS (SELECT s.id AS key,s.name AS label,s.kind,coalesce(n,0) AS openThreads,coalesce(views,0) AS views,coalesce(matched,0) AS matched,
+        ranked AS (SELECT s.id AS key,s.name AS label,s.kind,coalesce(n,0) AS "openThreads",coalesce(views,0) AS views,coalesce(matched,0) AS matched,
           ${measured ? "coalesce(clicks,0)" : "NULL"} AS clicks,coalesce(page,0) page,coalesce(presentation,0) presentation,coalesce(website,0) website,coalesce(app,0) app
           FROM chosen s LEFT JOIN traffic t ON t.k=s.id LEFT JOIN threads a ON a.site_id=s.id)
-        SELECT * FROM ranked WHERE ${group === "threads" ? "openThreads>0" : "1"} ${resume ? "AND (" + sort + "<? OR (" + sort + "=? AND key>?))" : ""}
-        ORDER BY ${sort} DESC,key LIMIT ?`;
+        SELECT * FROM ranked WHERE ${group === "threads" ? '"openThreads">0' : "true" } ${resume ? "AND (" + order + "<? OR (" + order + "=? AND key>?))" : ""}
+        ORDER BY ${order} DESC,key LIMIT ?`;
       items = (
-        await c.env.DB.prepare(sql)
-          .bind(...params)
-          .all<Row>()
-      ).results;
+        await c.env.DB.query<Row>(parameters(sql), [...params])
+      ).rows;
       if (items.length > limit) {
         items.pop();
         const last = items.at(-1)!;

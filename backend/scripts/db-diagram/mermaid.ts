@@ -1,17 +1,17 @@
 import { getTableName, is } from "drizzle-orm";
-import { SQLiteTable, getTableConfig } from "drizzle-orm/sqlite-core";
+import { PgTable, getTableConfig } from "drizzle-orm/pg-core";
 
 type Relation = { from: string; to: string; label: string; optional: boolean };
 
-/** Collects the Drizzle SQLite tables exported by a schema module, sorted by name (stable output). */
-export function tablesOf(schema: Record<string, unknown>): SQLiteTable[] {
+/** Collects the Drizzle PostgreSQL tables exported by a schema module, sorted by name (stable output). */
+export function tablesOf(schema: Record<string, unknown>): PgTable[] {
   return Object.values(schema)
-    .filter((v): v is SQLiteTable => is(v, SQLiteTable))
+    .filter((v): v is PgTable => is(v, PgTable))
     .sort((a, b) => getTableName(a).localeCompare(getTableName(b)));
 }
 
 /** Key markers for one column: PK, FK, UK. */
-function keysOf(table: SQLiteTable, column: string): string[] {
+function keysOf(table: PgTable, column: string): string[] {
   const cfg = getTableConfig(table);
   const col = cfg.columns.find((c) => c.name === column)!;
   const composite = cfg.primaryKeys.some((pk) => pk.columns.some((c) => c.name === column));
@@ -22,7 +22,7 @@ function keysOf(table: SQLiteTable, column: string): string[] {
 }
 
 /** One Mermaid entity block. */
-function entity(table: SQLiteTable): string {
+function entity(table: PgTable): string {
   const cfg = getTableConfig(table);
   const rows = cfg.columns.map((c) => {
     const keys = keysOf(table, c.name).join(", ");
@@ -33,7 +33,7 @@ function entity(table: SQLiteTable): string {
 }
 
 /** Foreign-key relations, one per (child, parent, column). */
-function relations(tables: SQLiteTable[]): Relation[] {
+function relations(tables: PgTable[]): Relation[] {
   return tables.flatMap((t) => {
     const cfg = getTableConfig(t);
     return cfg.foreignKeys.map((f) => {
@@ -50,13 +50,13 @@ function relations(tables: SQLiteTable[]): Relation[] {
 }
 
 /** Renders a Mermaid erDiagram for the given tables. */
-export function toMermaid(tables: SQLiteTable[]): string {
+export function toMermaid(tables: PgTable[]): string {
   const rels = relations(tables).map((r) => `    ${r.from} ||--o{ ${r.to} : "${r.label}${r.optional ? " (optional)" : ""}"`);
   return ["erDiagram", ...rels, "", ...tables.map(entity)].join("\n");
 }
 
 /** Full markdown document written to docs/database-schema.md. */
-export function toMarkdown(tables: SQLiteTable[]): string {
+export function toMarkdown(tables: PgTable[]): string {
   return `# Database schema
 
 Generated from \`backend/db/schema.ts\` by \`pnpm db:generate\`. Do not edit by hand.
