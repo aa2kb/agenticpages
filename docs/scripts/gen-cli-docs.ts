@@ -38,6 +38,8 @@ const built = await esbuild.build({
   write: false,
   logLevel: "silent",
   tsconfig: join(backendDir, "tsconfig.json"),
+  // The in-memory module has a data URL. Give pg's CommonJS imports a real Node resolution base.
+  banner: { js: `import { createRequire as requireForDocs } from "node:module"; const require = requireForDocs(${JSON.stringify(join(backendDir, "package.json"))});` },
   external: ["cloudflare:*"],
 });
 const { pages, table } = (await import(`data:text/javascript;base64,${Buffer.from(built.outputFiles[0]!.text).toString("base64")}`)) as { pages: Record<string, string>; table: string };
