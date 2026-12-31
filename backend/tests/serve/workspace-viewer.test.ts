@@ -124,6 +124,7 @@ it.each(["public","private","gated"] as const)("reads %s during maintenance with
   const { h, view, key } = await setup(access);
   h.env.AP_READ_ONLY = "1";
   const ticket = new URL((await view(access === "public" ? undefined : key)).data.frameUrl);
+  expect(ticket.search).toMatch(/^\?t=[A-Za-z0-9_-]+$/);
   const path = ticket.pathname + ticket.search;
   expect((await fetchHost(h,source,path,{headers:{...frame,"user-agent":"different"}})).status).toBe(404);
   const result = await fetchHost(h,source,path,{headers:frame});
