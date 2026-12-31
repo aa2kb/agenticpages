@@ -46,6 +46,7 @@ export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
     try {
       const result = await applyEvent(c.get("db"), c.env, type, event.data as { id?: string }, event.timestamp);
       console.log("Clerk delivery", { type, id, result });
+      if (result === "absent") c.header("X-Clerk-Sync", "absent");
       return c.json({ ok: true as const }, 200);
     } catch (error) {
       console.warn("Clerk delivery", { type, id, result: "failed" });

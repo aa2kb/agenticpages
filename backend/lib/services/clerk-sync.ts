@@ -71,7 +71,9 @@ export async function applyEvent(db: Db, env: Bindings, type: string, data: { id
     }
     if (!env.CLERK_SECRET_KEY) throw unavailable();
     const who = known ? identityFrom(data) : await readClerkUser(env.CLERK_SECRET_KEY, id);
-    if (!who) return "ignored";
+    // This result is possible only when the subject was absent locally and
+    // the provider explicitly confirmed absence under the same subject lock.
+    if (!who) return "absent";
     const result = await syncUser(db, env, who);
     return result.changed ? "applied" : "ignored";
   });

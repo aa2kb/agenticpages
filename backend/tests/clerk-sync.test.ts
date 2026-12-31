@@ -25,7 +25,9 @@ function setup() {
     const ts = String(Math.floor(Date.now() / 1000) - (options.stale ? 360 : 0));
     const mac = createHmac("sha256", key).update(`msg_fixture.${ts}.${body}`).digest("base64");
     const headers = { "svix-id": "msg_fixture", "svix-timestamp": ts, "svix-signature": "v1," + mac, "content-type": "application/json" };
-    return (await h.call("POST", path, { headers, body: body + (options.changed ? " " : "") })).status;
+    const response = await h.call("POST", path, { headers, body: body + (options.changed ? " " : "") });
+    if (response.status === 200) expect(response.headers.get("x-clerk-sync")).toBe("id" in data && data.id === "absent" ? "absent" : null);
+    return response.status;
   };
   const read = () => h.db.select().from(users);
   const exchange = () => h.call("POST", "/api/session/exchange", { json: { token: "verified-test-session" } });
