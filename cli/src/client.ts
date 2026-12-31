@@ -85,6 +85,11 @@ export function createApi(io: Pick<Io, "fetch" | "sleep" | "now">, apiUrl: strin
       }
       const status = res ? res.status : null;
       if (res && (res.ok || !retryable(method, idempotent, status))) return res;
+      // Do not replay a change after the maintenance window without the user's knowledge.
+      if (res?.status === 503 && res.headers.get("content-type")?.includes("application/json")) {
+        const body = await res.clone().json().catch(() => null) as ErrorBody | null;
+        if (body?.error?.code === "read_only") return res;
+      }
       if (!res && !retryable(method, idempotent, null)) throw failure!;
       if (attempt >= MAX_RETRIES) {
         if (res) return res;
