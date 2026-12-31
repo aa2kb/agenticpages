@@ -15,10 +15,12 @@ export async function upsertUser(db: Db, env: Pick<Bindings, "ADMIN_EMAILS">, wh
   const email = who.email.toLowerCase();
   const makeAdmin = adminEmails(env).includes(email);
   const [existing] = await db.select().from(users).where(eq(users.clerkId, who.clerkId)).limit(1);
+  // A delayed update must not revive a deleted Clerk identity or provision its workspace.
+  if (existing?.deleted) return existing;
   if (existing) {
     const [updated] = await db
       .update(users)
-      .set({ email, firstName: who.firstName ?? null, lastName: who.lastName ?? null, profileImageUrl: who.imageUrl ?? null, deleted: false, ...(makeAdmin ? { isAdmin: true } : {}) })
+      .set({ email, firstName: who.firstName ?? null, lastName: who.lastName ?? null, profileImageUrl: who.imageUrl ?? null, ...(makeAdmin ? { isAdmin: true } : {}) })
       .where(eq(users.id, existing.id))
       .returning();
     await onSignIn(db, updated!);

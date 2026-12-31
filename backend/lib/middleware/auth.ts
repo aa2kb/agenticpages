@@ -1,3 +1,4 @@
+import { hasAccountAccess } from "../services/account-access";
 import { paused } from "../helpers/read-only";
 /**
  * Who is calling. Two ways in: an API key (`Authorization: Bearer ap_...` or `x-api-key`) anywhere, or the host-only
@@ -63,7 +64,7 @@ async function userFromApiKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Prom
     .innerJoin(users, eq(users.id, apiKeys.userId))
     .where(and(eq(apiKeys.keyHash, hash), isNull(apiKeys.revokedAt)))
     .limit(1);
-  if (!row || row.user.deleted) throw unauthorized("This API key is not valid or was revoked");
+  if (!row || !(await hasAccountAccess(db, c.env, row.user))) throw unauthorized("This API key is not valid or was revoked");
   c.set("user", row.user);
   c.set("apiKey", row.key);
   c.set("via", "api_key");
@@ -81,7 +82,7 @@ async function userFromSession(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Pro
   const db = c.get("db");
   const id = await sha256Hex(value);
   const [row] = await db.select({ session: sessions, user: users }).from(sessions).innerJoin(users, eq(users.id, sessions.userId)).where(eq(sessions.id, id)).limit(1);
-  if (!row || row.session.expiresAt.getTime() < Date.now() || row.user.deleted) return false;
+  if (!row || row.session.expiresAt.getTime() <= Date.now() || !(await hasAccountAccess(db, c.env, row.user))) return false;
   c.set("user", row.user);
   c.set("session", row.session);
   c.set("via", "session");

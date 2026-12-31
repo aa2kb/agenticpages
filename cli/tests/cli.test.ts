@@ -5,7 +5,7 @@
 import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { beforeEach, describe, expect, it } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import { handleRequest } from "../../backend/lib/handle";
 import { addDomain, fetchHost, makeServeHarness, type ServeHarness } from "../../backend/tests/support/testkit";
 import { runCli } from "../src/run";
@@ -264,6 +264,14 @@ describe("account", () => {
     expect(io.out.join("") + errLines.join("")).toContain(user.email);
     expect((await cli(["whoami", "--json"])).json().user.email).toBe(user.email);
     expect((await cli(["connect", "list", "--json"], { key })).json().connections.length).toBe(1);
+    h.env.CLERK_SECRET_KEY = "fixture";
+    const clerk = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id: user.clerkId, banned: true }));
+    try {
+      expect((await cli(["whoami"])).code).toBe(3);
+      expect(clerk).toHaveBeenCalledTimes(1);
+    } finally {
+      clerk.mockRestore();
+    }
   });
 
   it("reports health with status", async () => {
