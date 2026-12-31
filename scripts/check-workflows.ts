@@ -9,7 +9,7 @@
  * A job that calls a reusable workflow (`uses:`) cannot set either; the called workflow's own jobs do.
  *
  * Usage: node scripts/check-workflows.ts [workflow folder ...] (default .github/workflows).
- * The private main repo runs it on its own, the console repo's and this repo's folders.
+ * The private deployment repository passes its release workflow directory explicitly.
  */
 import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";

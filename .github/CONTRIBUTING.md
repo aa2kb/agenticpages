@@ -48,18 +48,17 @@ pnpm install --frozen-lockfile
 
 ## Project checks
 
-Run these checks locally from the repository root before you open a pull request.
+Run these checks locally from the repository root before you open a pull request. This repository has no GitHub Actions workflows.
 
 ```sh
 pnpm check:root
-pnpm check:workflows
 ./scripts/check-no-paid-ui.sh
 pnpm typecheck
 pnpm test
 pnpm gen:cli-docs --check
 ```
 
-`pnpm check:root` checks the repository layout. The public file check (`./scripts/check-no-paid-ui.sh`) flags paid UI source, source maps in the compiled console and possible secrets.
+`pnpm check:root` checks the repository layout and rejects workflow files. The public file check (`./scripts/check-no-paid-ui.sh`) flags paid UI source, source maps in the compiled console and possible secrets.
 
 ## Pull request guidelines
 
