@@ -3,7 +3,7 @@ import { and, eq, gt, lt } from "drizzle-orm";
 import { apiKeys, frameTickets, readers, sessions, type Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { sha256Hex, encryptText, decryptText } from "../helpers/hash";
-import { randomSecret } from "../helpers/ids";
+import { fromBase64Url, randomSecret, toBase64Url } from "../helpers/ids";
 import { atLeast, pageRole } from "../services/permissions";
 import type { Bindings } from "../types";
 import { workspaceViewerUrl } from "../services/subdomains";
@@ -52,7 +52,9 @@ type Handoff = Omit<Grant, "t"> & { t: "paused-frame"; target: string; client: s
 
 async function pausedEntry(key: string, request: Request, ticket: string, site: Site) {
   try {
-    const row = JSON.parse(await decryptText(key, ticket)) as Handoff;
+    if (!/^[A-Za-z0-9_-]+$/.test(ticket)) return null;
+    const envelope = new TextDecoder().decode(fromBase64Url(ticket));
+    const row = JSON.parse(await decryptText(key, envelope)) as Handoff;
     if (row.t === "paused-frame" && row.sid === site.id && row.ep === site.viewerEpoch &&
         row.exp > Date.now() && row.client === await clientTag(request)) return row;
   } catch { /* Invalid handoffs have the same response as unknown tickets. */ }
@@ -78,7 +80,9 @@ export async function frameEntry(
       t: "paused-frame", sid: site.id, ep: site.viewerEpoch, parent, email, credential,
       target: cleanPath(path), exp: Date.now() + 15_000, client: await clientTag(request),
     };
-    const ticket = await encryptText(env.TOKEN_ENCRYPTION_KEY, JSON.stringify(data));
+    // The console only accepts a single opaque base64url component, just like a writable ticket.
+    const envelope = await encryptText(env.TOKEN_ENCRYPTION_KEY, JSON.stringify(data));
+    const ticket = toBase64Url(new TextEncoder().encode(envelope));
     return "https://" + site.subdomain + ".source." + env.BASE_DOMAIN + "/__ap/start?t=" + encodeURIComponent(ticket);
   }
   const ticket = randomSecret(32);
