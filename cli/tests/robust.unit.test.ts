@@ -69,6 +69,21 @@ describe("retries", () => {
     return { api, calls, waits, notes };
   }
 
+  it("immediately reports maintenance even on idempotent writes", async () => {
+    let calls = 0;
+    const message = "AgenticPages is temporarily read-only for maintenance.";
+    const api = createApi({
+      now: Date.now,
+      sleep: async () => { throw new Error("Unexpected retry"); },
+      fetch: (async () => {
+        calls++;
+        return Response.json({ error: { code: "read_only", message } }, { status: 503, headers: { "Retry-After": "60" } });
+      }) as typeof fetch,
+    }, "https://api.test", "ap_k");
+    await expect(api.request("POST", "/api/api-keys", { json: {} })).rejects.toMatchObject({ status: 503, message, code: "read_only" });
+    expect(calls).toBe(1);
+  });
+
   it("retries 429 on any method and honours Retry-After", async () => {
     const f = fake([{ status: 429, headers: { "retry-after": "2" } }, 200]);
     expect(await f.api.request("POST", "/api/sites", { json: {} })).toEqual({ ok: true });
