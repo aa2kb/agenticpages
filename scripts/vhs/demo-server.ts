@@ -1,6 +1,6 @@
 /**
  * A throwaway AgenticPages server for recording the README terminal demo. It runs the real API and site server
- * in-process with the test bindings (in-memory D1, R2 in a Map, email recorded, never sent), so the demo shows real
+ * in-process with the test bindings (local PostgreSQL, R2 in a Map, email recorded, never sent), so the demo shows real
  * output without touching any live deployment. Started by render.sh; never deployed.
  *
  * Usage: node demo-server.mjs <port> <key-file>

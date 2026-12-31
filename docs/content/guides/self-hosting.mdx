@@ -3,14 +3,14 @@ title: "Self-hosting"
 description: "Run AgenticPages on your own Cloudflare account: the Cloudflare pieces, Worker bindings, settings, secrets and the compiled console."
 ---
 
-AgenticPages runs entirely on Cloudflare. You deploy one Worker that serves the API, the MCP server and every site, and you serve the compiled console as static files.
+AgenticPages stores metadata in PostgreSQL and site files in R2. One Cloudflare Worker serves the API, MCP and published sites. Serve the compiled console as static files.\n\n**Breaking change for existing D1 installations.** Read [Upgrade from D1](#upgrade-from-d1) before deploying.
 
 ## What you need
 
 | Piece | Used for |
 | --- | --- |
 | Workers | The API, the MCP server and the site server (one Worker) |
-| D1 | Sites, versions, files, keys, domains and viewers |
+| PostgreSQL 18 and Hyperdrive | Sites, versions, files, keys, domains and viewers |
 | R2 | The site files |
 | Workers Analytics Engine | Per-site visits |
 | Email Service | One-time codes for gated and private sites |
@@ -26,11 +26,43 @@ The repository does not ship a ready-made deploy configuration yet, so you set u
 
 Remove `backend/pages/` before you build your Worker. Those files render the hosted documentation at agenticpages.dev/docs and build on a private repository; your Worker does not need them.
 
+## Prepare PostgreSQL
+
+Use an empty database with a dedicated migration role. From the repository root, run `pnpm install --frozen-lockfile`. Set `POSTGRES_DATABASE` to the database name. Inject `POSTGRES_MIGRATION_URL` into the migration process from your secret manager. Use a direct PostgreSQL URL on port 5432 with `sslmode=verify-full` and a certificate trusted by the host. Keep the URL out of shell history, logs, Worker settings and builds.
+
+For a **new installation** or later schema updates, run the following command before deploying. It checks the database name and the migration history. A repeat run applies zero migrations.
+
+```sh
+node backend/db/migrate.mjs --self-hosted
+```
+
+Create a Hyperdrive connection for the Worker using a runtime database role with access to the application tables and sequences. Disable query caching. Replace the placeholder Hyperdrive ID in `backend/void.config.ts` and configure your own bucket, routes, domain and account settings. Confirm the generated Worker configuration has one `HYPERDRIVE` binding and no `DB` or `d1_databases` binding. Only the backend needs database access.
+
+## Upgrade from D1
+
+Use the last D1 release to finish any pending D1 migrations. The importer expects its 34 application tables. Keep the existing R2 bucket, encryption key, authentication settings and site URLs. Make a backup and rehearse with an isolated database first. Use a fresh empty PostgreSQL database for the final import. Do not run the fresh installation command first.
+
+1. Record the writable D1 version. Set `AP_READ_ONLY=1` on that Worker, stop other writers and allow in-flight requests to finish. Confirm `GET /api/health` succeeds with `X-AP-Read-Only: 1` and a POST to that path returns `503` with `Retry-After`.
+2. Export the D1 schema and data to a private directory, outside the repository. Treat the export as sensitive. Use the SQLite CLI to create a fresh local database from your own trusted export. The importer reads one table at a time into memory, so allow room for the largest table and its comparison copy.
+3. Set the two migration variables as above and run the importer once. Replace `database-name` with your D1 database name. Use new filenames for each attempt.
+
+```sh
+umask 077
+wrangler d1 export database-name --remote --output="$HOME/pages-backup.sql"
+sqlite3 -bail "$HOME/pages-snapshot.sqlite" < "$HOME/pages-backup.sql"
+node backend/db/migrate.mjs --self-hosted --from-sqlite "$HOME/pages-snapshot.sqlite"
+```
+
+The transaction loads related tables in dependency order before enabling personal-drive triggers. It verifies row counts and SHA-256 checksums, continues the analytics sequence and records the PostgreSQL migrations. An unexpected schema, a populated destination or a comparison failure stops the import. Keep a committed copy intact for investigation if a later check fails.
+
+4. Deploy the PostgreSQL Worker with `AP_READ_ONLY=1`. Verify the database health, existing sign-ins, CLI reads and a published site. While both versions are read-only, you can return to the previous D1 Worker and then reopen writes there.
+5. When checks pass, set `AP_READ_ONLY=0` on the PostgreSQL Worker. As soon as you send this command, keep all recovery on PostgreSQL. D1 can now be stale. Verify a new write and read it back, then check any delayed webhook deliveries. Keep backups protected under your retention policy.
+
 ## Bindings
 
 | Binding | Type | Used for |
 | --- | --- | --- |
-| `DB` | D1 database | All metadata |
+| `HYPERDRIVE` | Hyperdrive connection to PostgreSQL | All metadata |
 | `SITES` | R2 bucket | Site files, stored once per site by their SHA-256 hash |
 | `HITS` | Analytics Engine dataset | Per-site visits |
 | `EMAIL` | Send email | One-time codes |

@@ -95,10 +95,10 @@ flowchart LR
   agent["AI agent (MCP)"] --> api
   cli["CLI"] --> api
   you["Console"] --> api
-  api["Worker: API"] -->|metadata| d1[("D1")]
+  api["Worker: API"] -->|metadata| pg[("PostgreSQL via Hyperdrive")]
   api -->|files by SHA-256| r2[("R2")]
   visitor["Visitor"] --> site["Worker: site server<br/>name.agenticpages.dev or your domain"]
-  site --> d1
+  site --> pg
   site --> r2
   site -->|visits| ae[("Analytics Engine")]
 ```
@@ -107,12 +107,14 @@ One Cloudflare Worker answers every host. The apex and `app.` serve the API, doc
 
 ## Self-hosting
 
-AgenticPages runs on Cloudflare. A deployment needs:
+**Breaking change for D1 installations.** The Worker now requires PostgreSQL through Hyperdrive. Follow the [upgrade steps](docs/content/guides/self-hosting.mdx#upgrade-from-d1) before deploying over a D1 installation. Existing R2 files stay in place.
+
+A deployment needs the following services.
 
 | Piece | Used for |
 | --- | --- |
 | Workers | The API, the MCP server and the site server (one Worker) |
-| D1 | Sites, versions, files, keys, domains and viewers |
+| PostgreSQL 18 and Hyperdrive | Sites, versions, files, keys, domains and viewers |
 | R2 | The site files |
 | Workers Analytics Engine | Per-site visits |
 | Email Service | One-time codes for gated and private sites |

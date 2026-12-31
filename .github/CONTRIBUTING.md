@@ -22,7 +22,7 @@ Before you start on something large, open an issue so we can agree on the approa
 
 ## Set up
 
-You need Git, Node 24.22 or newer (or Node 26.12 or newer) and pnpm 12.29, the version in `packageManager`. Clone the repository:
+You need Git, Node 24.22 or newer (or Node 26.12 or newer) and pnpm 12.29, the version in `packageManager`. Install PostgreSQL 18 for the tests. Put its tools on PATH or point `PGBIN` at the directory containing `initdb` and `pg_ctl`. The tests start and stop an isolated cluster on loopback port 5485. Clone the repository.
 
 ```sh
 git clone https://github.com/aa2kb/agenticpages.git
@@ -39,7 +39,7 @@ pnpm install --frozen-lockfile
 
 | Path | What it holds |
 | --- | --- |
-| `backend/` | The Worker: the API (Hono with OpenAPI), the site server, viewer access, the MCP server and agent files (`lib/`, `routes/`, `middleware/`, `crons/`), the database schema and migrations (`db/`) and the tests, including the in-memory D1 harness (`tests/`) |
+| `backend/` | The Worker: the API (Hono with OpenAPI), the site server, viewer access, the MCP server and agent files (`lib/`, `routes/`, `middleware/`, `crons/`), the database schema and migrations (`db/`) and the tests, including the temporary PostgreSQL 18 cluster (`tests/`) |
 | `frontend/` | The compiled console, published by each production release |
 | `cli/` | The `agenticpages` CLI: no dependencies, Node 20 or newer |
 | `docs/` | The docs content (guides and the generated CLI reference) |

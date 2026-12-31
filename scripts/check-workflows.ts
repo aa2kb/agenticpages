@@ -11,7 +11,7 @@
  * Usage: node scripts/check-workflows.ts [workflow folder ...] (default .github/workflows).
  * The private main repo runs it on its own, the console repo's and this repo's folders.
  */
-import { readdirSync, readFileSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
@@ -92,6 +92,7 @@ export function checkFolders(folders: string[]): { files: number; problems: stri
   const problems: string[] = [];
   let files = 0;
   for (const folder of folders) {
+    if (!existsSync(folder)) continue;
     for (const name of readdirSync(folder).filter((file) => /\.ya?ml$/.test(file)).sort()) {
       files++;
       const path = join(folder, name);
@@ -109,6 +110,7 @@ export function parseArgs(args: string[]): string[] {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { files, problems } = checkFolders(parseArgs(process.argv.slice(2)));
+  if (process.argv.length === 2 && files) problems.push("This repository must have no workflow files.");
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     console.error("See the rules at the top of scripts/check-workflows.ts.");
