@@ -1,10 +1,10 @@
-import { disableAccount } from "../services/account-access";
+import { applyEvent } from "../services/clerk-sync";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { defineOp, jsonResponse } from "../helpers/openapi";
 import { HttpError, badRequest } from "../helpers/errors";
 import { OkSchema } from "../helpers/schemas";
-import { upsertUser } from "../services/users";
+import { bodyLimit } from "hono/body-limit";
 import type { AppEnv } from "../types";
 
 const clerkWebhook = defineOp({
@@ -20,26 +20,37 @@ const clerkWebhook = defineOp({
 });
 
 export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
+  api.use("/api/webhooks/clerk", bodyLimit({ maxSize: 256 * 1024, onError: () => {
+    throw new HttpError(413, "payload_too_large", "Account event too large");
+  } }));
   api.openapi(clerkWebhook, async (c) => {
-    if (!c.env.CLERK_WEBHOOK_SIGNING_SECRET) throw new HttpError(503, "not_configured", "Webhook signing secret is not set");
+    const destination = new URL(c.req.url);
+    if (destination.protocol !== "https:" || destination.origin !== new URL(c.env.APP_URL).origin) {
+      throw badRequest("Invalid delivery address", "invalid_destination");
+    }
+    const { CLERK_WEBHOOK_SIGNING_SECRET: signingSecret, CLERK_INSTANCE_ID: instance } = c.env;
+    if (!signingSecret || !instance) throw new HttpError(503, "not_configured", "Account synchronization unavailable");
     let event;
     try {
-      event = await verifyWebhook(c.req.raw, { signingSecret: c.env.CLERK_WEBHOOK_SIGNING_SECRET });
+      event = await verifyWebhook(c.req.raw, { signingSecret });
     } catch {
       throw badRequest("Invalid webhook signature", "invalid_signature");
     }
-    const db = c.get("db");
-    if (event.type === "user.deleted") {
-      if (event.data.id) await disableAccount(db, event.data.id, "deleted");
-    } else if (event.type === "user.created" || event.type === "user.updated") {
-      const d = event.data;
-      if (d.banned) {
-        await disableAccount(db, d.id, "banned");
-        return c.json({ ok: true as const }, 200);
-      }
-      const email = d.email_addresses?.find((e) => e.id === d.primary_email_address_id)?.email_address ?? d.email_addresses?.[0]?.email_address;
-      if (email) await upsertUser(db, c.env, { clerkId: d.id, email, firstName: d.first_name, lastName: d.last_name, imageUrl: d.image_url });
+    const delivery = c.req.header("svix-id") ?? "";
+    const id = /^[A-Za-z0-9_-]{1,100}$/.test(delivery) ? delivery : "invalid";
+    const type = ["user.created", "user.updated", "user.deleted"].includes(event.type) ? event.type : "other";
+    if (event.instance_id !== instance) {
+      console.warn("Clerk delivery", { type, id, result: "wrong_instance" });
+      throw badRequest("Unexpected account provider", "wrong_instance");
     }
-    return c.json({ ok: true as const }, 200);
+    try {
+      const result = await applyEvent(c.get("db"), c.env, type, event.data as { id?: string }, event.timestamp);
+      console.log("Clerk delivery", { type, id, result });
+      return c.json({ ok: true as const }, 200);
+    } catch (error) {
+      console.warn("Clerk delivery", { type, id, result: "failed" });
+      if (error instanceof HttpError) throw error;
+      throw new HttpError(503, "sync_unavailable", "Account update unavailable");
+    }
   });
 }

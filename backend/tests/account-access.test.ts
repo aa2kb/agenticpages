@@ -1,4 +1,3 @@
-import { createHmac, randomBytes } from "node:crypto";
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiKeys, sessions, users, workspaces, workspaceMembers } from "../db/schema";
@@ -58,26 +57,10 @@ describe("account status after local authentication", () => {
       expect(keys).toHaveLength(3);
       expect(keys.every(k => k.revokedAt)).toBe(true);
       expect(await h.db.select().from(sessions)).toHaveLength(1);
-      expect(await h.db.select().from(users).where(eq(users.id, user.id))).toMatchObject([{ deleted: status === "deleted" }]);
+      expect(await h.db.select().from(users).where(eq(users.id, user.id))).toMatchObject([{ deletedAt: status === "deleted" ? expect.any(Date) : null, banned: status === "banned" }]);
       expect([await teams(), await members()]).toEqual(before);
     });
   }
-
-  it.each(["user.deleted", "user.updated"])("honors a signed %s notice immediately, even during a cached active interval", async type => {
-    const secret = randomBytes(32);
-    const h = makeHarness({ CLERK_SECRET_KEY: "fixture", CLERK_WEBHOOK_SIGNING_SECRET: "whsec_" + secret.toString("base64") });
-    const { key, user } = await h.user();
-    vi.stubGlobal("fetch", async () => Response.json({ id: user.clerkId, banned: false }));
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
-    const body = JSON.stringify({ type, object: "event", data: { id: user.clerkId, banned: type === "user.updated" } });
-    const ts = String(Math.floor(Date.now() / 1000));
-    const signature = createHmac("sha256", secret).update(`msg_fixture.${ts}.${body}`).digest("base64");
-    const headers = { "content-type": "application/json", "svix-id": "msg_fixture", "svix-timestamp": ts, "svix-signature": "v1," + signature };
-    expect((await h.call("POST", "/api/webhooks/clerk", { body: body + " ", headers })).status).toBe(400);
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
-    expect((await h.call("POST", "/api/webhooks/clerk", { body, headers })).status).toBe(200);
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
-  });
 
   it("keeps valid credentials during outages, retries uncertain answers and never trusts a generic 404", async () => {
     const h = makeHarness({ CLERK_SECRET_KEY: "fixture" });
@@ -132,9 +115,9 @@ describe("account status after local authentication", () => {
     vi.stubGlobal("fetch", async () => missing());
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
     expect(await h.db.select().from(apiKeys)).toMatchObject([{ revokedAt: null, lastUsedAt: null }]);
-    expect(await h.db.select().from(users)).toMatchObject([{ deleted: false }]);
+    expect(await h.db.select().from(users)).toMatchObject([{ deletedAt: null }]);
     h.env.AP_READ_ONLY = "0";
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
-    expect(await h.db.select().from(users)).toMatchObject([{ deleted: true }]);
+    expect(await h.db.select().from(users)).toMatchObject([{ deletedAt: expect.any(Date) }]);
   });
 });

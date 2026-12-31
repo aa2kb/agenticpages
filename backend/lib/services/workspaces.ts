@@ -1,7 +1,7 @@
 import { maintenance, paused } from "../helpers/read-only";
 /** Workspaces, members and the activity feed (docs/features/team-workspaces.md). */
 import { z } from "@hono/zod-openapi";
-import { and, asc, eq, isNull } from "drizzle-orm";
+import { and, asc, eq, isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 import { activity, users, workspaceMembers, workspaces, type User, type Workspace, type WorkspaceMember } from "../../db/schema";
 import type { Db } from "../helpers/db";
@@ -190,11 +190,15 @@ export async function logActivity(db: Db, workspaceId: string | null | undefined
   await db.insert(activity).values({ id: newId("ac"), workspaceId, actorEmail, action, targetType: targetType ?? null, targetId: targetId ?? null, targetName: targetName ?? null });
 }
 
+// Keep invitations, hide former identities, and leave historical membership rows intact.
+export const visibleMember = sql`NOT EXISTS (SELECT 1 FROM users AS former
+  WHERE former.id = ${workspaceMembers.userId} AND former.deleted_at IS NOT NULL)`;
+
 export async function membersOf(db: Db, workspaceId: string) {
   return db
     .select({ member: workspaceMembers, user: users })
     .from(workspaceMembers)
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(eq(workspaceMembers.workspaceId, workspaceId))
+    .where(and(visibleMember, eq(workspaceMembers.workspaceId, workspaceId)))
     .orderBy(asc(workspaceMembers.createdAt));
 }

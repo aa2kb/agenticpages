@@ -1,3 +1,4 @@
+import { visibleMember } from "../services/workspaces";
 import { rows as selectRows } from "../helpers/db";
 /**
  * The Pages directory, folders and drives, stars and the dashboard (docs/features/team-workspaces.md).
@@ -337,7 +338,7 @@ async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
   const ids = values(rows.map((f) => f.id));
   const [owners, mc, pc, st] = await Promise.all([
     usersById(db, rows.map((f) => f.ownerId)),
-    db.select({ id: folderMembers.folderId, n: count() }).from(folderMembers)
+    db.select({ id: folderMembers.folderId, n: count() }).from(folderMembers).innerJoin(users, and(eq(users.id, folderMembers.userId), isNull(users.deletedAt)))
       .where(sql`${folderMembers.folderId} in ${ids}`).groupBy(folderMembers.folderId),
     db.select({ id: sites.folderId, n: count() }).from(sites)
       .where(and(eq(sites.workspaceId, ctx.workspace!.id), sql`${sites.folderId} in ${ids}`, eq(sites.status, "active"), isNull(sites.archivedAt))).groupBy(sites.folderId),
@@ -417,7 +418,7 @@ async function loadFolder(c: Context<AppEnv>, id: string, min: PageRole) {
 }
 
 async function folderMemberRows(db: Db, folderId: string) {
-  const rows = await db.select({ m: folderMembers, u: users }).from(folderMembers).innerJoin(users, eq(users.id, folderMembers.userId)).where(eq(folderMembers.folderId, folderId));
+  const rows = await db.select({ m: folderMembers, u: users }).from(folderMembers).innerJoin(users, and(eq(users.id, folderMembers.userId), isNull(users.deletedAt))).where(eq(folderMembers.folderId, folderId));
   return rows.map(({ m, u }) => ({ id: m.id, userId: u.id, email: u.email, name: displayName(u), imageUrl: u.profileImageUrl, role: m.role, createdAt: m.createdAt.toISOString() }));
 }
 
@@ -550,7 +551,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
             row_number() OVER (PARTITION BY fm.folder_id ORDER BY fm.created_at, fm.user_id) AS position
           FROM folder_members fm
           JOIN folders d ON d.id = fm.folder_id AND d.workspace_id = ${ws.workspace.id} AND d.personal = 0
-          JOIN users u ON u.id = fm.user_id AND u.deleted = 0 AND u.id <> d.owner_id
+          JOIN users u ON u.id = fm.user_id AND u.deleted_at IS NULL AND u.id <> d.owner_id
           WHERE fm.folder_id IN (SELECT value FROM jsonb_array_elements_text(${ids}))
             AND EXISTS (SELECT 1 FROM workspace_members wm WHERE wm.workspace_id = d.workspace_id
               AND wm.user_id = fm.user_id AND wm.status = 'active')
@@ -595,7 +596,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const starredIds = new Set(starredRows.map((s) => `${s.itemType}:${s.itemId}`));
     const sharedToMe = (s: Site) => s.ownerId !== user.id && (ctx.shareRoles.has(s.id) || (s.folderId ? folderRole(ctx, s.folderId) !== "none" && !allFolders.find((f) => f.id === s.folderId && f.ownerId === user.id) : false));
     const myShareCount = new Set((await db.select({ id: siteShares.siteId }).from(siteShares).innerJoin(sites, eq(sites.id, siteShares.siteId)).where(and(eq(sites.workspaceId, ws.workspace.id), eq(sites.ownerId, user.id)))).map((r) => r.id));
-    const folderHasMembers = new Set((await db.select({ id: folderMembers.folderId }).from(folderMembers).innerJoin(folders, eq(folders.id, folderMembers.folderId)).where(eq(folders.workspaceId, ws.workspace.id))).map((r) => r.id));
+    const folderHasMembers = new Set((await db.select({ id: folderMembers.folderId }).from(folderMembers).innerJoin(users, and(eq(users.id, folderMembers.userId), isNull(users.deletedAt))).innerJoin(folders, eq(folders.id, folderMembers.folderId)).where(eq(folders.workspaceId, ws.workspace.id))).map((r) => r.id));
 
     let fRows: Folder[] = [];
     let pRows = allPages.filter((r) => !r.site.archivedAt);
@@ -760,7 +761,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
     const [m] = await db
       .select({ userId: workspaceMembers.userId })
       .from(workspaceMembers)
-      .where(and(eq(workspaceMembers.workspaceId, folder.workspaceId), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active")))
+      .where(and(visibleMember, eq(workspaceMembers.workspaceId, folder.workspaceId), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active")))
       .limit(1);
     if (!m?.userId) throw badRequest(`${email} isn't a member of this workspace. Invite them to the workspace first, or share single pages with them.`, "not_a_member");
     if (m.userId === folder.ownerId) throw conflict(`${email} owns this ${folder.kind}`, "already_member");

@@ -1,3 +1,4 @@
+import { visibleMember } from "../services/workspaces";
 /**
  * Workspace insights for admins: Visitors (people outside the team who were invited to, opened or commented on
  * pages) and Analytics (views, readers, people and comments). Plus one page's numbers for its editors.
@@ -144,7 +145,7 @@ async function teamEmails(db: Db, workspaceId: string) {
     .select({ member: workspaceMembers, user: users })
     .from(workspaceMembers)
     .leftJoin(users, eq(users.id, workspaceMembers.userId))
-    .where(eq(workspaceMembers.workspaceId, workspaceId));
+    .where(and(visibleMember, eq(workspaceMembers.workspaceId, workspaceId)));
   return rows;
 }
 
@@ -205,7 +206,7 @@ async function visitorRows(db: Db, env: AppEnv["Bindings"], workspaceId: string,
     const batch = emails.slice(i, i + 90);
     const [guests, accounts] = await Promise.all([
       db.select({ email: readers.email, name: readers.name }).from(readers).where(inArray(readers.email, batch)),
-      db.select().from(users).where(inArray(users.email, batch)),
+      db.select().from(users).where(and(isNull(users.deletedAt), inArray(users.email, batch))),
     ]);
     for (const r of guests) names.set(r.email, r.name);
     for (const u of accounts) names.set(u.email.toLowerCase(), displayName(u) ?? names.get(u.email.toLowerCase()) ?? null);
@@ -462,9 +463,9 @@ async function recentReaders(db: Db, site: Site, limit: number, resume?: ReaderP
   const emails = visits.map(v => v.email);
   const [guests, accounts, members] = await Promise.all([
     db.select({ email: readers.email, name: readers.name }).from(readers).where(inArray(readers.email, emails)),
-    db.select({ email: users.email, firstName: users.firstName, lastName: users.lastName }).from(users).where(inArray(users.email, emails)),
+    db.select({ email: users.email, firstName: users.firstName, lastName: users.lastName }).from(users).where(and(isNull(users.deletedAt), inArray(users.email, emails))),
     site.workspaceId ? db.select({ email: workspaceMembers.email }).from(workspaceMembers)
-      .where(and(eq(workspaceMembers.workspaceId, site.workspaceId), inArray(workspaceMembers.email, emails))) : [],
+      .where(and(visibleMember, eq(workspaceMembers.workspaceId, site.workspaceId), inArray(workspaceMembers.email, emails))) : [],
   ]);
   const names = new Map(guests.map(r => [r.email, r.name]));
   for (const account of accounts) names.set(account.email.toLowerCase(), displayName(account));

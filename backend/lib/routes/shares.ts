@@ -1,3 +1,4 @@
+import { visibleMember } from "../services/workspaces";
 import { rows as selectRows } from "../helpers/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
@@ -138,7 +139,7 @@ async function invite(c: Context<AppEnv>, site: Site, email: string, role: "view
     if (!ws) throw forbidden();
     if (ws.analyticsEnabled && site.analyticsEnabled) tracking = ws.detailedAnalytics ? "detailed" : "basic";
     if (!ws.clientAccess) {
-      const [member] = await db.select({ id: workspaceMembers.id }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active"))).limit(1);
+      const [member] = await db.select({ id: workspaceMembers.id }).from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, email), eq(workspaceMembers.status, "active"))).limit(1);
       const sameDomain = ws.domainVerifiedAt && ws.domain === emailDomain(email);
       if (!member && !sameDomain) throw forbidden(`Client access is off in this workspace: only members${ws.domainVerifiedAt ? ` and @${ws.domain} addresses` : ""} can be invited`);
     }

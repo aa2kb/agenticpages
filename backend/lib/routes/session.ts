@@ -1,11 +1,11 @@
-import { disableAccount } from "../services/account-access";
-import { verifyToken, createClerkClient } from "@clerk/backend";
+import { lockSubject, readClerkUser } from "../services/clerk-sync";
+import { verifyToken } from "@clerk/backend";
 import { eq } from "drizzle-orm";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { sessions } from "../../db/schema";
 import { defineOp, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { HttpError, badRequest, unauthorized } from "../helpers/errors";
+import { HttpError, unauthorized } from "../helpers/errors";
 import { randomSecret } from "../helpers/ids";
 import { sha256Hex } from "../helpers/hash";
 import { clientIp, limitRequest } from "../helpers/ratelimit";
@@ -79,18 +79,20 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
     } catch {
       throw unauthorized("Your sign-in expired. Sign in again");
     }
-    const clerk = createClerkClient({ secretKey: c.env.CLERK_SECRET_KEY });
-    const cu = await clerk.users.getUser(clerkId);
-    if (cu.banned) {
-      await disableAccount(db, clerkId, "banned");
-      throw unauthorized("This account cannot sign in");
-    }
-    const email = cu.emailAddresses.find((e) => e.id === cu.primaryEmailAddressId)?.emailAddress ?? cu.emailAddresses[0]?.emailAddress;
-    if (!email) throw badRequest("Your account has no email address", "no_email");
-    const user = await upsertUser(db, c.env, { clerkId, email, firstName: cu.firstName, lastName: cu.lastName, imageUrl: cu.imageUrl });
-    if (user.deleted) throw unauthorized("This account cannot sign in");
+    const secret = c.env.CLERK_SECRET_KEY;
     const value = randomSecret(32);
-    await db.insert(sessions).values({ id: await sha256Hex(value), userId: user.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) });
+    const id = await sha256Hex(value);
+    const user = await db.transaction(async tx => {
+      await lockSubject(tx, clerkId);
+      const identity = await readClerkUser(secret, clerkId);
+      if (!identity) return null;
+      const account = await upsertUser(tx, c.env, identity);
+      // Commit an observed ban and its revocations even when sign-in fails.
+      if (account.deletedAt || account.banned || identity.banned) return null;
+      await tx.insert(sessions).values({ id, userId: account.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) });
+      return account;
+    });
+    if (!user) throw unauthorized("This account cannot sign in");
     setCookie(c, sessionCookieName(c.env.APP_URL), value, {
       httpOnly: true,
       secure: c.env.APP_URL.startsWith("https:"),

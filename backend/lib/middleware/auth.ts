@@ -105,6 +105,9 @@ const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
 /** Reads who is calling. Runs for every /api request; sets `user` when the caller is known. */
 export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {
   const path = c.req.path;
+  // Signed deliveries have their own authentication. Ignore any ambient cookie
+  // or key so nothing can write usage, idempotency or rate data before verification.
+  if (path === "/api/webhooks/clerk" && c.req.method === "POST") return next();
   if (path.startsWith("/api/") && path !== "/api/reader/open.gif") {
     const viaKey = await userFromApiKey(c);
     if (!viaKey && (await userFromSession(c)) && !SAFE.has(c.req.method)) assertSameOrigin(c);

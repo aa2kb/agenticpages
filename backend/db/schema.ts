@@ -34,11 +34,17 @@ export const users = pgTable(
     isAdmin: flag("is_admin").notNull().default(sql`0`),
     /** The workspace the console and CLI use when none is named (`current`). */
     currentWorkspaceId: text("current_workspace_id"),
-    deleted: flag("deleted").notNull().default(sql`0`),
+    // Transitional shadow for Workers built before timestamped deletion.
+    legacyDeleted: flag("deleted").notNull().default(sql`0`),
+    deletedAt: epoch("deleted_at"),
+    clerkUpdatedAt: epoch("clerk_updated_at"),
+    banned: flag("banned").notNull().default(sql`0`),
+    locked: flag("locked").notNull().default(sql`0`),
     createdAt: createdAt(),
     updatedAt: updatedAt(),
   },
-  (t) => [uniqueIndex("users_clerk_id_idx").on(t.clerkId), index("users_email_idx").on(t.email)],
+  (t) => [uniqueIndex("users_clerk_id_idx").on(t.clerkId), index("users_email_idx").on(t.email),
+    uniqueIndex("users_active_email_idx").on(sql`lower(${t.email})`).where(sql`${t.deletedAt} IS NULL`)],
 );
 
 /** Console sessions (cookie `__Host-ap_session`). Only the SHA-256 of the cookie value is stored. */

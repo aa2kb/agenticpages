@@ -9,6 +9,7 @@ export default defineEnv({
   AP_READ_ONLY: string().optional(),
   /** Clerk secret key: verifies the sign-in exchange and the webhook user sync (docs/decisions/auth-session.md). */
   CLERK_SECRET_KEY: string().optional(),
+  CLERK_INSTANCE_ID: string().optional(),
   /** Clerk webhook signing secret (Svix) for user sync. */
   CLERK_WEBHOOK_SIGNING_SECRET: string().optional(),
   /** 32-byte base64 key: encrypts one-time device-flow keys and signs viewer cookies. */

@@ -80,11 +80,18 @@ The transaction loads related tables in dependency order before enabling persona
 | `EMAIL_FROM` | The sender address for one-time codes |
 | `EMAIL_MONTHLY_CAP` | A monthly limit on emails sent |
 | `ADMIN_EMAILS` | Comma-separated emails of the people who become admins |
+| `CLERK_INSTANCE_ID` | The Clerk instance ID for this deployment (`ins_…`) |
 | `CLERK_AUTHORIZED_PARTIES` | Comma-separated origins that Clerk sign-ins are accepted from |
 | `CLERK_PUBLISHABLE_KEY` | The public Clerk key. The console reads it from `/config.json` |
 | `CF_ACCOUNT_ID` | Your Cloudflare account, for analytics and custom domains |
 | `CF_ZONE_ID` | The zone of your base domain |
 | `SAAS_CNAME_TARGET` | The name that customer domains point to |
+
+## Sync accounts with Clerk
+
+In the Clerk dashboard for this instance, create a webhook for `user.created`, `user.updated` and `user.deleted` at the HTTPS address of `/api/webhooks/clerk` on your app host. Set the endpoint signing secret on the backend only. The endpoint returns 503 until configured and rejects unsigned deliveries with 400. Use a separate endpoint and signing secret for each environment.
+
+Deploy the backend scheduled handler with the daily `17 2 * * *` UTC trigger to reconcile missed changes. A deletion leaves the account and its memberships in PostgreSQL for history. A ban or deletion revokes outstanding credentials. Unbanned users must sign in again and create new keys.
 
 ## Secrets
 

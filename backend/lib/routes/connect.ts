@@ -1,4 +1,4 @@
-import { hasAccountAccess } from "../services/account-access";
+import { hasAccountAccess, whileActive } from "../services/account-access";
 import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { apiKeys, apps, connectCodes, deviceSessions, users } from "../../db/schema";
@@ -188,7 +188,9 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
     const app = await findApp(db, c.req.valid("json").appId);
     if (!app) throw notFound("Unknown app");
     const code = randomSecret(24);
-    await db.insert(connectCodes).values({ id: newId("cc"), codeHash: await sha256Hex(code), appRowId: app.id, userId: c.get("user").id, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+    await whileActive(db, c.get("user").id, async db => {
+      await db.insert(connectCodes).values({ id: newId("cc"), codeHash: await sha256Hex(code), appRowId: app.id, userId: c.get("user").id, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+    });
     const redirect = new URL(app.callbackUrl);
     redirect.searchParams.set("code", code);
     return c.json({ code, callbackUrl: app.callbackUrl, redirectUrl: redirect.toString() }, 200);
@@ -275,13 +277,16 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
       return c.json({ ok: true as const }, 200);
     }
     if (!c.env.TOKEN_ENCRYPTION_KEY) throw new HttpError(503, "not_configured", "Connecting tools isn't configured on this server");
-    const { secret } = await issueKey(db, user.id, session.clientName, "device");
-    const [updated] = await db
-      .update(deviceSessions)
-      .set({ status: "approved", userId: user.id, keyCipher: await encryptText(c.env.TOKEN_ENCRYPTION_KEY, secret) })
-      .where(and(eq(deviceSessions.id, session.id), eq(deviceSessions.status, "pending")))
-      .returning({ id: deviceSessions.id });
-    if (!updated) throw badRequest("This request was already answered", "already_answered");
+    const encryptionKey = c.env.TOKEN_ENCRYPTION_KEY;
+    await whileActive(db, user.id, async db => {
+      const { secret } = await issueKey(db, user.id, session.clientName, "device");
+      const [updated] = await db
+        .update(deviceSessions)
+        .set({ status: "approved", userId: user.id, keyCipher: await encryptText(encryptionKey, secret) })
+        .where(and(eq(deviceSessions.id, session.id), eq(deviceSessions.status, "pending")))
+        .returning({ id: deviceSessions.id });
+      if (!updated) throw badRequest("This request was already answered", "already_answered");
+    });
     return c.json({ ok: true as const }, 200);
   });
 

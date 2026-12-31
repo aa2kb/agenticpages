@@ -1,4 +1,4 @@
-import { and, count, desc, eq, like, or } from "drizzle-orm";
+import { and, isNull, count, desc, eq, like, or } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { apiKeys, apps, users, type App } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
@@ -108,7 +108,7 @@ export function registerAdmin(api: OpenAPIHono<AppEnv>) {
 
   api.openapi(listUsers, async (c) => {
     const { page, limit, search } = c.req.valid("query");
-    const where = and(eq(users.deleted, false), search ? or(like(users.email, `%${search.toLowerCase()}%`), like(users.firstName, `%${search}%`), like(users.lastName, `%${search}%`)) : undefined);
+    const where = and(isNull(users.deletedAt), search ? or(like(users.email, `%${search.toLowerCase()}%`), like(users.firstName, `%${search}%`), like(users.lastName, `%${search}%`)) : undefined);
     const db = c.get("db");
     const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(users).where(where);
     const rows = await db.select().from(users).where(where).orderBy(desc(users.createdAt)).limit(limit).offset((page - 1) * limit);
@@ -119,7 +119,7 @@ export function registerAdmin(api: OpenAPIHono<AppEnv>) {
     const { id } = c.req.valid("param");
     const { isAdmin } = c.req.valid("json");
     if (id === c.get("user").id && !isAdmin) throw badRequest("You can't remove your own admin access", "cannot_demote_self");
-    const [row] = await c.get("db").update(users).set({ isAdmin }).where(and(eq(users.id, id), eq(users.deleted, false))).returning();
+    const [row] = await c.get("db").update(users).set({ isAdmin }).where(and(eq(users.id, id), isNull(users.deletedAt))).returning();
     if (!row) throw notFound("No such user");
     return c.json({ user: userView(row) }, 200);
   });

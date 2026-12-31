@@ -15,6 +15,13 @@
       "when": 1798717393548,
       "tag": "0001_personal_drives",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "7",
+      "when": 1798759004076,
+      "tag": "0002_clerk_user_sync",
+      "breakpoints": true
     }
   ]
 }

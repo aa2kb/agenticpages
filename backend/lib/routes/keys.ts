@@ -6,6 +6,7 @@ import { badRequest, notFound } from "../helpers/errors";
 import { newId, randomSecret } from "../helpers/ids";
 import { sha256Hex } from "../helpers/hash";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
+import { whileActive } from "../services/account-access";
 import { API_KEY_PREFIX } from "../middleware/auth";
 import type { Db } from "../helpers/db";
 import type { ApiKey } from "../../db/schema";
@@ -37,17 +38,19 @@ export const keyView = (k: ApiKey, appName: string | null = null) => ({
 
 /** Creates a key and returns it with its secret (shown once). Adds to existing keys, never replaces them. */
 export async function issueKey(db: Db, userId: string, name: string, kind: ApiKey["kind"], appRowId: string | null = null) {
-  const [{ n } = { n: 0 }] = await db
-    .select({ n: sql<number>`count(*)` })
-    .from(apiKeys)
-    .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)));
-  if (n >= MAX_KEYS_PER_USER) throw badRequest(`You can have up to ${MAX_KEYS_PER_USER} API keys. Revoke one first`, "key_limit");
-  const secret = `${API_KEY_PREFIX}${randomSecret(24)}`;
-  const [row] = await db
-    .insert(apiKeys)
-    .values({ id: newId("ak"), userId, name, keyHash: await sha256Hex(secret), keyPrefix: secret.slice(0, 11), kind, appRowId })
-    .returning();
-  return { secret, row: row! };
+  return whileActive(db, userId, async db => {
+    const [{ n } = { n: 0 }] = await db
+      .select({ n: sql<number>`count(*)` })
+      .from(apiKeys)
+      .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)));
+    if (n >= MAX_KEYS_PER_USER) throw badRequest(`You can have up to ${MAX_KEYS_PER_USER} API keys. Revoke one first`, "key_limit");
+    const secret = `${API_KEY_PREFIX}${randomSecret(24)}`;
+    const [row] = await db
+      .insert(apiKeys)
+      .values({ id: newId("ak"), userId, name, keyHash: await sha256Hex(secret), keyPrefix: secret.slice(0, 11), kind, appRowId })
+      .returning();
+    return { secret, row: row! };
+  });
 }
 
 const create = defineOp({

@@ -1,9 +1,10 @@
+import { visibleMember } from "../services/workspaces";
 import { paused } from "../helpers/read-only";
 /**
  * Workspaces: teams, members, invitations, the work domain and the activity feed (docs/features/team-workspaces.md).
  * Paths take a workspace id or `current` (the one the console shows, set with `switchWorkspace`).
  */
-import { and, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
+import { and, isNull, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { activity, sites, users, workspaceMembers, workspaces } from "../../db/schema";
 import { headerColor, headerLogo } from "../helpers/branding";
@@ -168,7 +169,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
       .where(and(eq(workspaceMembers.userId, user.id), eq(workspaceMembers.status, "active")))
       .orderBy(desc(workspaces.personal), workspaces.name);
     const counts = rows.length
-      ? await db.select({ id: workspaceMembers.workspaceId, n: count() }).from(workspaceMembers).where(inArray(workspaceMembers.workspaceId, rows.map((r) => r.workspace.id))).groupBy(workspaceMembers.workspaceId)
+      ? await db.select({ id: workspaceMembers.workspaceId, n: count() }).from(workspaceMembers).where(and(visibleMember, inArray(workspaceMembers.workspaceId, rows.map((r) => r.workspace.id)))).groupBy(workspaceMembers.workspaceId)
       : [];
     const n = new Map(counts.map((r) => [r.id, r.n]));
     const current = user.currentWorkspaceId ?? rows.find((r) => r.workspace.personal)?.workspace.id;
@@ -185,7 +186,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     for (const ws of rows.filter((w) => w.domainVerifiedAt)) {
       const [mine] = await db.select({ id: workspaceMembers.id, status: workspaceMembers.status }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, user.email.toLowerCase()))).limit(1);
       if (mine?.status === "active") continue;
-      const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.status, "active")));
+      const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.status, "active")));
       out.push({ id: ws.id, name: ws.name, domain: ws.domain!, memberCount: n });
     }
     return c.json({ workspaces: out }, 200);
@@ -205,7 +206,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
 
   api.openapi(getWorkspace, async (c) => {
     const a = await resolveWorkspace(c, c.req.valid("param").ws);
-    const [{ n } = { n: 0 }] = await c.get("db").select({ n: count() }).from(workspaceMembers).where(eq(workspaceMembers.workspaceId, a.workspace.id));
+    const [{ n } = { n: 0 }] = await c.get("db").select({ n: count() }).from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.workspaceId, a.workspace.id)));
     return c.json({ workspace: workspaceView(a.workspace, a.role, a.workspace.id === c.get("user").currentWorkspaceId, n) }, 200);
   });
 
@@ -251,6 +252,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     if (!ws || !ws.allowJoin || !ws.domainVerifiedAt || !domain || ws.domain !== domain) throw notFound("No such workspace to join");
     const email = user.email.toLowerCase();
     const [existing] = await db.select().from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.email, email))).limit(1);
+    if (existing?.userId && existing.userId !== user.id) throw conflict("Ask a workspace admin for a new invitation", "membership_changed");
     if (existing) await db.update(workspaceMembers).set({ userId: user.id, status: "active", joinedAt: existing.joinedAt ?? new Date() }).where(eq(workspaceMembers.id, existing.id));
     else await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws.id, userId: user.id, email, role: "member", status: "active", joinedAt: new Date() });
     await db.update(users).set({ currentWorkspaceId: ws.id }).where(eq(users.id, user.id));
@@ -330,7 +332,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const db = c.get("db");
     const user = c.get("user");
     const ws = a.workspace;
-    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(workspaceMembers).where(eq(workspaceMembers.workspaceId, ws.id));
+    const [{ n } = { n: 0 }] = await db.select({ n: count() }).from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.workspaceId, ws.id)));
     if (n + emails.length > 500) throw conflict("A workspace can have up to 500 members and invitations", "too_many_members");
     const out = [];
     const skipped: Array<{ email: string; reason: string }> = [];
@@ -344,7 +346,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
         skipped.push({ email, reason: existing.status === "active" ? "Already a member" : "Already invited" });
         continue;
       }
-      const [u] = await db.select().from(users).where(and(eq(users.email, email), eq(users.deleted, false))).limit(1);
+      const [u] = await db.select().from(users).where(and(eq(users.email, email), isNull(users.deletedAt))).limit(1);
       // People who already have an account join at once; others when they first sign in.
       const [m] = await db
         .insert(workspaceMembers)
@@ -361,7 +363,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const { ws: ref, memberId } = c.req.valid("param");
     const a = await requireWsAdmin(c, ref);
     const db = c.get("db");
-    const [m] = await db.select().from(workspaceMembers).where(and(eq(workspaceMembers.id, memberId), eq(workspaceMembers.workspaceId, a.workspace.id))).limit(1);
+    const [m] = await db.select().from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.id, memberId), eq(workspaceMembers.workspaceId, a.workspace.id))).limit(1);
     if (!m) throw notFound("No such member");
     if (m.role === "owner") throw badRequest("The owner's role can't be changed", "owner_role");
     const { role } = c.req.valid("json");
@@ -375,7 +377,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const { ws: ref, memberId } = c.req.valid("param");
     const a = await requireWsAdmin(c, ref);
     const db = c.get("db");
-    const [m] = await db.select().from(workspaceMembers).where(and(eq(workspaceMembers.id, memberId), eq(workspaceMembers.workspaceId, a.workspace.id))).limit(1);
+    const [m] = await db.select().from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.id, memberId), eq(workspaceMembers.workspaceId, a.workspace.id))).limit(1);
     if (!m) throw notFound("No such member");
     if (m.role === "owner") throw badRequest("The owner can't be removed", "owner_role");
     await db.delete(workspaceMembers).where(eq(workspaceMembers.id, m.id));

@@ -1,3 +1,4 @@
+import { visibleMember } from "../services/workspaces";
 /**
  * Comments on pages: threads with replies, optional pins on the page, internal notes for the team, resolve.
  * Readers (verified email, no account) can comment when the page lets its audience comment.
@@ -113,7 +114,7 @@ async function team(db: Db, ws: Workspace | null, site: Site) {
   const teamIds = new Set<string>([site.ownerId]);
   const teamEmails = new Set<string>();
   if (ws) {
-    const rows = await db.select({ userId: workspaceMembers.userId, email: workspaceMembers.email }).from(workspaceMembers).where(and(eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.status, "active")));
+    const rows = await db.select({ userId: workspaceMembers.userId, email: workspaceMembers.email }).from(workspaceMembers).where(and(visibleMember, eq(workspaceMembers.workspaceId, ws.id), eq(workspaceMembers.status, "active")));
     for (const r of rows) {
       if (r.userId) teamIds.add(r.userId);
       teamEmails.add(r.email.toLowerCase());

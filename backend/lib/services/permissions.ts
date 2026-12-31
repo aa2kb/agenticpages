@@ -10,7 +10,7 @@
  * - the page's audience (`accessLevel` other than private): `audienceRole`.
  * Archived pages are closed to everyone but editors and managers.
  */
-import { and, eq, getTableColumns, inArray, sql } from "drizzle-orm";
+import { and, isNull, eq, getTableColumns, inArray, sql } from "drizzle-orm";
 import { folderMembers, folders, siteShares, sites, users, workspaceMembers, workspaces, type Site, type Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 
@@ -44,7 +44,7 @@ export type AccessCtx = {
 export const emailDomain = (email: string | null | undefined) => (email ? email.toLowerCase().split("@")[1] ?? null : null);
 
 async function userIdForEmail(db: Db, email: string): Promise<string | null> {
-  const [u] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email.toLowerCase()), eq(users.deleted, false))).limit(1);
+  const [u] = await db.select({ id: users.id }).from(users).where(and(eq(users.email, email.toLowerCase()), isNull(users.deletedAt))).limit(1);
   return u?.id ?? null;
 }
 

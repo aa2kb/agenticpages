@@ -31,6 +31,7 @@ export type Bindings = {
   CF_ACCOUNT_ID?: string;
   CF_ZONE_ID?: string;
   CLERK_SECRET_KEY?: string;
+  CLERK_INSTANCE_ID?: string;
   CLERK_WEBHOOK_SIGNING_SECRET?: string;
   TOKEN_ENCRYPTION_KEY?: string;
   SERVICE_ACCOUNT_API_TOKEN?: string;
