@@ -1,3 +1,4 @@
+import { disableAccount } from "../services/account-access";
 import { verifyToken, createClerkClient } from "@clerk/backend";
 import { eq } from "drizzle-orm";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
@@ -80,9 +81,14 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
     }
     const clerk = createClerkClient({ secretKey: c.env.CLERK_SECRET_KEY });
     const cu = await clerk.users.getUser(clerkId);
+    if (cu.banned) {
+      await disableAccount(db, clerkId, "banned");
+      throw unauthorized("This account cannot sign in");
+    }
     const email = cu.emailAddresses.find((e) => e.id === cu.primaryEmailAddressId)?.emailAddress ?? cu.emailAddresses[0]?.emailAddress;
     if (!email) throw badRequest("Your account has no email address", "no_email");
     const user = await upsertUser(db, c.env, { clerkId, email, firstName: cu.firstName, lastName: cu.lastName, imageUrl: cu.imageUrl });
+    if (user.deleted) throw unauthorized("This account cannot sign in");
     const value = randomSecret(32);
     await db.insert(sessions).values({ id: await sha256Hex(value), userId: user.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) });
     setCookie(c, sessionCookieName(c.env.APP_URL), value, {
