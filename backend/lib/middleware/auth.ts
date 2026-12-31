@@ -68,7 +68,9 @@ async function userFromApiKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Prom
   c.set("via", "api_key");
   // Best effort, at most once an hour per key, so reads stay cheap.
   if (!row.key.lastUsedAt || Date.now() - row.key.lastUsedAt.getTime() > 3_600_000) {
-    c.executionCtx?.waitUntil?.(db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, row.key.id)).then(() => undefined));
+    // Finish before the request pool closes, even when both connections were busy.
+    await db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, row.key.id))
+      .catch(() => console.warn("Could not update API key usage"));
   }
   return true;
 }

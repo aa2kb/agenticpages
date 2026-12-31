@@ -47,7 +47,10 @@ export async function transaction<T>(pool: Pool, work: (client: PoolClient) => P
 export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) => Promise<T>) {
   const bindings = env as Omit<Bindings, "DB"> & { HYPERDRIVE: Hyperdrive };
   const pool = new Pool({ connectionString: bindings.HYPERDRIVE.connectionString, max: 2, connectionTimeoutMillis: 8000 });
-  pool.on("error", () => console.error("PostgreSQL idle connection closed"));
+  pool.on("error", () => {
+    // workerd can deliver a socket close notification after deliberate shutdown.
+    if (!pool.ending && !pool.ended) console.error("PostgreSQL idle connection closed");
+  });
   try {
     return await work({ ...bindings, DB: pool });
   } finally {
