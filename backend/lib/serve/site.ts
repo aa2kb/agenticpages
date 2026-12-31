@@ -1,3 +1,4 @@
+import { message, paused, retry, safeMethod } from "../helpers/read-only";
 /**
  * Serves workspace viewers, isolated source requests and verified customer domains. See docs/features/serving-and-access.md and docs/decisions/user-content-domain.md.
  */
@@ -77,6 +78,9 @@ function redirectViewer(env: Bindings, site: Site, workspace: string | null | un
 
 export async function handleSiteRequest(request: globalThis.Request, env: Bindings, ctx: Ctx, host: UserHost): Promise<Response> {
   const url = new URL(request.url);
+  if (paused(env) && !safeMethod(request.method)) {
+    return Response.json({ error: { code: "read_only", message } }, { status: 503, headers: retry });
+  }
   const db = createDb(env.DB);
   // Source hosts must never fall through to legacy customer domain routing.
   const sourceSuffix = ".source." + env.BASE_DOMAIN.toLowerCase();
@@ -240,7 +244,7 @@ async function enter(request: Request, env: Bindings, db: Db, site: Site, url: U
   if (claims.inviteSession && !(await validInviteSession(db, site, claims.em, claims.inviteSession))) return plain(env, "forbidden");
   const wanted = url.searchParams.get("to") ?? "/";
   const to = wanted.startsWith("/") && !wanted.startsWith("//") && !wanted.includes("\\") ? wanted : "/";
-  await db.insert(viewerActivity).values({ id: newId("va"), email: claims.em, siteId: site.id });
+  if (!paused(env)) await db.insert(viewerActivity).values({ id: newId("va"), email: claims.em, siteId: site.id });
   return new Response(null, {
     status: 302,
     headers: { ...BASE_HEADERS, location: to, "cache-control": "no-store", "set-cookie": await viewerCookie(env, request, site, claims.em, claims.challenge, claims.inviteSession) },
@@ -357,7 +361,7 @@ async function blobBody(env: Bindings, ctx: Ctx, site: Site, file: FileRow): Pro
   }
   const obj = await env.SITES.get(key);
   if (!obj) return null;
-  if (cache && file.size <= MAX_CACHE_BYTES) {
+  if (!paused(env) && cache && file.size <= MAX_CACHE_BYTES) {
     const [a, b] = obj.body.tee();
     ctx.waitUntil(cache.put(cacheKey, new Response(b, { headers: { "cache-control": "public, max-age=31536000, immutable", "content-length": String(file.size) } })).catch(() => {}));
     return a;
@@ -396,7 +400,7 @@ async function respondWithFile(request: Request, env: Bindings, ctx: Ctx, site: 
   const status = opt.status ?? 200;
   const type = file.contentType || contentTypeFor(file.path);
   const html = isHtml(file.path) || type.startsWith("text/html");
-  const tracking = html && opt.path && status === 200
+  const tracking = !paused(env) && html && opt.path && status === 200
     ? await policy(createDb(env.DB), site, request).catch(() => ({ enabled:false, detail:false }))
     : { enabled:false, detail:false };
   const measured = tracking.detail && !site.sandbox && file.size <= MAX_INJECT_BYTES;

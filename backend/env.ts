@@ -6,6 +6,7 @@
 import { defineEnv, string } from "void/env";
 
 export default defineEnv({
+  AP_READ_ONLY: string().optional(),
   /** Clerk secret key: verifies the sign-in exchange and the webhook user sync (docs/decisions/auth-session.md). */
   CLERK_SECRET_KEY: string().optional(),
   /** Clerk webhook signing secret (Svix) for user sync. */

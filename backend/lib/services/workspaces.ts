@@ -1,3 +1,4 @@
+import { maintenance, paused } from "../helpers/read-only";
 /** Workspaces, members and the activity feed (docs/features/team-workspaces.md). */
 import { z } from "@hono/zod-openapi";
 import { and, asc, eq, isNull } from "drizzle-orm";
@@ -115,9 +116,10 @@ export function memberView(m: WorkspaceMember, u?: User | null) {
 }
 
 /** The user's own workspace, made on first use. */
-export async function ensurePersonalWorkspace(db: Db, user: User): Promise<Workspace> {
+export async function ensurePersonalWorkspace(db: Db, user: User, readOnly = false): Promise<Workspace> {
   const [found] = await db.select().from(workspaces).where(and(eq(workspaces.ownerId, user.id), eq(workspaces.personal, true))).limit(1);
   if (found) return found;
+  if (readOnly) throw maintenance();
   return db.transaction(async tx => {
     // Different requests can reach first-use provisioning simultaneously.
     await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
@@ -155,7 +157,7 @@ export async function resolveWorkspace(c: Context<AppEnv>, ref: string): Promise
   const user = c.get("user");
   let id = ref;
   if (ref === "current") {
-    id = user.currentWorkspaceId ?? (await ensurePersonalWorkspace(db, user)).id;
+    id = user.currentWorkspaceId ?? (await ensurePersonalWorkspace(db, user, paused(c.env))).id;
   }
   const [row] = await db
     .select({ workspace: workspaces, member: workspaceMembers })
@@ -166,8 +168,8 @@ export async function resolveWorkspace(c: Context<AppEnv>, ref: string): Promise
   if (!row) {
     // A stale current workspace (left or removed) falls back to the personal one.
     if (ref === "current") {
-      const ws = await ensurePersonalWorkspace(db, user);
-      await db.update(users).set({ currentWorkspaceId: ws.id }).where(eq(users.id, user.id));
+      const ws = await ensurePersonalWorkspace(db, user, paused(c.env));
+      if (!paused(c.env)) await db.update(users).set({ currentWorkspaceId: ws.id }).where(eq(users.id, user.id));
       user.currentWorkspaceId = ws.id;
       return resolveWorkspace(c, ws.id);
     }

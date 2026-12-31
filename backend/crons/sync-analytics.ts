@@ -1,3 +1,4 @@
+import { paused } from "../lib/helpers/read-only";
 import { defineScheduled } from "void";
 import { createDb } from "../lib/helpers/db";
 import { syncAnalytics } from "../lib/services/analytics";
@@ -7,6 +8,7 @@ import { transaction, withDatabase } from "../lib/helpers/db";
 export const cron = "0 21 * * *";
 
 export default defineScheduled((_controller, env) => withDatabase(env, async bindings => {
+  if (paused(bindings)) return;
   const day = 86400000;
   await transaction(bindings.DB, async client => {
     const now = Date.now();

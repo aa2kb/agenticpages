@@ -5,6 +5,7 @@ import type { ApiKey, Session, User } from "../db/schema";
 /** Bindings and settings the Worker gets (void.config.ts + env.ts). */
 export type Bindings = {
   DB: Pool;
+  AP_READ_ONLY?: string;
   SITES: R2Bucket;
   PUBLISHED_SITES?: R2Bucket;
   ROUTES?: KVNamespace;

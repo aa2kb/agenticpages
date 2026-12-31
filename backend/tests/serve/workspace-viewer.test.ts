@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { sites, workspaces } from "../../db/schema";
+import { frameTickets, sites, workspaces } from "../../db/schema";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const app = "https://app.agenticpages.test";
@@ -118,4 +118,21 @@ it("uses the same address for site details, listings, new pages and directory ro
   const other = await h.user();
   const conflict = await h.call("PATCH", "/api/workspaces/current", { key: other.key, json: { workspaceSubdomain: "table", confirmSubdomain: "table" } });
   expect(conflict.status).toBe(409);
+});
+
+it.each(["public","private","gated"] as const)("reads %s during maintenance without persisting grants or analytics", async access => {
+  const { h, view, key } = await setup(access);
+  h.env.AP_READ_ONLY = "1";
+  const ticket = new URL((await view(access === "public" ? undefined : key)).data.frameUrl);
+  const path = ticket.pathname + ticket.search;
+  expect((await fetchHost(h,source,path,{headers:{...frame,"user-agent":"different"}})).status).toBe(404);
+  const result = await fetchHost(h,source,path,{headers:frame});
+  expect(result.status).toBe(303);
+  const cookie = result.headers.get("set-cookie")!.split(";")[0]!;
+  expect((await fetchHost(h,source,"/",{headers:{...frame,cookie}})).text).toContain("File contents");
+  expect((await fetchHost(h,source,"/__ap/measure",{method:"POST"})).status).toBe(503);
+  expect(h.hits).toHaveLength(0);
+  expect(await h.db.select().from(frameTickets)).toHaveLength(0);
+  h.env.AP_READ_ONLY = "0";
+  expect((await fetchHost(h,source,path,{headers:frame})).status).toBe(404);
 });

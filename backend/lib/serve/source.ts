@@ -1,3 +1,4 @@
+import { paused } from "../helpers/read-only";
 import { and, eq, gt, lt } from "drizzle-orm";
 import { apiKeys, frameTickets, readers, sessions, type Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
@@ -44,6 +45,20 @@ async function mayRead(db: Db, site: Site, email: string | null, credential: Cre
   return atLeast(await pageRole(db, site, { email }), "view");
 }
 
+// During a write freeze the normal one-use database ticket cannot be issued or consumed.
+// Bind the short-lived encrypted handoff to this client and recheck the underlying grant on every read.
+const clientTag = (r: Request) => sha256Hex(JSON.stringify([r.headers.get("cf-connecting-ip"), r.headers.get("user-agent")]));
+type Handoff = Omit<Grant, "t"> & { t: "paused-frame"; target: string; client: string };
+
+async function pausedEntry(key: string, request: Request, ticket: string, site: Site) {
+  try {
+    const row = JSON.parse(await decryptText(key, ticket)) as Handoff;
+    if (row.t === "paused-frame" && row.sid === site.id && row.ep === site.viewerEpoch &&
+        row.exp > Date.now() && row.client === await clientTag(request)) return row;
+  } catch { /* Invalid handoffs have the same response as unknown tickets. */ }
+  return null;
+}
+
 /** Called only after the viewer has resolved the enabled parent host and identified the reader.
  * The opaque ticket is exchanged once. No email or reusable credential appears in the URL. */
 export async function frameEntry(
@@ -54,8 +69,18 @@ export async function frameEntry(
   email: string | null,
   path: string,
   credential: Credential = null,
+  request?: Request,
 ) {
   if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, site, email, credential))) return null;
+  if (paused(env)) {
+    if (!request) return null;
+    const data: Handoff = {
+      t: "paused-frame", sid: site.id, ep: site.viewerEpoch, parent, email, credential,
+      target: cleanPath(path), exp: Date.now() + 15_000, client: await clientTag(request),
+    };
+    const ticket = await encryptText(env.TOKEN_ENCRYPTION_KEY, JSON.stringify(data));
+    return "https://" + site.subdomain + ".source." + env.BASE_DOMAIN + "/__ap/start?t=" + encodeURIComponent(ticket);
+  }
   const ticket = randomSecret(32);
   const now = Date.now();
   await db.delete(frameTickets).where(lt(frameTickets.expiresAt, new Date(now)));
@@ -94,7 +119,7 @@ export async function sourceAccess(
   if (url.pathname === "/__ap/start") {
     const ticket = url.searchParams.get("t");
     if (!ticket || request.method !== "GET" || !frame || !ref?.startsWith(app + "/")) return null;
-    const [row] = await db
+    const [row] = paused(env) ? [await pausedEntry(key, request, ticket, site)] : await db
       .delete(frameTickets)
       .where(
         and(

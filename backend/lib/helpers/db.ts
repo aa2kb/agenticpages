@@ -1,3 +1,4 @@
+import { maintenance, paused } from "./read-only";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, types, type PoolClient } from "pg";
 import type { SQL } from "drizzle-orm";
@@ -52,7 +53,38 @@ export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) =
     if (!pool.ending && !pool.ended) console.error("PostgreSQL idle connection closed");
   });
   try {
-    return await work({ ...bindings, DB: pool });
+    if (!paused(bindings)) return await work({ ...bindings, DB: pool });
+    // Pin reads to a read-only transaction. Static docs, paused jobs and refused writes
+    // do not need a connection. Do not expose a way to check out another client.
+    let transaction: Promise<PoolClient> | undefined;
+    const start = async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN READ ONLY");
+        return client;
+      } catch (error) {
+        client.release(true);
+        throw error;
+      }
+    };
+    const db = new Proxy(pool, {
+      get(target, key) {
+        if (key === "connect") throw maintenance();
+        if (key !== "query") return Reflect.get(target, key);
+        return async (...args: Parameters<PoolClient["query"]>) => {
+          const client = await (transaction ??= start());
+          return client.query(...args);
+        };
+      },
+    });
+    try {
+      return await work({ ...bindings, DB: db });
+    } finally {
+      if (transaction) {
+        const client = await transaction;
+        try { await client.query("ROLLBACK"); } finally { client.release(true); }
+      }
+    }
   } finally {
     await pool.end();
   }

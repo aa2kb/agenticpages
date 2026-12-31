@@ -1,3 +1,4 @@
+import { paused } from "../helpers/read-only";
 import { rateLimits } from "../../db/schema";
 import { sql } from "drizzle-orm";
 import type { Context } from "hono";
@@ -45,6 +46,7 @@ export async function rateLimit(db: Db, key: string, limit: number, windowMs: nu
 
 /** `rateLimit` that also puts the `X-RateLimit-*` headers on the response. */
 export async function limitRequest(c: Context, key: string, limit: number, windowMs: number, message?: string): Promise<RateInfo> {
+  if (paused(c.env)) return { limit, remaining: limit, resetAt: Date.now() + windowMs };
   const info = await rateLimit(c.get("db") as Db, key, limit, windowMs, message);
   for (const [k, v] of Object.entries(rateHeaders(info))) c.header(k, v);
   return info;

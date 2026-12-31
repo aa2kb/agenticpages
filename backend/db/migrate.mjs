@@ -49,7 +49,7 @@ export function devConfig(value) {
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
   try {
     if (process.env.AGENTICPAGES_ENV !== "dev" || process.env.GITHUB_REF !== "refs/heads/release-dev") throw Error();
-    const client = new Client(devConfig(process.env.DEV_POSTGRES_MIGRATION_URL));
+    const client = new Client(devConfig(process.env.POSTGRES_MIGRATION_URL));
     try {
       await client.connect();
       const { rows } = await client.query("SELECT current_database() AS name");
