@@ -1,3 +1,4 @@
+import { paused } from "../helpers/read-only";
 import { eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { inviteMessages } from "../../db/schema";
@@ -38,7 +39,7 @@ export async function recordLink(c: Context<AppEnv>, hash: string, now: number) 
 export async function invitationImage(c: Context<AppEnv>) {
   const key = c.req.query("key");
   if (
-    c.req.method === "GET" &&
+    !paused(c.env) && c.req.method === "GET" &&
     key &&
     /^[a-zA-Z0-9_-]{43}$/.test(key) &&
     !privateRequest(c.req.raw) &&

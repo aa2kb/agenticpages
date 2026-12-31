@@ -3,6 +3,7 @@ import type { ApiKey, Session, User } from "../db/schema";
 
 /** Bindings and settings the Worker gets (void.config.ts + env.ts). */
 export type Bindings = {
+  AP_READ_ONLY?: string;
   DB: D1Database;
   SITES: R2Bucket;
   PUBLISHED_SITES?: R2Bucket;

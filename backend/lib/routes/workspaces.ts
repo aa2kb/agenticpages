@@ -1,3 +1,4 @@
+import { paused } from "../helpers/read-only";
 /**
  * Workspaces: teams, members, invitations, the work domain and the activity feed (docs/features/team-workspaces.md).
  * Paths take a workspace id or `current` (the one the console shows, set with `switchWorkspace`).
@@ -159,7 +160,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
   api.openapi(listWorkspaces, async (c) => {
     const db = c.get("db");
     const user = c.get("user");
-    await ensurePersonalWorkspace(db, user);
+    if (!paused(c.env)) await ensurePersonalWorkspace(db, user);
     const rows = await db
       .select({ workspace: workspaces, member: workspaceMembers })
       .from(workspaceMembers)
@@ -388,7 +389,7 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
     const { page, limit } = c.req.valid("query");
     const db = c.get("db");
     // Keep the feed to a year.
-    await db.delete(activity).where(and(eq(activity.workspaceId, a.workspace.id), lt(activity.createdAt, new Date(Date.now() - 365 * 86_400_000))));
+    if (!paused(c.env)) await db.delete(activity).where(and(eq(activity.workspaceId, a.workspace.id), lt(activity.createdAt, new Date(Date.now() - 365 * 86_400_000))));
     const userId = c.get("user").id;
     const scope = and(eq(activity.workspaceId, a.workspace.id),
       sql`not exists (select 1 from sites s join folders f on s.folder_id=f.id
