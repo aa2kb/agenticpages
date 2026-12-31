@@ -1,6 +1,7 @@
+import { hasAccountAccess } from "../services/account-access";
 import { paused } from "../helpers/read-only";
 import { and, eq, gt, lt } from "drizzle-orm";
-import { apiKeys, frameTickets, readers, sessions, type Site } from "../../db/schema";
+import { apiKeys, frameTickets, readers, sessions, users, type Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { sha256Hex, encryptText, decryptText } from "../helpers/hash";
 import { fromBase64Url, randomSecret, toBase64Url } from "../helpers/ids";
@@ -26,7 +27,7 @@ function cleanPath(target: string) {
   return url.pathname + url.search + url.hash;
 }
 
-async function mayRead(db: Db, site: Site, email: string | null, credential: Credential) {
+async function mayRead(db: Db, env: Bindings, site: Site, email: string | null, credential: Credential) {
   if (credential && "readerEpoch" in credential) {
     if (!email || credential.expires <= Date.now()) return false;
     if (credential.inviteSession) return validInviteSession(db, site, email, credential.inviteSession);
@@ -34,13 +35,17 @@ async function mayRead(db: Db, site: Site, email: string | null, credential: Cre
     if (reader?.epoch !== credential.readerEpoch) return false;
   } else if (credential && "session" in credential) {
     const [session] = await db
-      .select({ expires: sessions.expiresAt })
+      .select({ expires: sessions.expiresAt, user: users })
       .from(sessions)
+      .innerJoin(users, eq(users.id, sessions.userId))
       .where(eq(sessions.id, credential.session));
-    if (!session || session.expires.getTime() <= Date.now()) return false;
+    if (!session || session.expires.getTime() <= Date.now() || !(await hasAccountAccess(db, env, session.user))) return false;
   } else if (credential && "apiKey" in credential) {
-    const [key] = await db.select({ revoked: apiKeys.revokedAt }).from(apiKeys).where(eq(apiKeys.id, credential.apiKey));
-    if (!key || key.revoked) return false;
+    const [key] = await db.select({ revoked: apiKeys.revokedAt, user: users })
+      .from(apiKeys)
+      .innerJoin(users, eq(users.id, apiKeys.userId))
+      .where(eq(apiKeys.id, credential.apiKey));
+    if (!key || key.revoked || !(await hasAccountAccess(db, env, key.user))) return false;
   }
   return atLeast(await pageRole(db, site, { email }), "view");
 }
@@ -73,7 +78,7 @@ export async function frameEntry(
   credential: Credential = null,
   request?: Request,
 ) {
-  if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, site, email, credential))) return null;
+  if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, env, site, email, credential))) return null;
   if (paused(env)) {
     if (!request) return null;
     const data: Handoff = {
@@ -134,7 +139,7 @@ export async function sourceAccess(
         ),
       )
       .returning();
-    if (!row || row.parent !== parent || !(await mayRead(db, site, row.email, row.credential))) return null;
+    if (!row || row.parent !== parent || !(await mayRead(db, env, site, row.email, row.credential))) return null;
     const token = await encryptText(
       key,
       JSON.stringify({
@@ -184,7 +189,7 @@ export async function sourceAccess(
     grant.sid !== site.id ||
     grant.ep !== site.viewerEpoch ||
     grant.parent !== parent ||
-    !(await mayRead(db, site, grant.email, grant.credential))
+    !(await mayRead(db, env, site, grant.email, grant.credential))
   )
     return null;
   return grant;

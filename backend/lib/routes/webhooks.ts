@@ -1,7 +1,6 @@
+import { disableAccount } from "../services/account-access";
 import { verifyWebhook } from "@clerk/backend/webhooks";
-import { eq } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { users } from "../../db/schema";
 import { defineOp, jsonResponse } from "../helpers/openapi";
 import { HttpError, badRequest } from "../helpers/errors";
 import { OkSchema } from "../helpers/schemas";
@@ -31,9 +30,13 @@ export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
     }
     const db = c.get("db");
     if (event.type === "user.deleted") {
-      if (event.data.id) await db.update(users).set({ deleted: true }).where(eq(users.clerkId, event.data.id));
+      if (event.data.id) await disableAccount(db, event.data.id, "deleted");
     } else if (event.type === "user.created" || event.type === "user.updated") {
       const d = event.data;
+      if (d.banned) {
+        await disableAccount(db, d.id, "banned");
+        return c.json({ ok: true as const }, 200);
+      }
       const email = d.email_addresses?.find((e) => e.id === d.primary_email_address_id)?.email_address ?? d.email_addresses?.[0]?.email_address;
       if (email) await upsertUser(db, c.env, { clerkId: d.id, email, firstName: d.first_name, lastName: d.last_name, imageUrl: d.image_url });
     }
