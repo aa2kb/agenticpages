@@ -1,3 +1,4 @@
+import { rows as selectRows } from "../helpers/db";
 import { and, asc, eq, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { siteShares, sites, workspaceMembers, workspaces, type Site } from "../../db/schema";
@@ -142,12 +143,15 @@ async function invite(c: Context<AppEnv>, site: Site, email: string, role: "view
       if (!member && !sameDomain) throw forbidden(`Client access is off in this workspace: only members${ws.domainVerifiedAt ? ` and @${ws.domain} addresses` : ""} can be invited`);
     }
   }
-  // Check the cap and insert in one statement, even when managers invite concurrently.
+  // Serialize invitations for the same site so concurrent managers respect the cap.
   const id = newId("sh");
-  await db.run(sql`insert into site_shares (id,site_id,email,role,invited_by,created_at)
-    select ${id},${site.id},${email},${role},${user.email},${Date.now()}
-    where (select count(*) from site_shares where site_id=${site.id}) < ${MAX_SHARES_PER_SITE}
-    on conflict(site_id,email) do nothing`);
+  await db.transaction(async tx => {
+    await tx.execute(sql`SELECT id FROM sites WHERE id=${site.id} FOR UPDATE`);
+    await tx.execute(sql`insert into site_shares (id,site_id,email,role,invited_by,created_at)
+      select ${id},${site.id},${email},${role},${user.email},${Date.now()}
+      where (select count(*) from site_shares where site_id=${site.id}) < ${MAX_SHARES_PER_SITE}
+      on conflict(site_id,email) do nothing`);
+  });
   const [row] = await db.select().from(siteShares).where(and(eq(siteShares.siteId, site.id), eq(siteShares.email, email)));
   if (!row) throw conflict(`A site can be shared with up to ${MAX_SHARES_PER_SITE} emails`, "too_many_shares");
   if (row.id !== id && !resend) throw conflict(`${email} already has access`, "already_shared");
@@ -214,13 +218,15 @@ export function registerShares(api: OpenAPIHono<AppEnv>) {
     const user = c.get("user");
     const mine = user.isAdmin ? sql`` : sql` and s.owner_id = ${user.id}`;
     const db = c.get("db");
-    const [total] = await db.all<{ n: number }>(sql`select count(distinct v.email) as n from viewer_activity v join sites s on s.id = v.site_id where s.status = 'active'${mine}`);
-    // `max(v.verified_at)` makes SQLite return the other columns of that same row (the latest visit).
-    const rows = await db.all<{ email: string; siteCount: number; siteId: string; siteName: string; subdomain: string; workspace: string | null; lastVerifiedAt: number }>(
-      sql`select v.email as email, count(distinct v.site_id) as siteCount, s.id as siteId, s.name as siteName, s.subdomain as subdomain, w.workspace_subdomain as workspace, max(v.verified_at) as lastVerifiedAt
-        from viewer_activity v join sites s on s.id = v.site_id left join workspaces w on w.id = s.workspace_id
-        where s.status = 'active'${mine}
-        group by v.email order by lastVerifiedAt desc, v.email asc limit ${limit} offset ${(page - 1) * limit}`,
+    const [total] = await selectRows<{ n: number }>(db, sql`select count(distinct v.email) as n from viewer_activity v join sites s on s.id = v.site_id where s.status = 'active'${mine}`);
+    const rows = await selectRows<{ email: string; siteCount: number; siteId: string; siteName: string; subdomain: string; workspace: string | null; lastVerifiedAt: number }>(db,
+      sql`WITH recent AS (
+        SELECT v.email, s.id AS "siteId", s.name AS "siteName", s.subdomain, w.workspace_subdomain AS workspace,
+          v.verified_at AS "lastVerifiedAt", count(*) OVER (PARTITION BY v.email) AS "siteCount",
+          row_number() OVER (PARTITION BY v.email ORDER BY v.verified_at DESC, s.id) AS position
+        FROM viewer_activity v JOIN sites s ON s.id=v.site_id LEFT JOIN workspaces w ON w.id=s.workspace_id
+        WHERE s.status='active'${mine}
+      ) SELECT * FROM recent WHERE position=1 ORDER BY "lastVerifiedAt" DESC, email LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
     );
     const viewers = rows.map((r) => ({
       email: r.email,

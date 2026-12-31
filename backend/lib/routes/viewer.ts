@@ -100,18 +100,18 @@ async function track(c: Context<AppEnv>, site: Site, ws: Workspace | null, who: 
   const visitor = who.email ?? `anon:${(await sha256Hex(`${today}|${clientIp(c)}|${c.req.header("user-agent") ?? ""}`)).slice(0, 16)}`;
   // Only signed-in readers of protected pages or page-specific invitation sessions get a personal timeline.
   const reader = site.accessLevel !== "public" || (who.kind === "reader" && who.inviteSession) ? who.email : null;
-  await db.batch([
-    db.insert(pageViewDays).values({ siteId, day: today, visitor, known: Boolean(who.email), views: 1 })
-      .onConflictDoUpdate({ target: [pageViewDays.siteId, pageViewDays.day, pageViewDays.visitor], set: { views: sql`${pageViewDays.views} + 1` } }),
-    db.insert(viewerDeviceDays).values({ siteId, day: today, device, views: 1 })
-      .onConflictDoUpdate({ target: [viewerDeviceDays.siteId, viewerDeviceDays.day, viewerDeviceDays.device], set: { views: sql`${viewerDeviceDays.views} + 1` } }),
-    ...(who.email ? [db.insert(pageVisits).values({ siteId, email: who.email, views: 1, firstAt: now, lastAt: now })
-      .onConflictDoUpdate({ target: [pageVisits.siteId, pageVisits.email], set: { views: sql`${pageVisits.views} + 1`, lastAt: now } })] : []),
-    ...(reader ? [db.insert(readerOpens).values({
+  await db.transaction(async tx => {
+    await tx.insert(pageViewDays).values({ siteId, day: today, visitor, known: Boolean(who.email), views: 1 })
+      .onConflictDoUpdate({ target: [pageViewDays.siteId, pageViewDays.day, pageViewDays.visitor], set: { views: sql`${pageViewDays.views} + 1` } });
+    await tx.insert(viewerDeviceDays).values({ siteId, day: today, device, views: 1 })
+      .onConflictDoUpdate({ target: [viewerDeviceDays.siteId, viewerDeviceDays.day, viewerDeviceDays.device], set: { views: sql`${viewerDeviceDays.views} + 1` } });
+    if (who.email) await tx.insert(pageVisits).values({ siteId, email: who.email, views: 1, firstAt: now, lastAt: now })
+      .onConflictDoUpdate({ target: [pageVisits.siteId, pageVisits.email], set: { views: sql`${pageVisits.views} + 1`, lastAt: now } });
+    if (reader) await tx.insert(readerOpens).values({
       id: crypto.randomUUID(), siteId, reader, device, at: now.getTime(), version: site.activeVersion,
       ...(ws?.detailedAnalytics ? { browser, platform } : {}),
-    })] : []),
-  ]);
+    });
+  });
 }
 
 // ---------------------------------------------------------------- operations

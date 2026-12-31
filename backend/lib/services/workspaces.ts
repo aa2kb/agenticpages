@@ -120,10 +120,16 @@ export async function ensurePersonalWorkspace(db: Db, user: User, readOnly = fal
   const [found] = await db.select().from(workspaces).where(and(eq(workspaces.ownerId, user.id), eq(workspaces.personal, true))).limit(1);
   if (found) return found;
   if (readOnly) throw maintenance();
-  const [ws] = await db.insert(workspaces).values({ id: newId("ws"), workspaceSubdomain: "ws-" + randomId(16), name: "Personal", ownerId: user.id, personal: true }).returning();
-  await db.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
-  if (!user.currentWorkspaceId) await db.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));
-  return ws!;
+  return db.transaction(async tx => {
+    // Different requests can reach first-use provisioning simultaneously.
+    await tx.select({ id: users.id }).from(users).where(eq(users.id, user.id)).for("update");
+    const [existing] = await tx.select().from(workspaces).where(and(eq(workspaces.ownerId, user.id), eq(workspaces.personal, true))).limit(1);
+    if (existing) return existing;
+    const [ws] = await tx.insert(workspaces).values({ id: newId("ws"), workspaceSubdomain: "ws-" + randomId(16), name: "Personal", ownerId: user.id, personal: true }).returning();
+    await tx.insert(workspaceMembers).values({ id: newId("wm"), workspaceId: ws!.id, userId: user.id, email: user.email.toLowerCase(), role: "owner", status: "active", joinedAt: new Date() });
+    if (!user.currentWorkspaceId) await tx.update(users).set({ currentWorkspaceId: ws!.id }).where(eq(users.id, user.id));
+    return ws!;
+  });
 }
 
 /** Turns invitations to the user's email into memberships. Called on every sign-in. */

@@ -1,6 +1,5 @@
-/** Test bindings: in-memory D1 (real migrations), a Map-backed R2, a recording email sender. */
-import { join } from "node:path";
-import { createTestD1 } from "./d1";
+/** Test bindings: isolated PostgreSQL (real migrations), a Map-backed R2, a recording email sender. */
+import { createTestPool } from "./postgres";
 import type { Bindings } from "../../lib/types";
 
 export type SentEmail = { to: string; subject: string; text: string; html?: string };
@@ -59,7 +58,7 @@ export function makeEnv(overrides: Partial<Bindings> = {}) {
   const hits: unknown[] = [];
   const r2 = new FakeR2();
   const env = {
-    DB: createTestD1(join(__dirname, "../../db/migrations")),
+    DB: createTestPool(),
     SITES: r2 as unknown as R2Bucket,
     ASSETS: { fetch: async () => new Response("asset", { status: 404 }) } as unknown as Fetcher,
     EMAIL: { send: async (m: { to: string | string[]; subject: string; text?: string; html?: string }) => void sent.push({ to: String(m.to), subject: m.subject, text: m.text ?? "", html: m.html }) } as unknown as SendEmail,

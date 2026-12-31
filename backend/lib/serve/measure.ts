@@ -146,9 +146,7 @@ export async function collect(req: Request, env: Bindings, db: Db, site: Site, f
   if (event.kind === "view") {
     if (
       event.file &&
-      !(await env.DB.prepare("SELECT 1 FROM files f JOIN versions v ON v.id=f.version_id WHERE f.id=? AND v.site_id=? AND v.version=?")
-        .bind(event.file, site.id, event.version)
-        .first())
+      !(await env.DB.query("SELECT 1 FROM files f JOIN versions v ON v.id=f.version_id WHERE f.id=$1 AND v.site_id=$2 AND v.version=$3", [event.file, site.id, event.version]).then(r => r.rows[0]))
     )
       return end(400);
     await db
@@ -174,10 +172,10 @@ export async function collect(req: Request, env: Bindings, db: Db, site: Site, f
       .onConflictDoNothing();
   } else {
     const id = await sha256Hex(viewId + "|" + event.id);
-    await db.run(sql`INSERT OR IGNORE INTO observations
+    await db.execute(sql`INSERT INTO observations
       (id,workspace_id,site_id,version,kind,at,view_id,session,browser_id,reader,known,target,file_id,device,browser,platform,country,region,city,language,viewport,source)
       SELECT ${id},workspace_id,site_id,version,'click',${Date.now()},id,session,browser_id,reader,known,${event.target},file_id,device,browser,platform,country,region,city,language,viewport,source
-      FROM observations WHERE id=${viewId} AND kind='view' AND site_id=${site.id} AND version=${event.version} AND at>=${Date.now() - 86400000}`);
+      FROM observations WHERE id=${viewId} AND kind='view' AND site_id=${site.id} AND version=${event.version} AND at>=${Date.now() - 86400000} ON CONFLICT DO NOTHING`);
   }
   return end(204);
 }

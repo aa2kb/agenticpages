@@ -40,13 +40,13 @@ async function revoke(db: Db, user: Account, status: Disabled) {
   activeUntil.delete(user.id);
   const id = user.id;
   const now = new Date();
-  await db.batch([
-    db.update(apiKeys).set({ revokedAt: now }).where(and(eq(apiKeys.userId, id), isNull(apiKeys.revokedAt))),
-    db.update(sessions).set({ expiresAt: now }).where(and(eq(sessions.userId, id), gt(sessions.expiresAt, now))),
-    db.update(connectCodes).set({ usedAt: now }).where(and(eq(connectCodes.userId, id), isNull(connectCodes.usedAt))),
-    db.update(deviceSessions).set({ status: "denied", keyCipher: null }).where(and(eq(deviceSessions.userId, id), eq(deviceSessions.status, "approved"))),
-    ...(status === "deleted" ? [db.update(users).set({ deleted: true }).where(eq(users.id, id))] : []),
-  ]);
+  await db.transaction(async tx => {
+    await tx.update(apiKeys).set({ revokedAt: now }).where(and(eq(apiKeys.userId, id), isNull(apiKeys.revokedAt)));
+    await tx.update(sessions).set({ expiresAt: now }).where(and(eq(sessions.userId, id), gt(sessions.expiresAt, now)));
+    await tx.update(connectCodes).set({ usedAt: now }).where(and(eq(connectCodes.userId, id), isNull(connectCodes.usedAt)));
+    await tx.update(deviceSessions).set({ status: "denied", keyCipher: null }).where(and(eq(deviceSessions.userId, id), eq(deviceSessions.status, "approved")));
+    if (status === "deleted") await tx.update(users).set({ deleted: true }).where(eq(users.id, id));
+  });
 }
 
 export async function disableAccount(db: Db, clerkId: string, status: Disabled) {

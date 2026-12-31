@@ -1,23 +1,91 @@
-import { maintenance } from "./read-only";
-import { drizzle } from "drizzle-orm/d1";
+import { maintenance, paused } from "./read-only";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool, types, type PoolClient } from "pg";
+import type { SQL } from "drizzle-orm";
 import * as schema from "../../db/schema";
+import type { Bindings } from "../types";
 
-export function createDb(d1: D1Database) {
-  return drizzle(d1, { schema });
+// Epoch milliseconds, counters and SUM(integer) must remain numbers on the wire.
+function safeInteger(value: string) {
+  const result = Number(value);
+  if (!Number.isSafeInteger(result)) throw RangeError("Unexpected PostgreSQL integer");
+  return result;
+}
+types.setTypeParser(types.builtins.INT8, safeInteger);
+types.setTypeParser(types.builtins.NUMERIC, safeInteger);
+
+export function createDb(pool: Pool) {
+  return drizzle(pool, { schema });
+}
+export type Db = Omit<ReturnType<typeof createDb>, "$client">;
+
+export async function rows<T extends Record<string, unknown>>(db: Db, statement: SQL) {
+  return (await db.execute<T>(statement)).rows;
 }
 
-export type Db = ReturnType<typeof createDb>;
+// Only for queries assembled from fixed SQL fragments. Values always travel separately.
+export function parameters(query: string) {
+  let index = 0;
+  return query.replaceAll("?", () => "$" + ++index);
+}
 
-// Only application-generated statements reach this binding. Fail closed on a new mutation on a GET path.
-export function readDatabase(db: D1Database): D1Database {
-  return new Proxy(db, {
-    get(target, key) {
-      if (key === "prepare") return (text: string) => {
-        if (!/^\s*(select|with)\b/i.test(text) || /\b(insert|update|delete|replace|returning)\b|;\s*\S/i.test(text)) throw maintenance();
-        return target.prepare(text);
-      };
-      if (key === "batch") return target.batch.bind(target);
-      throw maintenance();
-    },
+export async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
+  const client = await pool.connect();
+  try {
+    await client.query("BEGIN");
+    const result = await work(client);
+    await client.query("COMMIT");
+    return result;
+  } catch (error) {
+    await client.query("ROLLBACK");
+    throw error;
+  } finally {
+    client.release();
+  }
+}
+
+// Never carry sockets between Worker invocations. Hyperdrive owns the origin pool.
+export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) => Promise<T>) {
+  const bindings = env as Omit<Bindings, "DB"> & { HYPERDRIVE: Hyperdrive };
+  const pool = new Pool({ connectionString: bindings.HYPERDRIVE.connectionString, max: 2, connectionTimeoutMillis: 8000 });
+  pool.on("error", () => {
+    // workerd can deliver a socket close notification after deliberate shutdown.
+    if (!pool.ending && !pool.ended) console.error("PostgreSQL idle connection closed");
   });
+  try {
+    if (!paused(bindings)) return await work({ ...bindings, DB: pool });
+    // Pin reads to a read-only transaction. Static docs, paused jobs and refused writes
+    // do not need a connection. Do not expose a way to check out another client.
+    let transaction: Promise<PoolClient> | undefined;
+    const start = async () => {
+      const client = await pool.connect();
+      try {
+        await client.query("BEGIN READ ONLY");
+        return client;
+      } catch (error) {
+        client.release(true);
+        throw error;
+      }
+    };
+    const db = new Proxy(pool, {
+      get(target, key) {
+        if (key === "connect") throw maintenance();
+        if (key !== "query") return Reflect.get(target, key);
+        return async (...args: Parameters<PoolClient["query"]>) => {
+          const client = await (transaction ??= start());
+          return client.query(...args);
+        };
+      },
+    });
+    try {
+      return await work({ ...bindings, DB: db });
+    } finally {
+      if (transaction) {
+        const client = await transaction;
+        try { await client.query("ROLLBACK"); } finally { client.release(true); }
+      }
+    }
+  } finally {
+    await pool.end();
+  }
 }

@@ -1,3 +1,4 @@
+import { parameters } from "../helpers/db";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { badRequest, HttpError, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
@@ -115,26 +116,21 @@ function workspaceScope(workspace: string, actor: string, site?: string, kind?: 
 }
 
 // Use the same people as Visitors, including unopened shares. Never expose a teammate's history.
-async function requireVisitor(db: D1Database, scope: Scope, workspace: string, visitor: string) {
-  const row = await db
-    .prepare(
-      `WITH chosen AS (${scope.sql})
+async function requireVisitor(db: import("pg").Pool, scope: Scope, workspace: string, visitor: string) {
+  const row = await db.query(parameters(`WITH chosen AS (${scope.sql})
     SELECT 1 FROM chosen s WHERE NOT EXISTS (
       SELECT 1 FROM workspace_members WHERE workspace_id=? AND lower(email)=?)
     AND (EXISTS (SELECT 1 FROM site_shares WHERE site_id=s.id AND email=?)
       OR EXISTS (SELECT 1 FROM page_visits WHERE site_id=s.id AND email=?)
       OR EXISTS (SELECT 1 FROM comments WHERE site_id=s.id AND lower(author_email)=? AND deleted_at IS NULL AND internal=0))
-    LIMIT 1`,
-    )
-    .bind(...scope.args, workspace, visitor, visitor, visitor, visitor)
-    .first();
+    LIMIT 1`), [...scope.args, workspace, visitor, visitor, visitor, visitor]).then(r => r.rows[0]);
   if (!row) throw notFound("No such visitor");
 }
 
 type DeviceResult = z.infer<typeof deviceResult>;
 type Counts = DeviceResult["items"][number];
 async function breakdown(
-  db: D1Database,
+  db: import("pg").Pool,
   scope: Scope,
   days: number,
   enabled: boolean,
@@ -146,7 +142,7 @@ async function breakdown(
   const args: (string | number)[] = [...scope.args];
   let query: string;
   if (measuredWorkspace) {
-    query = `SELECT coalesce(o.device,'Unknown') device, sum(o.kind='view') views, sum(o.kind='click') clicks,
+    query = `SELECT coalesce(o.device,'Unknown') device, count(*) FILTER (WHERE o.kind='view') views, count(*) FILTER (WHERE o.kind='click') clicks,
       count(DISTINCT o.session) sessions FROM observations o JOIN chosen s ON s.id=o.site_id
       WHERE o.workspace_id=? AND o.at BETWEEN ? AND ? AND o.kind IN ('view','click')${visitor ? " AND o.reader=?" : ""} GROUP BY 1`;
     args.push(measuredWorkspace, from, at, ...(visitor ? [visitor] : []));
@@ -158,17 +154,14 @@ async function breakdown(
       : "SELECT device,sum(views) views FROM chosen s JOIN viewer_device_days d ON d.site_id=s.id WHERE d.day BETWEEN ? AND ? GROUP BY device";
     query = `, classified AS (${byDevice})
       SELECT device,views,NULL clicks,NULL sessions FROM classified WHERE device IN ('Mobile','Desktop','Tablet')
-      UNION ALL SELECT 'Unknown',max(0,coalesce(sum(v.views),0) -
+      UNION ALL SELECT 'Unknown',greatest(0,coalesce(sum(v.views),0) -
         coalesce((SELECT sum(views) FROM classified WHERE device IN ('Mobile','Desktop','Tablet')),0)),NULL,NULL
         FROM chosen s JOIN page_view_days v ON v.site_id=s.id WHERE v.day BETWEEN ? AND ?${visitor ? " AND v.known=1 AND v.visitor=?" : ""}`;
     if (visitor) args.push(visitor, from, at);
     else args.push(date(from), date(at));
     args.push(date(from), date(at), ...(visitor ? [visitor] : []));
   }
-  const { results } = await db
-    .prepare(`WITH chosen AS (${scope.sql}) ${query}`)
-    .bind(...args)
-    .all<Counts>();
+  const { rows: results } = await db.query<Counts>(parameters(`WITH chosen AS (${scope.sql}) ${query}`), [...args]);
   const empty = measuredWorkspace ? 0 : null;
   return {
     source: measuredWorkspace ? "measured" : "viewer",
@@ -184,7 +177,7 @@ type Event = z.infer<typeof event>;
 // Prefixes give events a deterministic order even if two actions have the same millisecond.
 // Never join on user-supplied URLs. File paths come only from the measured version.
 async function history(
-  db: D1Database,
+  db: import("pg").Pool,
   scope: Scope,
   workspace: string,
   visitor: string,
@@ -194,19 +187,18 @@ async function history(
   resume: Cursor | null,
 ) {
   // Drive message lookups from the visitor’s few shares. Reuse this set across the three mail stages.
-  // Materialize invitations separately to stay under D1's compound SELECT limit.
   const query = `WITH chosen AS (${scope.sql}),
     shares AS MATERIALIZED (SELECT sh.id,sh.site_id,sh.created_at FROM site_shares sh JOIN chosen s ON s.id=sh.site_id WHERE sh.email=?),
-    mail AS MATERIALIZED (SELECT m.id,sh.site_id,m.sent_at,max(m.sent_at,m.opened_at) opened_at,m.linked_at,m.device
-             FROM shares sh CROSS JOIN invite_messages m ON m.share_id=sh.id WHERE m.sent_at IS NOT NULL),
-    invitations(id,at,type,siteId,device) AS MATERIALIZED (
+    mail AS MATERIALIZED (SELECT m.id,sh.site_id,m.sent_at,CASE WHEN m.opened_at IS NOT NULL THEN greatest(m.sent_at,m.opened_at) END opened_at,m.linked_at,m.device
+             FROM shares sh JOIN invite_messages m ON m.share_id=sh.id WHERE m.sent_at IS NOT NULL),
+    invitations(id,at,type,"siteId",device) AS MATERIALIZED (
       SELECT '0:'||id,created_at,'invited',site_id,NULL FROM shares
       UNION ALL SELECT '1:'||id,sent_at,'email_sent',site_id,NULL FROM mail
       UNION ALL SELECT '2:'||id,opened_at,'email_open',site_id,NULL FROM mail WHERE opened_at IS NOT NULL
       UNION ALL SELECT '3:'||id,linked_at,'link_open',site_id,device FROM mail WHERE linked_at IS NOT NULL
     ),
-    events(id,at,type,siteId,device,browser,platform,path,target,version,commentId) AS (
-      SELECT id,at,type,siteId,device,NULL,NULL,NULL,NULL,NULL,NULL FROM invitations
+    events(id,at,type,"siteId",device,browser,platform,path,target,version,"commentId") AS (
+      SELECT id,at,type,"siteId",device,NULL,NULL,NULL,NULL,NULL,NULL FROM invitations
       UNION ALL SELECT '5:'||r.id,r.at,'viewer_open',r.site_id,r.device,r.browser,r.platform,NULL,NULL,r.version,NULL
         FROM chosen s JOIN reader_opens r ON r.site_id=s.id WHERE r.reader=? AND r.at BETWEEN ? AND ?
       UNION ALL SELECT (CASE o.kind WHEN 'auth' THEN '4:' WHEN 'view' THEN '6:' ELSE '7:' END)||o.id,
@@ -219,13 +211,10 @@ async function history(
         c.site_id,NULL,NULL,NULL,c.path,NULL,NULL,c.id FROM comments c JOIN chosen s ON s.id=c.site_id
         WHERE lower(c.author_email)=? AND c.deleted_at IS NULL AND c.internal=0 AND c.created_at BETWEEN ? AND ?
     )
-    SELECT e.*,s.name siteName FROM events e JOIN chosen s ON s.id=e.siteId WHERE e.at BETWEEN ? AND ?
+    SELECT e.*,s.name "siteName" FROM events e JOIN chosen s ON s.id=e."siteId" WHERE e.at BETWEEN ? AND ?
       ${resume ? "AND (e.at < ? OR (e.at = ? AND e.id < ?))" : ""}
       ORDER BY e.at DESC,e.id DESC LIMIT ?`;
-  const { results } = await db
-    .prepare(query)
-    .bind(
-      ...scope.args,
+  const { rows: results } = await db.query<Event>(parameters(query), [...scope.args,
       visitor,
       visitor,
       from,
@@ -240,9 +229,7 @@ async function history(
       from,
       at,
       ...(resume ? [resume.at, resume.at, resume.id] : []),
-      limit + 1,
-    )
-    .all<Event>();
+      limit + 1]);
   return results;
 }
 
@@ -265,10 +252,7 @@ export function registerVisitorActivity(api: OpenAPIHono<AppEnv>) {
     const measured = (q.source ?? (w.detailedAnalytics && w.analyticsEnabled ? "measured" : "viewer")) === "measured";
     const [page] = await Promise.all([
       q.site
-        ? db
-            .prepare(workspaceScope(w.id, actor, q.site).sql)
-            .bind(w.id, actor, q.site)
-            .first<{ analytics_enabled: number }>()
+        ? db.query<{ analytics_enabled: number }>(parameters(workspaceScope(w.id, actor, q.site).sql), [w.id, actor, q.site]).then(r => r.rows[0])
         : null,
       q.visitor ? requireVisitor(db, workspaceScope(w.id, actor), w.id, q.visitor) : null,
     ]);

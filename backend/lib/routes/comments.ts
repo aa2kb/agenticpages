@@ -172,7 +172,7 @@ function visibleThreads(v: Viewer, visibility: "all" | "own", rows: Comment[], s
 async function pageComments(db: Db, siteIds: string[]) {
   if (!siteIds.length) return [];
   return db.select().from(comments).where(and(
-    sql`${comments.siteId} in (select value from json_each(${JSON.stringify(siteIds)}))`, isNull(comments.deletedAt),
+    sql`${comments.siteId} in (select value from jsonb_array_elements_text(${JSON.stringify(siteIds)}))`, isNull(comments.deletedAt),
   )).orderBy(desc(comments.createdAt));
 }
 

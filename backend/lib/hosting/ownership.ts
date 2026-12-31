@@ -27,15 +27,7 @@ export async function prove(env: Bindings, d: Domain, send: typeof fetch = fetch
     );
   };
   if (!(await read(proof.name, "TXT", proof.value)) || !(await read(d.hostname, "CNAME", env.SAAS_CNAME_TARGET))) return false;
-  const saved = await env.DB.prepare(
-    "INSERT OR IGNORE INTO hostname_proofs(domain_id,workspace_id,hostname,verified_at) SELECT d.id,s.workspace_id,d.hostname,? FROM domains d JOIN sites s ON d.site_id=s.id WHERE d.id=? AND d.hostname=? AND d.deleted_by_user=0 AND s.workspace_id IS NOT NULL",
-  )
-    .bind(Date.now(), d.id, d.hostname)
-    .run();
-  if (saved.meta.changes) return true;
-  return !!(await env.DB.prepare(
-    "SELECT 1 FROM hostname_proofs h JOIN sites s ON h.workspace_id=s.workspace_id WHERE s.id=? AND h.domain_id=? AND h.hostname=?",
-  )
-    .bind(d.siteId, d.id, d.hostname)
-    .first());
+  const saved = await env.DB.query("INSERT INTO hostname_proofs(domain_id,workspace_id,hostname,verified_at) SELECT d.id,s.workspace_id,d.hostname,$1 FROM domains d JOIN sites s ON d.site_id=s.id WHERE d.id=$2 AND d.hostname=$3 AND d.deleted_by_user=0 AND s.workspace_id IS NOT NULL ON CONFLICT DO NOTHING", [Date.now(), d.id, d.hostname]);
+  if (saved.rowCount) return true;
+  return !!(await env.DB.query("SELECT 1 FROM hostname_proofs h JOIN sites s ON h.workspace_id=s.workspace_id WHERE s.id=$1 AND h.domain_id=$2 AND h.hostname=$3", [d.siteId, d.id, d.hostname]).then(r => r.rows[0]));
 }
