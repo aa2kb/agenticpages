@@ -9,3 +9,7 @@ Every operation is in the [API Reference](/docs/api-reference), generated from [
 - **Auth**: an API key in `Authorization: Bearer ap_...` or `x-api-key: ap_...`.
 - **Errors**: `{"error":{"code":"...","message":"..."}}`. Read the message and fix the cause.
 - **Rate limits**: status `429`. Wait and try again later.
+
+## Temporary read-only mode
+
+During maintenance you can open published sites and use existing sessions and API keys to read data. Changes, uploads, new sessions and write tools return HTTP 503 with `Retry-After: 60` and the error code `read_only`. Keep your changes and retry after a minute. A mixed MCP batch is refused as a whole. A successful health check reports `X-AP-Read-Only: 1` while the pause is active and `0` during normal service.

@@ -1,3 +1,4 @@
+import { paused } from "../helpers/read-only";
 /**
  * The page viewer on an enabled domain: who is reading, whether they may open the page, the frame address,
  * the workspace header and the comments switch. Also reader sign-in: people without an account verify their email
@@ -254,7 +255,7 @@ export async function viewFor(c: Context<AppEnv>, site: Site, who: Identity, pat
               ? { apiKey: key.id }
               : null;
       if (who.kind === "user" && !credential) throw notFound("No such session");
-      frameUrl = await frameEntry(db, c.env, site, parent, who.email, to, credential);
+      frameUrl = await frameEntry(db, c.env, site, parent, who.email, to, credential, c.req.raw);
       if (!frameUrl) throw notFound("No such page");
     }
   } else if (allowed) {
@@ -326,7 +327,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     if (!site) throw notFound("No such page");
     const who = await pageIdentity(c, site);
     const { ws, ...view } = await viewFor(c, site, who, q.path ?? "/", c.req.header("X-AP-Viewer-Proof"));
-    if (view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who).catch(() => console.error("Viewer analytics write failed"));
+    if (!paused(c.env) && view.access === "allow" && q.track !== "false" && (!view.domainViewer || view.frameUrl)) await track(c, site, ws, who).catch(() => console.error("Viewer analytics write failed"));
     c.header("cache-control", "private, no-store");
     return c.json(view, 200);
   });

@@ -1,3 +1,4 @@
+import { maintenance, paused, safeMethod } from "./helpers/read-only";
 /**
  * The API app: request ids, error contract, body limit, CORS, auth, rate limits, idempotency, routes and the
  * OpenAPI document. Conventions: docs/features/api-conventions.md.
@@ -122,6 +123,10 @@ export function createApi() {
     maxAge: 86400,
   });
   api.use("/api/*", (c, next) => (c.req.path === SESSION_STATUS_PATH ? statusCors(c, next) : anyOriginCors(c, next)));
+  api.use("/api/*", async (c, next) => {
+    if (paused(c.env) && !safeMethod(c.req.method)) throw maintenance();
+    await next();
+  });
   // One cap for every JSON body (the upload endpoints read and limit their own bodies).
   const limitBody = bodyLimit({
     maxSize: MAX_JSON_BODY_BYTES,
@@ -155,6 +160,8 @@ export function createApi() {
   api.use("/api/*", idempotency);
 
   api.openapi(healthOp, async (c) => {
+    c.header("X-AP-Read-Only", paused(c.env) ? "1" : "0");
+    c.header("Cache-Control", "no-store");
     let database = false;
     try {
       await c.env.DB.prepare("select 1").first();

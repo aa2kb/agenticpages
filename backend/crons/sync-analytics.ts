@@ -1,3 +1,4 @@
+import { paused } from "../lib/helpers/read-only";
 import { defineScheduled } from "void";
 import { createDb } from "../lib/helpers/db";
 import { syncAnalytics } from "../lib/services/analytics";
@@ -8,6 +9,7 @@ export const cron = "0 21 * * *";
 
 export default defineScheduled(async (_controller, env) => {
   const bindings = env as unknown as Bindings;
+  if (paused(bindings)) return;
   const day = 86400000;
   await bindings.DB.batch([
     bindings.DB.prepare("DELETE FROM invite_messages WHERE created < ?").bind(Date.now() - 30 * day),

@@ -1,3 +1,4 @@
+import { paused } from "../helpers/read-only";
 /**
  * Who is calling. Two ways in: an API key (`Authorization: Bearer ap_...` or `x-api-key`) anywhere, or the host-only
  * session cookie on the app host. Everything under /api needs a user unless it is listed as public.
@@ -67,7 +68,7 @@ async function userFromApiKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Prom
   c.set("apiKey", row.key);
   c.set("via", "api_key");
   // Best effort, at most once an hour per key, so reads stay cheap.
-  if (!row.key.lastUsedAt || Date.now() - row.key.lastUsedAt.getTime() > 3_600_000) {
+  if (!paused(c.env) && (!row.key.lastUsedAt || Date.now() - row.key.lastUsedAt.getTime() > 3_600_000)) {
     c.executionCtx?.waitUntil?.(db.update(apiKeys).set({ lastUsedAt: new Date() }).where(eq(apiKeys.id, row.key.id)).then(() => undefined));
   }
   return true;

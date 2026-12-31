@@ -1,3 +1,4 @@
+import { message as readOnlyMessage, paused, retry } from "../helpers/read-only";
 /**
  * Agent access: llms.txt, the agent skill, the MCP server and the CLI install files.
  * Docs: docs/features/agent-access.md
@@ -299,6 +300,16 @@ export function registerAgent(api: OpenAPIHono<AppEnv>) {
     } catch (e) {
       console.error("mcp catalog failed", e);
       tools = COMPOSITE_TOOLS;
+    }
+    if (paused(c.env)) {
+      // Reject the entire batch before running even its first tool. The nested API also checks each method.
+      const mutation = (Array.isArray(message) ? message : [message]).find(
+        item => item?.method === "tools/call" && !tools.find(t => t.name === item.params?.name)?.annotations?.readOnlyHint,
+      );
+      if (mutation) {
+        const id = typeof mutation.id === "string" || typeof mutation.id === "number" ? mutation.id : null;
+        return c.json({ jsonrpc: "2.0", id, error: { code: -32003, message: readOnlyMessage } }, 503, { ...MCP_HEADERS, ...retry });
+      }
     }
     const ctx: McpContext = { tools, call, urls };
 
