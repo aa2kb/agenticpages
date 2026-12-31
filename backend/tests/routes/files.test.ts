@@ -1,5 +1,6 @@
+import * as database from "../../lib/helpers/db";
 import { zipSync, strToU8 } from "fflate";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { eq, sql } from "drizzle-orm";
 import { files, sessions, versions } from "../../db/schema";
 import { sha256Hex, signToken } from "../../lib/helpers/hash";
@@ -78,7 +79,7 @@ describe("multipart upload", () => {
     expect((await read(0))["images/logo.svg"]).toBe(await sha256Hex("old"));
   });
 
-  it("stores files in R2 and D1, detects the default page and keeps totals right", async () => {
+  it("stores files in R2 and PostgreSQL, detects the default page and keeps totals right", async () => {
     const { h, owner, site, upload } = await setup();
     const res = await upload(owner.key, [["index.html", "<h1>Hello</h1>", "text/html"], ["css/site.css", "body{}"], ["data.bin", "xx", "application/x-custom"]]);
     expect(res.status).toBe(200);
@@ -224,7 +225,7 @@ describe("presigned upload URLs", () => {
   it("allows one last addition and exact replacements at the limit under concurrent PUTs", async () => {
     const { h, owner, site } = await setup();
     const [draft] = await h.db.select().from(versions).where(eq(versions.siteId, site.id));
-    await h.db.run(sql`with recursive n(i) as (select 1 union all select i+1 from n where i < ${MAX_FILES_PER_VERSION - 1})
+    await h.db.execute(sql`with recursive n(i) as (select 1 union all select i+1 from n where i < ${MAX_FILES_PER_VERSION - 1})
       insert into files (id, version_id, path, hash, size, content_type, created_at)
       select 'fl_' || i, ${draft!.id}, 'file' || i, 'test', 1, 'text/plain', 0 from n`);
     const put = (path: string) => h.call("PUT", `/api/sites/${site.id}/versions/0/files/${path}`, { key: owner.key, body: path });
@@ -449,11 +450,11 @@ describe("draft file transfers", () => {
 
   it("rechecks an occupied destination under the transaction lock", async () => {
     const { h, transfer, draft, list } = await fixture();
-    const batch = h.env.DB.batch.bind(h.env.DB);
-    h.env.DB.batch = async statements => {
+    const original = database.transaction;
+    vi.spyOn(database, "transaction").mockImplementationOnce(async (pool, work) => {
       await h.db.insert(files).values({ id: "fl_race", versionId: draft.id, path: "taken/x", hash: "race", size: 1, contentType: "text/plain" });
-      return batch(statements);
-    };
+      return original(pool, work);
+    });
     expect((await transfer("a_%/", "taken/")).status).toBe(409);
     expect((await list(1)).version.defaultPage).toBe("a_%/index.html");
     expect((await list(1)).files).toHaveLength(5);
@@ -461,7 +462,7 @@ describe("draft file transfers", () => {
 
   it("enforces the cap for copies and permits large moves at the cap", async () => {
     const { h, transfer, draft } = await fixture();
-    await h.db.run(sql`with recursive n(i) as (select 1 union all select i+1 from n where i < ${MAX_FILES_PER_VERSION - 4})
+    await h.db.execute(sql`with recursive n(i) as (select 1 union all select i+1 from n where i < ${MAX_FILES_PER_VERSION - 4})
       insert into files (id, version_id, path, hash, size, content_type, created_at)
       select 'fl_' || i, ${draft.id}, 'folder/file' || i, 'test', 1, 'text/plain', 0 from n`);
     expect((await transfer("file", "copy", "copy")).status).toBe(413);

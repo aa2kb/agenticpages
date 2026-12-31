@@ -129,9 +129,9 @@ describe("pages, folders and stars", () => {
     expect((await h.call("GET", base + "/metrics/daily?ids=st_probe")).status).toBe(401);
     expect((await rows(outsider.key)).status).toBe(404);
     expect((await rows(owner.key, "&limit=101")).status).toBe(400);
-    const queries = vi.spyOn(h.env.DB, "prepare");
+    const queries = vi.spyOn(h.env.DB, "query");
     const first = (await rows(owner.key, "&limit=1")).data;
-    const statements = queries.mock.calls.map(([query]) => query).join(" ");
+    const statements = queries.mock.calls.map(([q]) => typeof q === "string" ? q : (q as { text: string }).text).join(" ");
     expect(statements).toMatch(/from "sites"/i);
     expect(statements).not.toMatch(/(?:from|join)\s+"?(?:comments|observations|page_view_days|site_shares|folder_members)\b/i);
     queries.mockRestore();
@@ -385,8 +385,8 @@ describe("Personal Drive", () => {
     const { h, owner, ws, mia, outsider } = await team();
     const root = "/api/workspaces/" + ws.id;
     const list = async (key: string, base = root) => (await h.call("GET", base + "/drives", { key })).data.drives;
-    const drives = () => h.env.DB.prepare("SELECT id, owner_id FROM folders WHERE workspace_id=? AND personal=1 AND kind='drive'").bind(ws.id).all();
-    expect((await drives()).results).toHaveLength(3);
+    const drives = () => h.env.DB.query("SELECT id, owner_id FROM folders WHERE workspace_id=$1 AND personal=1 AND kind='drive'", [ws.id]);
+    expect((await drives()).rows).toHaveLength(3);
     const [mine] = await list(mia.key);
     expect(mine).toMatchObject({ name: "Personal Drive", personal: true, primary: true, role: "manage",
       can: { rename: false, delete: false, share: false, join: false } });
@@ -399,28 +399,28 @@ describe("Personal Drive", () => {
     expect((await h.call("POST", root + "/folders", { key: mia.key, json: { parentId: own.id, name: "Wrong workspace" } })).status).toBe(404);
     const invite = (emails: string[]) => h.call("POST", root + "/members", { key: owner.key, json: { emails } });
     expect((await invite([outsider.user.email, "new@acme.com"])).status).toBe(201);
-    expect((await drives()).results).toHaveLength(4);
+    expect((await drives()).rows).toHaveLength(4);
     const fresh = await h.user("new@acme.com");
     await h.user(fresh.user.email);
-    expect((await drives()).results).toHaveLength(5);
+    expect((await drives()).rows).toHaveLength(5);
     expect((await h.call("POST", root + "/leave", { key: mia.key })).status).toBe(200);
     expect((await h.call("GET", "/api/folders/" + mine.id, { key: mia.key })).status).toBe(404);
     await invite([mia.user.email]);
     expect(await list(mia.key)).toEqual([mine]);
     const another = await h.user("another@acme.com");
-    await h.env.DB.prepare("UPDATE workspaces SET domain='acme.com', domain_verified_at=1, allow_join=1 WHERE id=?").bind(ws.id).run();
+    await h.env.DB.query("UPDATE workspaces SET domain='acme.com', domain_verified_at=1, allow_join=1 WHERE id=$1", [ws.id]);
     for (let i = 0; i < 2; i++) expect((await h.call("POST", root + "/join", { key: another.key })).status).toBe(200);
-    expect((await drives()).results).toHaveLength(6);
+    expect((await drives()).rows).toHaveLength(6);
   });
 
   it("keeps one primary and pages the full directory for a large team", async () => {
     const { h, ws, owner, mia } = await team();
     const base = "/api/workspaces/" + ws.id;
-    await h.env.DB.prepare(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 101)
+    await h.env.DB.query(`WITH RECURSIVE n(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM n WHERE i < 101)
       INSERT INTO users(id,clerk_id,email,created_at,updated_at)
-      SELECT 'person'||i,'clerk'||i,'member'||i||'@example.com',1,1 FROM n`).run();
-    await h.env.DB.prepare(`INSERT INTO workspace_members(id,workspace_id,user_id,email,role,status,created_at)
-      SELECT 'm_'||id,?,id,email,'member','active',1 FROM users WHERE id LIKE 'person%'`).bind(ws.id).run();
+      SELECT 'person'||i,'clerk'||i,'member'||i||'@example.com',1,1 FROM n`);
+    await h.env.DB.query(`INSERT INTO workspace_members(id,workspace_id,user_id,email,role,status,created_at)
+      SELECT 'm_'||id,$1,id,email,'member','active',1 FROM users WHERE id LIKE 'person%'`, [ws.id]);
     const get = async (path: string, key = owner.key) => (await h.call("GET", base + path, { key })).data;
     const first = await get("/drives?limit=100");
     const second = await get("/drives?limit=100&page=2");

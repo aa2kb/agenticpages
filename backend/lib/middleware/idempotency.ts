@@ -78,11 +78,7 @@ export const idempotency: MiddlewareHandler<AppEnv> = async (c, next) => {
   // Housekeeping now and then: drop records past their 24 hours.
   if (Math.random() < 0.02) {
     const cutoff = new Date(Date.now() - IDEMPOTENCY_TTL_MS);
-    const sweep = db.delete(idempotencyKeys).where(lt(idempotencyKeys.createdAt, cutoff)).then(() => undefined);
-    try {
-      c.executionCtx.waitUntil(sweep);
-    } catch {
-      await sweep;
-    }
+    await db.delete(idempotencyKeys).where(lt(idempotencyKeys.createdAt, cutoff))
+      .catch(() => console.warn("Could not prune expired idempotency keys"));
   }
 };

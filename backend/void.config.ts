@@ -84,11 +84,8 @@ export default defineConfig({
     send_email: [{ name: "EMAIL" }],
     analytics_engine_datasets: [{ binding: "HITS", dataset: local ? "agenticpages_hits_local" : "agenticpages_hits" }],
     r2_buckets: [{ binding: "SITES", bucket_name: local ? "agenticpages-sites-local" : "agenticpages-sites" }],
-    d1_databases: [
-      local
-        ? { binding: "DB", database_name: "agenticpages-local", database_id: "00000000-0000-0000-0000-000000000000" }
-        : { binding: "DB", database_name: "agenticpages", database_id: "b1f3ddfa-bbd5-4fbb-9219-d5f6ba99fb16" },
-    ],
+    // The release job supplies the real binding ID after checking the target account.
+    hyperdrive: [{ binding: "HYPERDRIVE", id: "00000000000000000000000000000000" }],
     // The public pages on agenticpages.dev are their own Worker (zone route agenticpages.dev/*). The more specific apex
     // routes below keep the API, MCP, CLI, agent files (they mirror API_PREFIXES in lib/handle.ts) and docs on this Worker.
     // Void probes the first whole host. www reaches this Worker even before cutover via the zone-wide route.

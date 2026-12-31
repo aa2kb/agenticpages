@@ -221,22 +221,25 @@ it("uses indexed date and site ranges for the device and visitor reads", async (
   const { h, invite, timeline, device } = await setup();
   await invite();
   const db = h.env.DB;
-  const spy = vi.spyOn(db, "prepare");
+  const spy = vi.spyOn(db, "query");
   await timeline();
   await device("source=viewer");
   await device("source=measured&visitor=" + encodeURIComponent(email));
-  const queries = spy.mock.calls.map(([sql]) => sql).filter((sql) => sql.startsWith("WITH chosen"));
+  const queries = spy.mock.calls.filter(([q]) => typeof q === "string" && q.startsWith("WITH chosen"));
   spy.mockRestore();
-  const plans = await Promise.all(
-    queries.map(async (sql) => {
-      const values = Array(sql.split("?").length - 1).fill("sample");
-      const rows = await db
-        .prepare("EXPLAIN QUERY PLAN " + sql)
-        .bind(...values)
-        .all<{ detail: string }>();
-      return rows.results.map((row) => row.detail).join("\n");
-    }),
-  );
+  const client = await db.connect();
+  const plans: string[] = [];
+  try {
+    await client.query("BEGIN");
+    await client.query("SET LOCAL enable_seqscan = off");
+    for (const [query, args] of queries as unknown as [string, unknown[]][]) {
+      const result = await client.query("EXPLAIN " + query, args);
+      plans.push(...result.rows.map(r => r["QUERY PLAN"]));
+    }
+  } finally {
+    await client.query("ROLLBACK");
+    client.release();
+  }
   const plan = plans.join("\n");
   for (const index of ["comments_reader_history", "reader_opens_history", "invite_messages_share", "obs_reader", "viewer_device_days"])
     expect(plan).toContain(index);

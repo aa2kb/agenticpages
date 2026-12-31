@@ -1,3 +1,4 @@
+import { transaction } from "../helpers/db";
 import { and, eq } from "drizzle-orm";
 import { files, folders, sites, versions, workspaces, type Site, type Version } from "../../db/schema";
 import { blobKey, siteHost } from "../services/sites";
@@ -43,10 +44,8 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
   const prefix = prefixOf(route);
   const key = prefix + "index.html";
   const lock = crypto.randomUUID();
-  const acquired = await env.DB.prepare("INSERT OR IGNORE INTO publish_locks(site_id,owner,started) VALUES(?,?,?)")
-    .bind(site.id, lock, Date.now())
-    .run();
-  if (!acquired.meta.changes) throw conflict("A publish is already in progress");
+  const acquired = await env.DB.query("INSERT INTO publish_locks(site_id,owner,started) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [site.id, lock, Date.now()]);
+  if (!acquired.rowCount) throw conflict("A publish is already in progress");
   try {
     // Recheck after taking the lock. A competing editor may have published while this request waited.
     const [live] = await db.select().from(sites).where(eq(sites.id, site.id));
@@ -105,21 +104,21 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
       });
       if (!saved) throw conflict("Conflicting publish");
     }
-    await env.DB.batch([
-      env.DB.prepare("UPDATE sites SET active_version=? WHERE id=?").bind(version.version, site.id),
-      env.DB.prepare("UPDATE versions SET draft_base=NULL WHERE id=?").bind(version.id),
-      env.DB.prepare(
-        "INSERT INTO published_sites(site_id,workspace_id,drive_id,platform_host) VALUES(?,?,?,?) ON CONFLICT(site_id) DO UPDATE SET workspace_id=excluded.workspace_id,drive_id=excluded.drive_id,platform_host=excluded.platform_host WHERE workspace_id<>excluded.workspace_id OR drive_id<>excluded.drive_id OR platform_host<>excluded.platform_host",
-      ).bind(site.id, record.workspace, record.drive, siteHost(env, site)),
-      env.DB.prepare("INSERT INTO publish_audit(site_id,publisher,at,inventory) VALUES(?,?,?,?)").bind(
-        site.id,
-        userId,
-        Date.now(),
-        JSON.stringify(inventory.map((f) => [f.path, f.hash])),
-      ),
-    ]);
+    await transaction(env.DB, async client => {
+      const active = await client.query("UPDATE sites SET active_version=$1 WHERE id=$2 AND active_version IS NOT DISTINCT FROM $3::integer",
+        [version.version, site.id, site.activeVersion]);
+      if (!active.rowCount) throw conflict("Site changed. Refresh before publishing.");
+      await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [version.id]);
+      await client.query(
+        `INSERT INTO published_sites(site_id,workspace_id,drive_id,platform_host) VALUES($1,$2,$3,$4)
+         ON CONFLICT(site_id) DO UPDATE SET workspace_id=excluded.workspace_id,drive_id=excluded.drive_id,platform_host=excluded.platform_host
+         WHERE published_sites.workspace_id<>excluded.workspace_id OR published_sites.drive_id<>excluded.drive_id OR published_sites.platform_host<>excluded.platform_host`,
+        [site.id, record.workspace, record.drive, siteHost(env, site)]);
+      await client.query("INSERT INTO publish_audit(site_id,publisher,at,inventory) VALUES($1,$2,$3,$4)",
+        [site.id, userId, Date.now(), JSON.stringify(inventory.map(f => [f.path, f.hash]))]);
+    });
     return true;
   } finally {
-    await env.DB.prepare("DELETE FROM publish_locks WHERE site_id=? AND owner=?").bind(site.id, lock).run();
+    await env.DB.query("DELETE FROM publish_locks WHERE site_id=$1 AND owner=$2", [site.id, lock]);
   }
 }

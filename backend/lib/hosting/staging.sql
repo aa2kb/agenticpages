@@ -1,10 +1,10 @@
--- Isolated staging only. Apply after the application's D1 migrations.
-CREATE TABLE IF NOT EXISTS publish_locks(site_id TEXT PRIMARY KEY,owner TEXT NOT NULL,started INTEGER NOT NULL);
+-- Isolated staging only. Apply after the application's PostgreSQL migrations.
+CREATE TABLE IF NOT EXISTS publish_locks(site_id TEXT PRIMARY KEY,owner TEXT NOT NULL,started BIGINT NOT NULL);
 CREATE TABLE IF NOT EXISTS published_sites(site_id TEXT PRIMARY KEY REFERENCES sites(id),workspace_id TEXT NOT NULL REFERENCES workspaces(id),drive_id TEXT NOT NULL REFERENCES folders(id),platform_host TEXT UNIQUE NOT NULL,mode TEXT NOT NULL DEFAULT 'static' CHECK(mode IN ('static','spa')));
-CREATE TABLE IF NOT EXISTS publish_audit(site_id TEXT NOT NULL,publisher TEXT NOT NULL,at INTEGER NOT NULL,inventory TEXT NOT NULL);
-CREATE TABLE IF NOT EXISTS retired_hosts(host TEXT PRIMARY KEY,site_id TEXT NOT NULL,domain_id TEXT NOT NULL,retired_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS hostname_proofs(domain_id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,hostname TEXT NOT NULL,verified_at INTEGER NOT NULL);
-CREATE TABLE IF NOT EXISTS route_sync(host TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 1,pending INTEGER NOT NULL DEFAULT 1,owner TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS publish_audit(site_id TEXT NOT NULL,publisher TEXT NOT NULL,at BIGINT NOT NULL,inventory TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS retired_hosts(host TEXT PRIMARY KEY,site_id TEXT NOT NULL,domain_id TEXT NOT NULL,retired_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS hostname_proofs(domain_id TEXT PRIMARY KEY,workspace_id TEXT NOT NULL,hostname TEXT NOT NULL,verified_at BIGINT NOT NULL);
+CREATE TABLE IF NOT EXISTS route_sync(host TEXT PRIMARY KEY,revision INTEGER NOT NULL DEFAULT 1,pending INTEGER NOT NULL DEFAULT 1,owner TEXT,attempts INTEGER NOT NULL DEFAULT 0,retry_at BIGINT NOT NULL DEFAULT 0);
 
 CREATE VIEW route_names AS
  SELECT site_id, platform_host AS host FROM published_sites
@@ -23,40 +23,35 @@ CREATE VIEW eligible_routes AS
  WHERE d.site_id=s.id AND d.hostname=n.host AND d.type='custom' AND d.approval_status='approved'
  AND d.dns_status='active' AND d.ssl_status='active' AND d.deleted_by_user=0 AND d.cf_hostname_id IS NOT NULL));
 
--- SQLite triggers keep invalidation atomic with the source write, including legacy API paths.
-CREATE VIEW invalidate AS SELECT host FROM route_sync WHERE 0;
-CREATE TRIGGER queue_host INSTEAD OF INSERT ON invalidate BEGIN
- INSERT INTO route_sync(host) VALUES(NEW.host) ON CONFLICT(host) DO UPDATE SET revision=revision+1,pending=1;
-END;
-CREATE TRIGGER published_insert AFTER INSERT ON published_sites BEGIN
- INSERT INTO invalidate SELECT host FROM route_names WHERE site_id=NEW.site_id;
-END;
-CREATE TRIGGER published_update AFTER UPDATE ON published_sites BEGIN
- INSERT INTO invalidate VALUES(OLD.platform_host);
- INSERT INTO invalidate SELECT host FROM route_names WHERE site_id=NEW.site_id;
-END;
-CREATE TRIGGER published_delete BEFORE DELETE ON published_sites BEGIN
- INSERT INTO invalidate SELECT host FROM route_names WHERE site_id=OLD.site_id;
-END;
-CREATE TRIGGER site_changes AFTER UPDATE OF status,access_level,archived_at,folder_id,workspace_id,subdomain,sandbox,head_enabled,body_enabled ON sites BEGIN
- INSERT INTO invalidate SELECT host FROM route_names WHERE site_id=NEW.id;
-END;
-CREATE TRIGGER workspace_changes AFTER UPDATE OF client_access ON workspaces BEGIN
- INSERT INTO invalidate SELECT host FROM route_names JOIN published_sites USING(site_id) WHERE workspace_id=NEW.id;
-END;
-CREATE TRIGGER retired_insert AFTER INSERT ON retired_hosts BEGIN
- INSERT INTO invalidate VALUES(NEW.host);
-END;
-CREATE TRIGGER proof_created AFTER INSERT ON hostname_proofs BEGIN
- INSERT INTO invalidate VALUES(NEW.hostname);
-END;
-CREATE TRIGGER proof_removed AFTER DELETE ON hostname_proofs BEGIN
- INSERT INTO invalidate VALUES(OLD.hostname);
-END;
-CREATE TRIGGER domain_changes AFTER UPDATE ON domains WHEN OLD.type='custom' BEGIN
- INSERT INTO invalidate VALUES(OLD.hostname);
- INSERT INTO invalidate VALUES(NEW.hostname);
-END;
-CREATE TRIGGER domain_removed AFTER DELETE ON domains WHEN OLD.type='custom' BEGIN
- INSERT INTO invalidate VALUES(OLD.hostname);
-END;
+-- Queue invalidations atomically with the corresponding data changes.
+CREATE FUNCTION queue_host(target text) RETURNS void LANGUAGE sql AS $$
+  INSERT INTO route_sync(host) VALUES(target)
+  ON CONFLICT(host) DO UPDATE SET revision=route_sync.revision+1,pending=1
+$$;
+
+CREATE FUNCTION invalidate_routes() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  IF TG_TABLE_NAME = 'published_sites' THEN
+    IF TG_OP = 'UPDATE' THEN PERFORM queue_host(OLD.platform_host); END IF;
+    PERFORM queue_host(host) FROM route_names WHERE site_id=coalesce(NEW.site_id,OLD.site_id);
+  ELSIF TG_TABLE_NAME = 'sites' THEN
+    PERFORM queue_host(host) FROM route_names WHERE site_id=NEW.id;
+  ELSIF TG_TABLE_NAME = 'workspaces' THEN
+    PERFORM queue_host(host) FROM route_names JOIN published_sites USING(site_id) WHERE workspace_id=NEW.id;
+  ELSIF TG_TABLE_NAME = 'retired_hosts' THEN
+    PERFORM queue_host(NEW.host);
+  ELSE
+    IF TG_OP <> 'INSERT' THEN PERFORM queue_host(OLD.hostname); END IF;
+    IF TG_OP <> 'DELETE' THEN PERFORM queue_host(NEW.hostname); END IF;
+  END IF;
+  RETURN coalesce(NEW,OLD);
+END $$;
+
+CREATE TRIGGER published_change AFTER INSERT OR UPDATE ON published_sites FOR EACH ROW EXECUTE FUNCTION invalidate_routes();
+CREATE TRIGGER published_delete BEFORE DELETE ON published_sites FOR EACH ROW EXECUTE FUNCTION invalidate_routes();
+CREATE TRIGGER site_changes AFTER UPDATE OF status,access_level,archived_at,folder_id,workspace_id,subdomain,sandbox,head_enabled,body_enabled
+  ON sites FOR EACH ROW EXECUTE FUNCTION invalidate_routes();
+CREATE TRIGGER workspace_changes AFTER UPDATE OF client_access ON workspaces FOR EACH ROW EXECUTE FUNCTION invalidate_routes();
+CREATE TRIGGER retired_insert AFTER INSERT ON retired_hosts FOR EACH ROW EXECUTE FUNCTION invalidate_routes();
+CREATE TRIGGER proof_changes AFTER INSERT OR DELETE ON hostname_proofs FOR EACH ROW EXECUTE FUNCTION invalidate_routes();
+CREATE TRIGGER domain_changes AFTER UPDATE OR DELETE ON domains FOR EACH ROW WHEN (OLD.type='custom') EXECUTE FUNCTION invalidate_routes();

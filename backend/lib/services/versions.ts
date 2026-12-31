@@ -13,7 +13,7 @@ export async function getVersion(db: Db, siteId: string, version: number): Promi
 
 /** Recomputes file count and total size from the file rows. */
 export async function recalcTotals(db: Db, versionId: string): Promise<void> {
-  await db.run(sql`update versions set
+  await db.execute(sql`update versions set
     file_count = (select count(*) from files where version_id = ${versionId}),
     total_size = (select coalesce(sum(size), 0) from files where version_id = ${versionId})
     where id = ${versionId}`);
@@ -33,8 +33,8 @@ export async function createVersion(db: Db, site: Site, createdBy: string, empty
   if (!created) throw conflict("Another edit just started. Try again.");
   if (source) {
     // Copy the file rows in one statement. The bytes in R2 are shared, never copied.
-    await db.run(sql`insert into files (id, version_id, path, hash, size, content_type, created_at, modified_at)
-      select 'fl_' || lower(hex(randomblob(8))), ${id}, path, hash, size, content_type, created_at, modified_at
+    await db.execute(sql`insert into files (id, version_id, path, hash, size, content_type, created_at, modified_at)
+      select 'fl_' || replace(gen_random_uuid()::text, '-', ''), ${id}, path, hash, size, content_type, created_at, modified_at
       from files where version_id = ${source.id}`);
     await recalcTotals(db, id);
   }

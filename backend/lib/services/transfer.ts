@@ -1,3 +1,4 @@
+import { transaction } from "../helpers/db";
 import { eq } from "drizzle-orm";
 import { files, type Site, type Version } from "../../db/schema";
 import type { Db } from "../helpers/db";
@@ -38,48 +39,46 @@ export async function transferFiles(env: Bindings, db: Db, site: Site, draft: Ve
     throw new HttpError(413, "too_many_files", `A version can hold up to ${MAX_FILES_PER_VERSION} files`);
   }
 
-  // D1 executes the batch in one transaction. -1 is a transaction-local claim, never a live version.
-  // Repeat conflict, quota and live-base checks under the write lock before changing any paths.
-  const d1 = env.DB;
-  const match = folder ? "substr(path,1,length(?1))=?1" : "path=?1";
-  const lockCheck = env.PUBLISHED_SITES && env.ROUTES ? "AND NOT EXISTS (SELECT 1 FROM publish_locks WHERE site_id=?4)" : "";
-  const batch = [d1.prepare(`UPDATE versions SET draft_base=-1
-    WHERE id=?2 AND draft_base=?3 AND site_id=?4 AND version<>?3
-    AND EXISTS (SELECT 1 FROM sites WHERE id=?4 AND status='active' AND active_version=?3)
-    ${lockCheck}
-    AND (SELECT count(*) FROM files WHERE version_id=?2 AND ${match})=?5
-    AND (SELECT count(*) FROM files WHERE version_id=?2)<=?6
-    AND NOT EXISTS (SELECT 1 FROM files WHERE version_id=?2 AND
-      (path=?7 OR substr(path,1,length(?7)+1)=?7||'/' OR substr(?7,1,length(path)+1)=path||'/'))`)
-    .bind(from, draft.id, base, site.id, source.length, MAX_FILES_PER_VERSION - (copy ? source.length : 0), target)];
+  // The site lock serializes activation with a draft mutation. Uploads lock the same
+  // version row. Re-read the validated names and hashes under those locks.
+  await transaction(env.DB, async client => {
+    const changed = () => conflict("Files or live version changed. Refresh before editing.");
+    const live = await client.query("SELECT id FROM sites WHERE id=$1 AND active_version=$2 AND status='active' FOR UPDATE", [site.id, base]);
+    if (!live.rowCount) throw changed();
+    const version = await client.query(
+      "SELECT id FROM versions WHERE id=$1 AND site_id=$2 AND draft_base=$3 AND version<>$3 FOR UPDATE",
+      [draft.id, site.id, base],
+    );
+    if (!version.rowCount) throw changed();
+    if (env.PUBLISHED_SITES && env.ROUTES &&
+        (await client.query("SELECT 1 FROM publish_locks WHERE site_id=$1", [site.id])).rowCount) throw changed();
+    const current = await client.query<{ path: string; hash: string }>(
+      "SELECT path,hash FROM files WHERE version_id=$1 FOR UPDATE", [draft.id]);
+    const hashes = new Map(current.rows.map(r => [r.path, r.hash]));
+    if (hashes.size !== rows.length || rows.some(r => hashes.get(r.path) !== r.hash)) throw changed();
 
-  // A concurrent rename or overwrite can leave the count unchanged. Verify the exact validated
-  // paths and bytes in bounded chunks. Any mismatch releases the claim before the mutation.
-  for (let i = 0; i < source.length; i += 200) {
-    const chunk = source.slice(i, i + 200);
-    batch.push(d1.prepare(`UPDATE versions SET draft_base=?1 WHERE id=?2 AND draft_base=-1
-      AND (SELECT count(*) FROM json_each(?3) j CROSS JOIN files f
-        ON f.version_id=?2 AND f.path=json_extract(j.value,'$[0]') AND f.hash=json_extract(j.value,'$[1]'))<>?4`)
-      .bind(base, draft.id, JSON.stringify(chunk.map(r => [r.path, r.hash])), chunk.length));
-  }
-  const claimed = `version_id=?2 AND ${match} AND EXISTS (SELECT 1 FROM versions WHERE id=?2 AND draft_base=-1)`;
-  const renamed = "?3||substr(path,length(?1)+1)";
-  const type = folder ? null : contentTypeOf(to, source[0]!.type);
-  batch.push(copy
-    ? d1.prepare(`INSERT INTO files(id,version_id,path,hash,size,content_type,created_at)
-        SELECT 'fl_'||lower(hex(randomblob(8))),version_id,${renamed},hash,size,coalesce(?4,content_type),?5
-        FROM files WHERE ${claimed}`).bind(from, draft.id, to, type, Date.now())
-    : d1.prepare(`UPDATE files SET path=${renamed},content_type=coalesce(?4,content_type)
-        WHERE ${claimed}`).bind(from, draft.id, to, type));
-  batch.push(d1.prepare(`UPDATE versions SET draft_base=?1,
-      default_page=CASE WHEN ?2 AND ${folder ? "substr(default_page,1,length(?3))=?3" : "default_page=?3"}
-        THEN ?4||substr(default_page,length(?3)+1)
-        WHEN ?2 AND ?3='index.html' AND NOT EXISTS
-          (SELECT 1 FROM files WHERE version_id=?5 AND path=versions.default_page)
-        THEN ?4 ELSE default_page END,
-      file_count=(SELECT count(*) FROM files WHERE version_id=?5),
-      total_size=(SELECT coalesce(sum(size),0) FROM files WHERE version_id=?5)
-      WHERE id=?5 AND draft_base=-1`).bind(base, copy ? 0 : 1, from, to, draft.id));
-  const results = await d1.batch(batch);
-  if (!results.at(-1)?.meta.changes) throw conflict("Files or live version changed. Refresh before editing.");
+    const match = folder ? "starts_with(path, $2)" : "path=$2";
+    const type = folder ? null : contentTypeOf(to, source[0]!.type);
+    const result = copy
+      ? await client.query(
+        `INSERT INTO files(id,version_id,path,hash,size,content_type,created_at)
+         SELECT 'fl_'||replace(gen_random_uuid()::text, '-', ''),version_id,$3||substr(path,length($2)+1),
+           hash,size,coalesce($4,content_type),$5 FROM files WHERE version_id=$1 AND ${match}`,
+        [draft.id, from, to, type, Date.now()])
+      : await client.query(
+        `UPDATE files SET path=$3||substr(path,length($2)+1),content_type=coalesce($4,content_type)
+         WHERE version_id=$1 AND ${match}`,
+        [draft.id, from, to, type]);
+    if (result.rowCount !== source.length) throw changed();
+    await client.query(
+      `UPDATE versions SET default_page=CASE
+         WHEN $2::boolean AND ${folder ? "starts_with(default_page,$3)" : "default_page=$3"}
+           THEN $4||substr(default_page,length($3)+1)
+         WHEN $2 AND $3='index.html' AND NOT EXISTS (SELECT 1 FROM files WHERE version_id=$1 AND path=versions.default_page)
+           THEN $4 ELSE default_page END,
+       file_count=(SELECT count(*) FROM files WHERE version_id=$1),
+       total_size=(SELECT coalesce(sum(size),0) FROM files WHERE version_id=$1)
+       WHERE id=$1`,
+      [draft.id, !copy, from, to]);
+  });
 }

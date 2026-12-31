@@ -129,7 +129,7 @@ export async function listSiteDomains(db: Db, siteId: string) {
 export async function addDomain(ctx: DomainContext, site: Site, user: User, input: DomainInput) {
   const { db, env } = ctx;
   const target = resolveRequest(env, input);
-  if (env.ROUTES && env.PUBLISHED_SITES && await env.DB.prepare("SELECT 1 FROM retired_hosts WHERE host=?").bind(target.hostname).first()) {
+  if (env.ROUTES && env.PUBLISHED_SITES && await env.DB.query("SELECT 1 FROM retired_hosts WHERE host=$1", [target.hostname]).then(r => r.rows[0])) {
     throw conflict("This address is waiting for a verified handover", "domain_reverification");
   }
   const stale = await assertHostFree(ctx, target.hostname, target.type);
@@ -137,16 +137,19 @@ export async function addDomain(ctx: DomainContext, site: Site, user: User, inpu
   if (stale) throw conflict("This address needs a fresh ownership check", "domain_reverification");
   const id=newId("dm");
   const now=Date.now();
-  // One conditional write reserves the slot even if two admins submit together.
-  const inserted=await db.run(sql`INSERT INTO domains
-    (id,site_id,hostname,subdomain,domain,type,dns_status,approval_status,requested_by,approved_by,approved_at,created_at,updated_at)
-    SELECT ${id},${site.id},${target.hostname},${target.subdomain},${target.domain},${target.type},
-      ${target.type==="custom"?"pending_dns":"active"},'approved',${user.id},${user.id},${now},${now},${now}
-    WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE workspace_subdomain=${target.type === "organization" ? target.subdomain : ""})
-    AND NOT EXISTS (SELECT 1 FROM sites WHERE subdomain=${target.type === "organization" ? target.subdomain : ""})
-    AND NOT EXISTS (SELECT 1 FROM domains WHERE site_id=${site.id} AND type=${target.type} AND deleted_by_user=0 AND approval_status!='rejected')
-    ON CONFLICT(hostname) DO NOTHING`);
-  if(!inserted.meta.changes) throw conflict("Only one custom domain is allowed per site or this address is taken", "domain_limit");
+  // Serialize slot reservations for this site, including requests for different hostnames.
+  const inserted = await db.transaction(async tx => {
+    await tx.execute(sql`SELECT id FROM sites WHERE id=${site.id} FOR UPDATE`);
+    return tx.execute(sql`INSERT INTO domains
+      (id,site_id,hostname,subdomain,domain,type,dns_status,approval_status,requested_by,approved_by,approved_at,created_at,updated_at)
+      SELECT ${id},${site.id},${target.hostname},${target.subdomain},${target.domain},${target.type},
+        ${target.type==="custom"?"pending_dns":"active"},'approved',${user.id},${user.id},${now},${now},${now}
+      WHERE NOT EXISTS (SELECT 1 FROM workspaces WHERE workspace_subdomain=${target.type === "organization" ? target.subdomain : ""})
+      AND NOT EXISTS (SELECT 1 FROM sites WHERE subdomain=${target.type === "organization" ? target.subdomain : ""})
+      AND NOT EXISTS (SELECT 1 FROM domains WHERE site_id=${site.id} AND type=${target.type} AND deleted_by_user=0 AND approval_status!='rejected')
+      ON CONFLICT DO NOTHING`);
+  });
+  if(!inserted.rowCount) throw conflict("Only one custom domain is allowed per site or this address is taken", "domain_limit");
   if(target.type==="custom"){
     let state:SaasState;
     try {
@@ -177,8 +180,7 @@ export async function removeDomain(ctx: DomainContext, siteId: string, domainId:
   if (!row || row.siteId !== siteId || row.deletedByUser) throw notFound("No such domain");
   if (env.ROUTES && env.PUBLISHED_SITES && row.type==="custom") {
     // Preserve the old claim. A failed provider removal stays blocked and can be retried.
-    await env.DB.prepare("INSERT OR IGNORE INTO retired_hosts(host,site_id,domain_id,retired_at) VALUES(?,?,?,?)")
-      .bind(row.hostname,siteId,domainId,Date.now()).run();
+    await env.DB.query("INSERT INTO retired_hosts(host,site_id,domain_id,retired_at) VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING", [row.hostname,siteId,domainId,Date.now()]);
   }
   if (row.cfHostnameId) await saasClient(env, ctx.fetch).remove(row.cfHostnameId);
   await db.delete(domains).where(eq(domains.id, row.id));

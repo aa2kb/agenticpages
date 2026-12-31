@@ -25,13 +25,9 @@ export async function startMessage(c: Context<AppEnv>, shareId: string, hash: st
 
 export async function recordLink(c: Context<AppEnv>, hash: string, now: number) {
   if (privateRequest(c.req.raw)) return;
-  await c.env.DB.prepare(
-    `UPDATE invite_messages SET linked_at=?, device=? WHERE id=? AND linked_at IS NULL
+  await c.env.DB.query(`UPDATE invite_messages SET linked_at=$1, device=$2 WHERE id=$3 AND linked_at IS NULL
     AND EXISTS (SELECT 1 FROM site_shares sh JOIN sites s ON s.id=sh.site_id JOIN workspaces w ON w.id=s.workspace_id
-      WHERE sh.id=invite_messages.share_id AND s.analytics_enabled=1 AND w.analytics_enabled=1)`,
-  )
-    .bind(now, dimensions(c.req.raw).device, await messageId(hash))
-    .run();
+      WHERE sh.id=invite_messages.share_id AND s.analytics_enabled=1 AND w.analytics_enabled=1)`, [now, dimensions(c.req.raw).device, await messageId(hash)]);
 }
 
 // The same transparent GIF for unknown, expired, revoked, blocked and already seen keys.
@@ -46,15 +42,11 @@ export async function invitationImage(c: Context<AppEnv>) {
     new URL(c.req.url).origin === new URL(c.env.APP_URL).origin
   ) {
     const now = Date.now();
-    await c.env.DB.prepare(
-      `UPDATE invite_messages SET opened_at=?, pixel_hash=NULL
-      WHERE pixel_hash=? AND opened_at IS NULL AND created>=?
+    await c.env.DB.query(`UPDATE invite_messages SET opened_at=$1, pixel_hash=NULL
+      WHERE pixel_hash=$2 AND opened_at IS NULL AND created>=$3
       AND EXISTS (SELECT 1 FROM site_shares sh JOIN sites s ON s.id=sh.site_id JOIN workspaces w ON w.id=s.workspace_id
         WHERE sh.id=invite_messages.share_id AND s.status='active' AND s.archived_at IS NULL
-          AND s.analytics_enabled=1 AND w.analytics_enabled=1 AND w.detailed_analytics=1)`,
-    )
-      .bind(now, await sha256Hex(key), now - 30 * DAY)
-      .run()
+          AND s.analytics_enabled=1 AND w.analytics_enabled=1 AND w.detailed_analytics=1)`, [now, await sha256Hex(key), now - 30 * DAY])
       .catch(() => {});
   }
   c.header("Cache-Control", "private, no-store, max-age=0");

@@ -1,7 +1,7 @@
 /**
  * Visitor numbers. The serving Worker writes one Analytics Engine datapoint per page view
  * (blobs: siteId, path, visitorHash, referrer, country). A nightly job reads them back through the Analytics Engine
- * SQL API, rolls them up into weeks and stores them in D1, so the console and API read cheap rows.
+ * SQL API, rolls them up into weeks and stores them in PostgreSQL, so the console and API read cheap rows.
  */
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
 import { analyticsWeekly, sites, type Site } from "../../db/schema";

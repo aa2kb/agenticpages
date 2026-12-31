@@ -79,7 +79,7 @@ describe("Independent public router", () => {
 it("publishes last, retains the old page on failure, retries KV, checks both DNS records and revokes both aliases", async () => {
   const f = fixture();
   const h = makeHarness({ PUBLISHED_SITES: f.env.SITES, ROUTES: f.env.ROUTES });
-  await h.env.DB.exec(readFileSync(new URL("../../lib/hosting/staging.sql", import.meta.url), "utf8"));
+  await h.env.DB.query(readFileSync(new URL("../../lib/hosting/staging.sql", import.meta.url), "utf8"));
   const { key } = await h.user();
   const create = await h.call("POST", "/api/sites", { key, json: { subdomain: "hello-demo", accessLevel: "public" } });
   expect(create.status).toBe(201);
@@ -149,7 +149,7 @@ it("rejects symlinks and conflicting normalized paths in a ZIP", async () => {
 it.each([false, true])("publishes an edit from the live copy, rejecting concurrent stale edits (router %s)", async (router) => {
   const f = fixture();
   const h = makeHarness(router ? { PUBLISHED_SITES: f.env.SITES, ROUTES: f.env.ROUTES } : {});
-  if (router) await h.env.DB.exec(readFileSync(new URL("../../lib/hosting/staging.sql", import.meta.url), "utf8"));
+  if (router) await h.env.DB.query(readFileSync(new URL("../../lib/hosting/staging.sql", import.meta.url), "utf8"));
   const { key } = await h.user();
   const created = await h.call("POST", "/api/sites", { key, json: { subdomain: "edit-demo", accessLevel: "public" } });
   const path = "/api/sites/" + created.data.site.id;

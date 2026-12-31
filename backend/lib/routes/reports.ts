@@ -1,3 +1,4 @@
+import { parameters } from "../helpers/db";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
@@ -122,8 +123,8 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     if (g === "target") where.push("o.kind='click'");
     const keys: Record<typeof g, string> = {
       total: "'All sites'",
-      day: "date(o.at/1000,'unixepoch')",
-      hour: "strftime('%H',o.at/1000,'unixepoch')",
+      day: "to_char(to_timestamp(o.at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD')",
+      hour: "to_char(to_timestamp(o.at/1000.0) AT TIME ZONE 'UTC','HH24')",
       site: "o.site_id",
       auth: "o.site_id",
       page: "o.site_id||':'||coalesce(o.file_id,'Unknown')",
@@ -161,7 +162,7 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
       g === "day" || g === "hour"
         ? "0"
         : ["visitor", "timeline", "session", "browserId"].includes(g)
-          ? "lastAt"
+          ? '"lastAt"'
           : g === "target"
             ? "clicks"
             : g === "auth"
@@ -172,19 +173,17 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     // SQL identifiers are fixed above. Filter values and cursor keys are always bound, never interpolated.
     const statement = `WITH grouped AS (
    SELECT coalesce(${keys[g]},'Unknown') AS key,coalesce(min(${labels[g] ?? keys[g]}),'Unknown') AS label,
-    sum(o.kind='view') views,sum(o.kind='view' AND o.known=1) verifiedViews,count(DISTINCT o.session) sessions,
-    sum(o.kind='click') clicks,
-    sum(CASE WHEN o.kind='view' AND EXISTS(SELECT 1 FROM observations k WHERE k.view_id=o.id AND k.kind='click' AND k.at<=?) THEN 1 ELSE 0 END) clickedViews,
-    sum(o.kind='auth') attempts,count(CASE WHEN o.verified<=? THEN 1 END) successes,
-    sum(CASE WHEN o.verified<=? AND NOT EXISTS(SELECT 1 FROM observations v WHERE v.challenge=o.id AND v.site_id=o.site_id AND v.at<=? AND v.at>=o.verified AND v.at<o.verified+1800000) THEN 1 ELSE 0 END) withoutView,
-    min(o.at) firstAt,max(o.at) lastAt,min(CASE WHEN o.kind='view' THEN o.at END) firstView,max(CASE WHEN o.verified<=? THEN o.verified END) verifiedAt
+    count(*) FILTER (WHERE o.kind='view') views,count(*) FILTER (WHERE o.kind='view' AND o.known=1) "verifiedViews",count(DISTINCT o.session) sessions,
+    count(*) FILTER (WHERE o.kind='click') clicks,
+    sum(CASE WHEN o.kind='view' AND EXISTS(SELECT 1 FROM observations k WHERE k.view_id=o.id AND k.kind='click' AND k.at<=?) THEN 1 ELSE 0 END) "clickedViews",
+    count(*) FILTER (WHERE o.kind='auth') attempts,count(CASE WHEN o.verified<=? THEN 1 END) successes,
+    sum(CASE WHEN o.verified<=? AND NOT EXISTS(SELECT 1 FROM observations v WHERE v.challenge=o.id AND v.site_id=o.site_id AND v.at<=? AND v.at>=o.verified AND v.at<o.verified+1800000) THEN 1 ELSE 0 END) "withoutView",
+    min(o.at) "firstAt",max(o.at) "lastAt",min(CASE WHEN o.kind='view' THEN o.at END) "firstView",max(CASE WHEN o.verified<=? THEN o.verified END) "verifiedAt"
    FROM observations o JOIN sites s ON s.id=o.site_id AND s.workspace_id=o.workspace_id
    WHERE ${where.join(" AND ")} GROUP BY 1 ${geo ? "HAVING count(DISTINCT o.session)>=10" : ""}
   ), ranked AS (SELECT *, ${rank} AS rank FROM grouped)
   SELECT * FROM ranked ${resume ? "WHERE rank<? OR (rank=? AND key>?)" : ""} ORDER BY rank DESC,key LIMIT ?`;
-    const { results } = await c.env.DB.prepare(statement)
-      .bind(...params)
-      .all<Summary>();
+    const { rows: results } = await c.env.DB.query<Summary>(parameters(statement), [...params]);
     const more = results.length > limit;
     if (more) results.pop();
     const last = results.at(-1);
