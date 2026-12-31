@@ -3,7 +3,7 @@
  * pages) and Analytics (views, readers, people and comments). Plus one page's numbers for its editors.
  * Views come from the page viewer (lib/routes/viewer.ts). See docs/features/team-workspaces.md.
  */
-import { and, eq, gte, inArray, isNull, sql } from "drizzle-orm";
+import { and, count, countDistinct, desc, eq, gt, gte, inArray, isNull, lt, or, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
 import { comments, pageViewDays, pageVisits, readers, siteShares, sites, users, workspaceMembers, type Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
@@ -11,7 +11,8 @@ import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
 import { registerDashboard } from "./dashboard";
 import { registerVisitorActivity } from "./visitor-activity";
 import { registerReports } from "./reports";
-import { notFound } from "../helpers/errors";
+import { decryptText, encryptText } from "../helpers/hash";
+import { badRequest, HttpError, notFound } from "../helpers/errors";
 import { requirePage } from "../services/sites";
 import { viewerUrl } from "../services/siteviews";
 import { displayName, requireWsAdmin, wsParam } from "../services/workspaces";
@@ -89,19 +90,32 @@ const getWorkspaceAnalytics = defineOp({
   },
 });
 
+const Traffic = z.object({
+  days: z.number().int(),
+  totals: z.object({ views: z.number().int(), visitors: z.number().int(), comments: z.number().int(), openComments: z.number().int() }),
+  daily: Series,
+});
+const Readers = z.array(z.object({
+  email: z.string(), name: z.string().nullable(), team: z.boolean(), views: z.number().int(), lastAt: z.string().datetime(),
+}));
 const getPageStats = defineOp({
   method: "get", path: "/api/sites/{id}/stats", operationId: "getPageStats", summary: "A page's views, readers and comments", tags: ["Insights"], access: "user",
   cli: "sites stats", cliExample: "agenticpages sites stats q3-review --days 30",
-  request: { params: z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") }), query: z.object({ days: Days.optional() }) },
+  request: {
+    params: z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") }),
+    query: z.object({
+      days: Days.optional(),
+      section: z.enum(["traffic", "readers"]).optional().openapi({ description: "Traffic with comment totals, or paginated recent readers. Omit for the combined report with up to 50 readers." }),
+      cursor: z.string().min(1).max(4096).optional().openapi({ description: "Use nextCursor from the previous readers response." }),
+      limit: z.coerce.number().int().min(1).max(25).optional().openapi({ description: "Readers per page, default 25." }),
+    }),
+  },
   responses: {
-    200: jsonResponse(
-      z.object({
-        days: z.number().int(),
-        totals: z.object({ views: z.number().int(), visitors: z.number().int(), comments: z.number().int(), openComments: z.number().int() }),
-        daily: Series,
-        readers: z.array(z.object({ email: z.string(), name: z.string().nullable(), team: z.boolean(), views: z.number().int(), lastAt: z.string().datetime() })),
-      }),
-    ),
+    200: jsonResponse(z.union([
+      Traffic.extend({ readers: Readers }),
+      Traffic,
+      z.object({ days: z.number().int(), readers: Readers, nextCursor: z.string().nullable() }),
+    ])),
   },
 });
 
@@ -380,42 +394,83 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
 
   api.openapi(getPageStats, async (c) => {
     const { id } = c.req.valid("param");
-    const days = Number(c.req.valid("query").days ?? "30");
+    const q = c.req.valid("query");
+    const days = Number(q.days ?? "30");
     const db = c.get("db");
     const { site } = await requirePage(c, id, "edit");
-    const from = since(days);
-    const rows = await db.select().from(pageViewDays).where(and(eq(pageViewDays.siteId, site.id), gte(pageViewDays.day, from)));
-    const dayAgg = new Map<string, { views: number; visitors: Set<string> }>();
-    const visitors = new Set<string>();
-    for (const r of rows) {
-      const d = dayAgg.get(r.day) ?? { views: 0, visitors: new Set() };
-      d.views += r.views;
-      d.visitors.add(r.visitor);
-      dayAgg.set(r.day, d);
-      visitors.add(r.visitor);
+    if (q.section === "readers") {
+      const secret = c.env.TOKEN_ENCRYPTION_KEY;
+      if (!secret) throw new HttpError(503, "not_configured", "Reader pagination unavailable");
+      const limit = q.limit ?? 25;
+      const scope = { t: "site-readers", site: site.id, editor: c.get("user").id };
+      let resume: ReaderPosition | undefined;
+      if (q.cursor) {
+        try {
+          const data = JSON.parse(await decryptText(secret, q.cursor));
+          if (data.t !== scope.t || data.site !== scope.site || data.editor !== scope.editor || data.expires <= Date.now()) {
+            throw Error("Cursor scope mismatch");
+          }
+          resume = { lastAt: new Date(data.lastAt), email: data.email };
+        } catch {
+          throw badRequest("Invalid or expired readers cursor");
+        }
+      }
+      const recent = await recentReaders(db, site, limit + 1, resume);
+      const last = recent[limit - 1];
+      // A reader email is part of the sort key. Keep it out of URLs and request logs.
+      const nextCursor = recent.length > limit && last
+        ? await encryptText(secret, JSON.stringify({ ...scope, lastAt: last.lastAt, email: last.email, expires: Date.now() + 900_000 }))
+        : null;
+      return c.json({ days, readers: recent.slice(0, limit), nextCursor }, 200);
     }
-    const cms = await db.select().from(comments).where(and(eq(comments.siteId, site.id), isNull(comments.deletedAt)));
-    const team = site.workspaceId ? new Set((await teamEmails(db, site.workspaceId)).map((r) => r.member.email.toLowerCase())) : new Set<string>();
-    const visits = await db.select().from(pageVisits).where(eq(pageVisits.siteId, site.id)).orderBy(sql`${pageVisits.lastAt} desc`).limit(50);
-    const emails = visits.map((v) => v.email);
-    const names = new Map<string, string | null>();
-    for (let i = 0; i < emails.length; i += 90) {
-      for (const r of await db.select({ email: readers.email, name: readers.name }).from(readers).where(inArray(readers.email, emails.slice(i, i + 90)))) names.set(r.email, r.name);
-      for (const u of await db.select().from(users).where(inArray(users.email, emails.slice(i, i + 90)))) names.set(u.email.toLowerCase(), displayName(u));
-    }
-    return c.json(
-      {
-        days,
-        totals: {
-          views: rows.reduce((n, r) => n + r.views, 0),
-          visitors: visitors.size,
-          comments: cms.length,
-          openComments: cms.filter((m) => !m.parentId && !m.resolvedAt).length,
-        },
-        daily: fillDays(days, [...dayAgg.entries()].map(([day, a]) => ({ day, views: a.views, visitors: a.visitors.size }))),
-        readers: visits.map((v) => ({ email: v.email, name: names.get(v.email.toLowerCase()) ?? null, team: team.has(v.email.toLowerCase()), views: v.views, lastAt: v.lastAt.toISOString() })),
-      },
-      200,
-    );
+    if (q.cursor !== undefined || q.limit !== undefined) throw badRequest("Paging requires section=readers");
+    if (q.section === "traffic") return c.json(await pageTraffic(db, site.id, days), 200);
+    const [traffic, recent] = await Promise.all([pageTraffic(db, site.id, days), recentReaders(db, site, 50)]);
+    return c.json({ ...traffic, readers: recent }, 200);
   });
+}
+
+async function pageTraffic(db: Db, siteId: string, days: number) {
+  const period = and(eq(pageViewDays.siteId, siteId), gte(pageViewDays.day, since(days)));
+  const [daily, [audience], [threads]] = await Promise.all([
+    db.select({
+      day: pageViewDays.day,
+      views: sql<number>`sum(${pageViewDays.views})`,
+      visitors: countDistinct(pageViewDays.visitor),
+    }).from(pageViewDays).where(period).groupBy(pageViewDays.day),
+    db.select({ visitors: countDistinct(pageViewDays.visitor) }).from(pageViewDays).where(period),
+    db.select({
+      comments: count(),
+      openComments: sql<number>`count(*) filter (where ${comments.parentId} is null and ${comments.resolvedAt} is null)`,
+    }).from(comments).where(and(eq(comments.siteId, siteId), isNull(comments.deletedAt))),
+  ]);
+  const totals = { views: daily.reduce((total, row) => total + row.views, 0), visitors: audience!.visitors, ...threads! };
+  return { days, totals, daily: fillDays(days, daily) };
+}
+
+// Limit the visit rows before looking up identities. Several account records can share an email.
+type ReaderPosition = { lastAt: Date; email: string };
+async function recentReaders(db: Db, site: Site, limit: number, resume?: ReaderPosition) {
+  const after = resume && or(
+    lt(pageVisits.lastAt, resume.lastAt),
+    and(eq(pageVisits.lastAt, resume.lastAt), gt(pageVisits.email, resume.email)),
+  );
+  const visits = await db.select({ email: pageVisits.email, views: pageVisits.views, lastAt: pageVisits.lastAt })
+    .from(pageVisits).where(and(eq(pageVisits.siteId, site.id), after))
+    .orderBy(desc(pageVisits.lastAt), pageVisits.email).limit(limit);
+  if (!visits.length) return [];
+  const emails = visits.map(v => v.email);
+  const [guests, accounts, members] = await Promise.all([
+    db.select({ email: readers.email, name: readers.name }).from(readers).where(inArray(readers.email, emails)),
+    db.select({ email: users.email, firstName: users.firstName, lastName: users.lastName }).from(users).where(inArray(users.email, emails)),
+    site.workspaceId ? db.select({ email: workspaceMembers.email }).from(workspaceMembers)
+      .where(and(eq(workspaceMembers.workspaceId, site.workspaceId), inArray(workspaceMembers.email, emails))) : [],
+  ]);
+  const names = new Map(guests.map(r => [r.email, r.name]));
+  for (const account of accounts) names.set(account.email.toLowerCase(), displayName(account));
+  const team = new Set(members.map(m => m.email.toLowerCase()));
+  return visits.map(v => ({
+    email: v.email, name: names.get(v.email.toLowerCase()) ?? null, team: team.has(v.email.toLowerCase()),
+    views: v.views, lastAt: v.lastAt.toISOString(),
+  }));
 }

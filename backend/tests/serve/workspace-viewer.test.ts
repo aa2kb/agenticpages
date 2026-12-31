@@ -1,6 +1,6 @@
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
-import { frameTickets, sites, workspaces } from "../../db/schema";
+import { frameTickets, sites, workspaceMembers, workspaces } from "../../db/schema";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const app = "https://app.agenticpages.test";
@@ -95,6 +95,39 @@ it.each(["public", "private", "gated"] as const)("confines %s pages to the corre
   expect((await fetchHost(h, "renamed.agenticpages.test", "/table")).status).toBe(200);
   await h.db.update(sites).set({ archivedAt: new Date() });
   expect((await fetchHost(h, "renamed.agenticpages.test", "/table")).status).toBe(404);
+});
+
+it.each(["domain", "workspace"] as const)("rechecks %s access on the viewer, source and nested assets after revocation", async accessLevel => {
+  const { h, site, view, ws } = await setup("private");
+  const visitor = await h.user("viewer@accepted.example");
+  await h.db.update(sites).set({ accessLevel }).where(eq(sites.id, site.id));
+  expect((await view()).data.access).toBe("sign_in");
+  expect((await view(visitor.key)).data.access).toBe("forbidden");
+  if (accessLevel === "workspace") {
+    await h.db.insert(workspaceMembers).values({
+      id: "test-member", workspaceId: ws.id, userId: visitor.user.id, email: visitor.user.email, status: "active", role: "member",
+    });
+  } else {
+    await h.db.update(workspaces).set({ domain: "accepted.example", domainVerifiedAt: new Date(), domainSharing: true }).where(eq(workspaces.id, ws.id));
+  }
+  const allowed = await view(visitor.key);
+  expect(allowed.data.access).toBe("allow");
+  const url = new URL(allowed.data.frameUrl);
+  const grant = await fetchHost(h, source, url.pathname + url.search, { headers: frame });
+  expect(grant.status).toBe(303);
+  const cookie = grant.headers.get("set-cookie")!.split(";")[0]!;
+  const read = () => fetchHost(h, source, "/nested/", { headers: { ...frame, cookie } });
+  const image = () => fetchHost(h, source, "/img/photo.png", { headers: {
+    "sec-fetch-dest": "image", "sec-fetch-mode": "no-cors", referer: "https://" + source + "/nested/", cookie,
+  } });
+  expect((await read()).text).toContain("inner");
+  expect((await image()).text).toBe("bytes");
+  expect((await fetchHost(h, source, "/nested/", { headers: { ...top, cookie } })).status).toBe(404);
+  if (accessLevel === "workspace") await h.db.delete(workspaceMembers).where(eq(workspaceMembers.id, "test-member"));
+  else await h.db.update(workspaces).set({ domainSharing: false }).where(eq(workspaces.id, ws.id));
+  expect((await view(visitor.key)).data.access).toBe("forbidden");
+  expect((await read()).status).toBe(404);
+  expect((await image()).status).toBe(404);
 });
 
 it("uses the same address for site details, listings, new pages and directory rows", async () => {

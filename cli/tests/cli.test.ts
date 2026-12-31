@@ -737,3 +737,26 @@ it("shows dashboard and page devices and paginates visitor activity with the sam
     expect((await cli(args, { key: other.key })).code).not.toBe(0);
   }
 });
+
+it("gets only the requested site statistics and keeps editor permissions", async () => {
+  const { key } = await h.user();
+  const other = await h.user();
+  const site = (await h.call("POST", "/api/sites", { key, json: { name: "Reports", accessLevel: "private" } })).data.site;
+  const command = ["sites", "stats", site.id];
+  const stats = (...args: string[]) => cli([...command, ...args], { key });
+  const traffic = await stats("--section", "traffic", "--days", "7", "--json");
+  expect(traffic.code, traffic.stderr).toBe(0);
+  expect(traffic.json().daily).toHaveLength(7);
+  expect(traffic.json()).not.toHaveProperty("readers");
+  const readers = await stats("--section", "readers", "--limit", "2", "--json");
+  expect(readers.json()).toEqual({ days: 30, readers: [], nextCursor: null });
+  expect((await stats("--section", "readers")).stdout).toContain("No readers");
+  expect((await stats("--section", "traffic")).stdout).toContain("views");
+  expect((await stats("--json")).json()).toMatchObject({ readers: [], totals: { views: 0 } });
+  for (const args of [["--section", "invalid"], ["--section", "traffic", "--cursor", "other"], ["--section", "readers", "--limit", "26"]]) {
+    expect((await stats(...args)).code).toBe(2);
+  }
+  for (const section of ["readers", "traffic"]) {
+    expect((await cli([...command, "--section", section], other)).code).not.toBe(0);
+  }
+});

@@ -163,11 +163,15 @@ agenticpages sites stats <site> [flags]
 
 | Flag | Description |
 | --- | --- |
-| `--days <7\|30\|90>` | Period in days. Default 30. |
+| `--days <7\|30\|90>` | Traffic period in days. Default 30. |
+| `--section <traffic\|readers>` | Show just traffic or recent readers. Default both. |
+| `--cursor <cursor>` | Next page token from --section readers --json. |
+| `--limit <n>` | Readers per page, 1 to 25. Default 25. |
 
 Examples:
 
 ```sh
 agenticpages sites stats q3-review
-agenticpages sites stats q3-review --days 7 --json
+agenticpages sites stats q3-review --section traffic --days 7 --json
+agenticpages sites stats q3-review --section readers --limit 10 --json
 ```

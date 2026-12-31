@@ -731,21 +731,32 @@ export const TEAM_COMMANDS: Command[] = [
   },
   {
     path: "sites stats", summary: "A page's views, readers and comments (people who can edit it).", ops: ["getPageStats"], args: [siteArg],
-    flags: [{ name: "days", type: "number", value: "<7|30|90>", description: "Period in days. Default 30." }],
-    examples: ["agenticpages sites stats q3-review", "agenticpages sites stats q3-review --days 7 --json"],
+    flags: [
+      { name: "days", type: "number", value: "<7|30|90>", description: "Traffic period in days. Default 30." },
+      { name: "section", type: "string", value: "<traffic|readers>", description: "Show just traffic or recent readers. Default both." },
+      { name: "cursor", type: "string", value: "<cursor>", description: "Next page token from --section readers --json." },
+      { name: "limit", type: "number", value: "<n>", description: "Readers per page, 1 to 25. Default 25." },
+    ],
+    examples: ["agenticpages sites stats q3-review", "agenticpages sites stats q3-review --section traffic --days 7 --json", "agenticpages sites stats q3-review --section readers --limit 10 --json"],
     async run(ctx) {
-      const days = ctx.num("days");
+      const days = ctx.num("days"), section = ctx.str("section"), cursor = ctx.str("cursor"), limit = ctx.num("limit");
       if (days !== undefined && ![7, 30, 90].includes(days)) throw new UsageError("--days must be 7, 30 or 90");
+      if (section !== undefined && section !== "traffic" && section !== "readers") throw new UsageError("--section must be traffic or readers");
+      if (section !== "readers" && (cursor !== undefined || limit !== undefined)) throw new UsageError("Paging requires --section readers");
+      if (limit !== undefined && (!Number.isInteger(limit) || limit < 1 || limit > 25)) throw new UsageError("--limit must be between 1 and 25");
       const id = await resolveSite(ctx.api, ctx.arg("site"));
-      const res = await ctx.api.request<{ totals: { views: number; visitors: number; comments: number; openComments: number }; readers: Array<{ email: string; name: string | null; team: boolean; views: number; lastAt: string }> }>(
-        "GET", `/api/sites/${enc(id)}/stats`, { query: { days: days === undefined ? undefined : String(days) } },
-      );
-      ctx.out.data(res, () =>
-        [
-          details([["views", res.totals.views], ["readers", res.totals.visitors], ["comments", res.totals.comments], ["open threads", res.totals.openComments]], ctx.out.style),
-          res.readers.length ? `\n${table(["READER", "TEAM", "VIEWS", "LAST OPENED"], res.readers.map((r) => [r.name ?? r.email, r.team ? "yes" : "", String(r.views), when(r.lastAt)]), ctx.out.style)}` : "",
-        ].filter(Boolean).join("\n"),
-      );
+      const res = await ctx.api.request<{
+        totals?: { views: number; visitors: number; comments: number; openComments: number };
+        readers?: Array<{ email: string; name: string | null; team: boolean; views: number; lastAt: string }>;
+      }>("GET", `/api/sites/${enc(id)}/stats`, { query: { days, section, cursor, limit } });
+      ctx.out.data(res, () => {
+        const lines = [];
+        const t = res.totals;
+        if (t) lines.push(details([["views", t.views], ["readers", t.visitors], ["comments", t.comments], ["open threads", t.openComments]], ctx.out.style));
+        if (res.readers?.length) lines.push(table(["READER", "TEAM", "VIEWS", "LAST OPENED"], res.readers.map(r => [r.name ?? r.email, r.team ? "yes" : "", String(r.views), when(r.lastAt)]), ctx.out.style));
+        else if (!t) lines.push(none(ctx, "No readers on this page."));
+        return lines.join("\n\n");
+      });
     },
   },
 ];

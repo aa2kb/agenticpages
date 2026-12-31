@@ -17,6 +17,17 @@ agenticpages analytics devices --days 7 --source measured --kind website
 agenticpages sites devices my-site --days 30
 ```
 
+## Page traffic and recent readers
+
+Page editors can request traffic and readers independently. The traffic period is 7, 30 or 90 UTC days. Comments and open threads cover all dates. The readers list covers all dates and starts with the most recent visit. Use `nextCursor` from the JSON response as `--cursor` for the next page. Each request returns up to 25 readers.
+
+```sh
+agenticpages sites stats my-site --section traffic --days 7
+agenticpages sites stats my-site --section readers --limit 10 --json
+```
+
+Use `GET /api/sites/{id}/stats` with `section=traffic` or `section=readers` for the same reports. Omitting the section keeps the combined report with up to 50 readers.
+
 ## Visitor timeline
 
 Open **Visitors** and choose a person to see their sites, activity, devices and timeline. Owners and admins can review activity across their workspace, excluding other members’ Personal Drives. Select a site or choose 7 or 30 days. Times in the API are UTC milliseconds.

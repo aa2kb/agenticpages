@@ -3,7 +3,7 @@
  * archive, comments, the viewer with reader sign-in, and the admin insights (docs/features/team-workspaces.md).
  */
 import { describe, expect, it, vi } from "vitest";
-import { readerCodes } from "../../db/schema";
+import { pageViewDays, pageVisits, readerCodes } from "../../db/schema";
 import { sha256Hex } from "../../lib/helpers/hash";
 import { makeHarness } from "../support/helpers";
 
@@ -366,6 +366,46 @@ describe("comments", () => {
 });
 
 describe("insights", () => {
+  it("returns independent traffic and reader sections and keeps the combined report", async () => {
+    const { h, owner, mia, page } = await team();
+    const site = await page(owner.key, { name: "Reading", accessLevel: "workspace" });
+    const path = `/api/sites/${site.id}/stats`;
+    const get = (query: string, key = owner.key) => h.call("GET", path + query, { key });
+    const empty = await get("?section=readers");
+    expect(empty.data).toEqual({ days: 30, readers: [], nextCursor: null });
+    const lastAt = new Date();
+    await h.db.insert(pageVisits).values(Array.from({ length: 51 }, (_, i) => ({
+      siteId: site.id, email: `reader${String(i).padStart(2, "0")}@example.org`, lastAt, views: i + 1,
+    })));
+    const day = (n: number) => new Date(lastAt.getTime() - n * 86400000).toISOString().slice(0, 10);
+    await h.db.insert(pageViewDays).values([0, 1, 9].map(n => ({
+      siteId: site.id, day: day(n), visitor: "same", views: 3,
+    })));
+    const combined = (await get("?days=7")).data;
+    expect(combined.readers).toHaveLength(50);
+    expect(combined).not.toHaveProperty("page");
+    const traffic = await get("?section=traffic&days=7");
+    expect(traffic.data).toEqual({ days: 7, totals: { views: 6, visitors: 1, comments: 0, openComments: 0 }, daily: combined.daily });
+    expect(traffic.data.daily).toHaveLength(7);
+    expect(traffic.data.daily.slice(-2)).toEqual([1, 0].map(n => ({ day: day(n), views: 3, visitors: 1 })));
+    const first = await get("?section=readers");
+    expect(first.data).toEqual({ days: 30, readers: combined.readers.slice(0, 25), nextCursor: expect.any(String) });
+    const more = (cursor: string) => "?section=readers&cursor=" + encodeURIComponent(cursor);
+    const second = await get(more(first.data.nextCursor));
+    expect(second.data.readers).toEqual(combined.readers.slice(25));
+    const third = await get(more(second.data.nextCursor));
+    expect(third.data).toMatchObject({ nextCursor: null, readers: [{ email: "reader50@example.org" }] });
+    const other = await page(owner.key, { name: "Other report" });
+    expect((await h.call("GET", `/api/sites/${other.id}/stats` + more(first.data.nextCursor), { key: owner.key })).status).toBe(400);
+    for (const section of ["readers", "traffic"]) {
+      expect((await get("?section=" + section, mia.key)).status).toBe(403);
+      expect((await h.call("GET", path + "?section=" + section)).status).toBe(401);
+    }
+    for (const query of ["?section=unknown", "?section=traffic&cursor=other", "?section=readers&cursor=invalid", "?section=readers&limit=26", "?limit=5"]) {
+      expect((await get(query)).status, query).toBe(400);
+    }
+  });
+
   it("counts views and shows page stats and workspace analytics", async () => {
     const { h, ws, owner, mia, page } = await team();
     const p = await page(owner.key, { name: "Counted", accessLevel: "workspace" });
