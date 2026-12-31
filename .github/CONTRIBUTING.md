@@ -29,12 +29,10 @@ git clone https://github.com/aa2kb/agenticpages.git
 cd agenticpages
 ```
 
-This repository is a pnpm workspace with three packages: `backend`, `cli` and `docs`. Install once, then use the root scripts:
+This repository is a pnpm workspace with three packages: `backend`, `cli` and `docs`. Install the dependencies from the repository root.
 
 ```sh
 pnpm install --frozen-lockfile
-pnpm typecheck
-pnpm test
 ```
 
 ## Repository layout
@@ -46,21 +44,22 @@ pnpm test
 | `cli/` | The `agenticpages` CLI: no dependencies, Node 20 or newer |
 | `docs/` | The docs content (guides and the generated CLI reference) |
 | `scripts/` | Repository checks and the terminal demo ([VHS](https://github.com/charmbracelet/vhs) tape and the script that renders it, in `scripts/vhs/`) |
-| `.github/` | Workflows, templates and the community files |
-
-Only these items may sit at the repository root; `scripts/check-root.ts` checks it in CI.
+| `.github/` | Templates and the community files |
 
 ## Project checks
 
-Run the repository check before you open a pull request:
+Run these checks locally from the repository root before you open a pull request.
 
 ```sh
+pnpm check:root
+pnpm check:workflows
 ./scripts/check-no-paid-ui.sh
+pnpm typecheck
+pnpm test
+pnpm gen:cli-docs --check
 ```
 
-It fails when a file looks like paid UI source, when the compiled console has a source map, or when a file holds something that looks like a secret. CI runs it on every pull request.
-
-CI also runs `pnpm typecheck`, `pnpm test`, `pnpm gen:cli-docs --check`, the root-layout check (`pnpm check:root`) and the workflow check (`pnpm check:workflows`: every job sets `timeout-minutes` of at most 5).
+`pnpm check:root` checks the repository layout. The public file check (`./scripts/check-no-paid-ui.sh`) flags paid UI source, source maps in the compiled console and possible secrets.
 
 ## Pull request guidelines
 
