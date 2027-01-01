@@ -1,5 +1,5 @@
 {
-  "extends": "../../backend/tsconfig.json",
+  "extends": ["../../backend/tsconfig.json", "../lint/tsconfig.strict.json"],
   "compilerOptions": {
     "types": ["node", "../../backend/node_modules/void/dist/runtime/env/public.d.mts"]
   },
