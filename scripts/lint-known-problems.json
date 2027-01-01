@@ -37,8 +37,7 @@
     },
     "backend/lib/console.ts": {
       "complexity handleConsoleRequest": 16,
-      "max-lines-per-function handleConsoleRequest": 24,
-      "standard/one-main-export": 1
+      "max-lines-per-function handleConsoleRequest": 24
     },
     "backend/lib/handle.ts": {
       "complexity handleRequest": 8
@@ -67,7 +66,7 @@
     "backend/lib/hosting/router.ts": {
       "complexity serve": 11,
       "import/no-anonymous-default-export": 1,
-      "standard/one-main-export": 3,
+      "standard/one-main-export": 2,
       "standard/short-names": 1,
       "typescript/no-unnecessary-condition": 1,
       "typescript/promise-function-async": 1
@@ -80,7 +79,7 @@
     "backend/lib/middleware/auth.ts": {
       "complexity userFromApiKey": 2,
       "no-magic-numbers": 1,
-      "standard/one-main-export": 5,
+      "standard/one-main-export": 2,
       "typescript/no-unnecessary-condition": 2,
       "typescript/prefer-optional-chain": 1,
       "typescript/prefer-string-starts-ends-with": 1,
@@ -287,7 +286,7 @@
       "max-params validInviteSession": 1,
       "max-params viewerCookie": 3,
       "no-magic-numbers": 2,
-      "standard/one-main-export": 9,
+      "standard/one-main-export": 3,
       "unicorn/no-await-expression-member": 1
     },
     "backend/lib/serve/analytics.ts": {
@@ -384,18 +383,14 @@
       "unicorn/prefer-spread": 1
     },
     "backend/lib/serve/templates.ts": {
-      "standard/one-main-export": 5
+      "standard/one-main-export": 3
     },
     "backend/lib/serve/viewer-shell.ts": {
-      "no-magic-numbers": 2,
-      "standard/one-main-export": 2
-    },
-    "backend/lib/services/account-access.ts": {
-      "standard/one-main-export": 3
+      "no-magic-numbers": 2
     },
     "backend/lib/services/analytics.ts": {
       "max-params weeklyAnalytics": 1,
-      "standard/one-main-export": 3
+      "standard/one-main-export": 1
     },
     "backend/lib/services/clerk-sync.ts": {
       "complexity catchUp": 9,
@@ -437,8 +432,7 @@
       "unicorn/prefer-at": 2
     },
     "backend/lib/services/drives.ts": {
-      "max-params joinDrive": 1,
-      "standard/one-main-export": 1
+      "max-params joinDrive": 1
     },
     "backend/lib/services/email.ts": {
       "no-magic-numbers": 1
@@ -509,19 +503,18 @@
       "complexity fromCloudflare": 5,
       "max-lines-per-function real": 5,
       "no-empty-function": 1,
-      "standard/one-main-export": 4,
+      "standard/one-main-export": 2,
       "typescript/method-signature-style": 3,
       "typescript/require-await": 2,
       "unicorn/consistent-function-scoping": 1
     },
     "backend/lib/services/sites.ts": {
       "complexity requirePage": 3,
-      "standard/one-main-export": 4,
+      "standard/one-main-export": 1,
       "unicorn/no-await-expression-member": 1
     },
     "backend/lib/services/siteviews.ts": {
       "max-params siteView": 1,
-      "standard/one-main-export": 2,
       "typescript/explicit-function-return-type": 1
     },
     "backend/lib/services/subdomains.ts": {
@@ -529,7 +522,7 @@
       "complexity workspaceAddress": 7,
       "max-lines-per-function updateAddress": 30,
       "max-params updateAddress": 2,
-      "standard/one-main-export": 3,
+      "standard/one-main-export": 1,
       "unicorn/no-nested-ternary": 2
     },
     "backend/lib/services/transfer.ts": {
@@ -547,14 +540,13 @@
     },
     "backend/lib/services/users.ts": {
       "complexity syncUser": 6,
-      "standard/one-main-export": 3,
+      "standard/one-main-export": 1,
       "unicorn/no-await-expression-member": 2
     },
     "backend/lib/services/versions.ts": {
       "complexity createVersion": 2,
       "max-params createVersion": 2,
       "standard/no-boolean-flags": 1,
-      "standard/one-main-export": 3,
       "unicorn/no-nested-ternary": 1
     },
     "backend/lib/services/workspaces.ts": {

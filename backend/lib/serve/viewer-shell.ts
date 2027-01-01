@@ -1,18 +1,9 @@
 import type { Site } from "../../db/schema";
 import { faviconSvg } from "../brand/brand";
-import { signToken, verifyToken } from "../helpers/hash";
+import { signToken } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
-import { viewerShellClaims } from "../helpers/token-claims";
 import type { ViewerShellClaims } from "../helpers/token-claims";
 import type { Bindings } from "../types";
-
-/** Check whether the site uses a separate origin for its files. */
-export function usesSource(
-  env: Pick<Bindings, "SOURCE_SITES" | "WORKSPACE_VIEWER">,
-  label: string,
-): boolean {
-  return env.WORKSPACE_VIEWER === "1" || Boolean(env.SOURCE_SITES?.split(",").includes(label));
-}
 
 // Embed our tab icon without fetching anything from the page owner's files.
 const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
@@ -61,15 +52,5 @@ addEventListener('message',e=>{
   });
 }
 
-/** Verify the viewer proof and resolve its trusted parent origin. */
-export async function viewerParent(
-  env: Bindings,
-  site: Site,
-  proof: string,
-): Promise<string | null> {
-  if (!env.TOKEN_ENCRYPTION_KEY) return null;
-  const shell = await verifyToken(env.TOKEN_ENCRYPTION_KEY, proof, viewerShellClaims);
-  return shell?.t === "viewer-shell" && shell.sid === site.id && shell.ep === site.viewerEpoch
-    ? shell.host
-    : null;
-}
+export { usesSource } from "./uses-source";
+export { viewerParent } from "./viewer-parent";

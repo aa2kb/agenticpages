@@ -2,10 +2,9 @@
 import { z } from "@hono/zod-openapi";
 
 import type { Site, Version } from "../../db/schema";
-import { notFound } from "../helpers/errors";
 import type { Bindings } from "../types";
-import { siteUrl } from "./sites";
-import { workspaceViewerUrl } from "./subdomains";
+import { versionView } from "./version-view";
+import { viewerUrl } from "./viewer-url";
 
 export const AccessLevelSchema = z
   .enum(["public", "gated", "private", "workspace", "domain"])
@@ -115,44 +114,6 @@ export const SiteSchema = z
   })
   .openapi("Site");
 
-/** Serialize a version with its activation state. */
-export const versionView = (
-  version: Version,
-  activeVersion: number | null,
-): {
-  id: string;
-  siteId: string;
-  version: number;
-  defaultPage: string | null;
-  fileCount: number;
-  totalSize: number;
-  active: boolean;
-  createdBy: string;
-  createdAt: string;
-} => ({
-  id: version.id,
-  siteId: version.siteId,
-  version: version.version,
-  defaultPage: version.defaultPage,
-  fileCount: version.fileCount,
-  totalSize: version.totalSize,
-  active: version.version === activeVersion,
-  createdBy: version.createdBy,
-  createdAt: version.createdAt.toISOString(),
-});
-
-/** Construct the viewer link for a site and workspace. */
-export function viewerUrl(
-  env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
-  site: Pick<Site, "subdomain">,
-  workspace?: string | null,
-): string {
-  if (env.WORKSPACE_VIEWER !== "1") return siteUrl(env, site);
-  const url = workspaceViewerUrl(env, site.subdomain, workspace);
-  if (!url) throw notFound("No such page");
-  return url;
-}
-
 /** Serialize site settings, addresses and version details. */
 export function siteView(
   env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
@@ -203,3 +164,6 @@ export function siteView(
     updatedAt: site.updatedAt.toISOString(),
   };
 }
+
+export { versionView } from "./version-view";
+export { viewerUrl } from "./viewer-url";

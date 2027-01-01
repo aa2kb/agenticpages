@@ -1,31 +1,12 @@
-import { and, desc, eq, sql } from "drizzle-orm";
+import { desc, eq, sql } from "drizzle-orm";
 
-import { files, versions } from "../../db/schema";
+import { versions } from "../../db/schema";
 import type { Site, Version } from "../../db/schema";
 import type { Db } from "../helpers/db";
-import { conflict, notFound } from "../helpers/errors";
+import { conflict } from "../helpers/errors";
 import { newId } from "../helpers/ids";
-import { detectDefaultPage } from "../helpers/paths";
-import { requireRow } from "../helpers/require-row";
-
-/** Load a numbered version belonging to the site. */
-export async function getVersion(db: Db, siteId: string, version: number): Promise<Version> {
-  const [row] = await db
-    .select()
-    .from(versions)
-    .where(and(eq(versions.siteId, siteId), eq(versions.version, version)))
-    .limit(1);
-  if (!row) throw notFound(`Version ${version} doesn't exist`);
-  return row;
-}
-
-/** Recomputes file count and total size from the file rows. */
-export async function recalcTotals(db: Db, versionId: string): Promise<void> {
-  await db.execute(sql`update versions set
-    file_count = (select count(*) from files where version_id = ${versionId}),
-    total_size = (select coalesce(sum(size), 0) from files where version_id = ${versionId})
-    where id = ${versionId}`);
-}
+import { getVersion } from "./get-version";
+import { recalcTotals } from "./recalc-totals";
 
 /** Creates the next numbered version. Unless `empty`, it starts with the files and default page of the newest version. */
 export async function createVersion(
@@ -71,19 +52,6 @@ export async function createVersion(
   return fresh ?? created;
 }
 
-/** Picks a default page (index.html, first html, pdf, ppt) when the version has none. An existing choice is kept. */
-export async function ensureDefaultPage(db: Db, version: Version): Promise<Version> {
-  if (version.defaultPage) return version;
-  const rows = await db
-    .select({ path: files.path })
-    .from(files)
-    .where(eq(files.versionId, version.id));
-  const detected = detectDefaultPage(rows.map((r) => r.path));
-  if (!detected) return version;
-  const [updated] = await db
-    .update(versions)
-    .set({ defaultPage: detected })
-    .where(eq(versions.id, version.id))
-    .returning();
-  return requireRow(updated);
-}
+export { getVersion } from "./get-version";
+export { recalcTotals } from "./recalc-totals";
+export { ensureDefaultPage } from "./ensure-default-page";

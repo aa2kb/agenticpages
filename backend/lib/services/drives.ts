@@ -3,21 +3,8 @@ import { and, eq } from "drizzle-orm";
 import { folders, folderMembers } from "../../db/schema";
 import type { Workspace, User } from "../../db/schema";
 import type { Db } from "../helpers/db";
-import { badRequest, notFound } from "../helpers/errors";
+import { notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
-
-// Identity comes from the database. A user-controlled name never grants privileges.
-/** Reject names that cannot be used for a shared drive. */
-export function checkDriveName(name: string): void {
-  const normalized = name
-    .normalize("NFKC")
-    .replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "")
-    .trim()
-    .replaceAll(/\s+/gu, " ");
-  if (normalized.toLowerCase() === "personal drive") {
-    throw badRequest("Personal Drive is reserved. Choose a different name.", "reserved_drive_name");
-  }
-}
 
 // Caller has already resolved active workspace membership. Legacy grants are never promoted.
 /** Join a workspace drive and report whether membership changed. */
@@ -37,3 +24,5 @@ export async function joinDrive(db: Db, ws: Workspace, user: User, id: string): 
     .returning();
   return made.length > 0;
 }
+
+export { checkDriveName } from "./check-drive-name";

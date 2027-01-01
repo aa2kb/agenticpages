@@ -14,6 +14,8 @@ import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 import { customHostnameAnswer } from "./custom-hostname";
 import type { CustomHostname } from "./custom-hostname";
+import { isSimulated } from "./is-simulated";
+import { saasError } from "./saas-error";
 
 export type DnsRecord = { type: "CNAME" | "TXT"; name: string; value: string };
 
@@ -50,14 +52,6 @@ export function dnsStatusFor(
   if (state.hostnameStatus !== "active") return "pending_dns";
   if (state.sslStatus !== "active") return "pending_cert";
   return "active";
-}
-
-/** Build the API error for a hostname provider failure. */
-export const saasError = (message: string): HttpError => new HttpError(502, "saas_error", message);
-
-/** Check whether hostname verification runs in simulation mode. */
-export function isSimulated(env: Pick<Bindings, "SAAS_MODE">): boolean {
-  return env.SAAS_MODE === "simulate";
 }
 
 /** The walk a simulated hostname takes: one step each time it is checked. */
@@ -197,3 +191,6 @@ export async function dnsRecordExists(
   const body = await readJson(res);
   return isRecord(body) && Array.isArray(body.result) && body.result.length > 0;
 }
+
+export { saasError } from "./saas-error";
+export { isSimulated } from "./is-simulated";

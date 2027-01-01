@@ -13,21 +13,14 @@ import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 import { readVisitorDays } from "./read-visitor-days";
 import type { VisitorDay } from "./read-visitor-days";
+import { rollupWeeks } from "./rollup-weeks";
+import { weekStartOf } from "./week-start-of";
 
 type Fetch = typeof fetch;
 export const AE_DATASET = "agenticpages_hits";
 const DAY = 86_400_000;
 /** Rows per query. A day of one visitor is one row, so this covers a very busy week. */
 const ROW_LIMIT = 100_000;
-
-/** Monday (UTC) of the week `time` is in, as YYYY-MM-DD. */
-export function weekStartOf(time: number | Date): string {
-  const date = new Date(typeof time === "number" ? time : time.getTime());
-  const day = (date.getUTCDay() + 6) % 7; // Monday = 0
-  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - day))
-    .toISOString()
-    .slice(0, 10);
-}
 
 export type WeekRollup = {
   siteId: string;
@@ -38,32 +31,6 @@ export type WeekRollup = {
   avgSessionDuration: string;
   bounceRate: string;
 };
-
-/** Groups per-visitor-per-day rows into weekly numbers. A "session" is one visitor on one day; a bounce is a one-page session. */
-export function rollupWeeks(rows: VisitorDay[]): WeekRollup[] {
-  const groups = new Map<string, VisitorDay[]>();
-  for (const row of rows) {
-    const key = `${row.siteId}|${weekStartOf(Date.parse(`${row.day}T00:00:00Z`))}`;
-    const group = groups.get(key);
-    if (group) group.push(row);
-    else groups.set(key, [row]);
-  }
-  return [...groups].map(([key, list]) => {
-    const [siteId = "", weekStart = ""] = key.split("|");
-    const sessions = list.length;
-    const bounces = list.filter((r) => r.views <= 1).length;
-    const seconds = list.reduce((sum, r) => sum + r.seconds, 0);
-    return {
-      siteId,
-      weekStart,
-      visitors: new Set(list.map((r) => r.visitor)).size,
-      pageviews: list.reduce((sum, r) => sum + r.views, 0),
-      sessions,
-      avgSessionDuration: (seconds / sessions).toFixed(2),
-      bounceRate: (bounces / sessions).toFixed(4),
-    };
-  });
-}
 
 async function queryVisitorDays(env: Bindings, since: Date, doFetch: Fetch): Promise<VisitorDay[]> {
   if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) {
@@ -222,3 +189,6 @@ export async function weeklyAnalytics(
     },
   };
 }
+
+export { weekStartOf } from "./week-start-of";
+export { rollupWeeks } from "./rollup-weeks";

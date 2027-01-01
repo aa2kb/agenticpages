@@ -5,16 +5,13 @@ import type { Site, Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, HttpError, notFound } from "../helpers/errors";
 import { isUniqueViolation } from "../helpers/is-unique-violation";
-import { reservedExtra, routingProblem, siteNameProblem } from "../helpers/reserved";
+import { reservedExtra, siteNameProblem } from "../helpers/reserved";
 import type { Bindings } from "../types";
+import { labelProblem } from "./label-problem";
+import { workspaceViewerUrl } from "./workspace-viewer-url";
 
 const SITE_COOLDOWN_MS = 300_000;
 const WORKSPACE_COOLDOWN_MS = 86_400_000;
-
-/** Explain why a subdomain label cannot be used. */
-export function labelProblem(label: string, env: Bindings): string | null {
-  return routingProblem(label, reservedExtra(env));
-}
 
 function cooldown(deadline: Date, now: number): HttpError {
   const seconds = Math.ceil((deadline.getTime() - now) / 1000);
@@ -110,23 +107,6 @@ export async function updateAddress<T extends Site | Workspace>(
   throw conflict("The address changed. Refresh and try again.");
 }
 
-/** The globally unique public ID stays the same in the viewer path and the isolated source hostname. */
-export function workspaceViewerUrl(
-  env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
-  label: string,
-  workspace?: string | null,
-): string | null {
-  if (
-    env.WORKSPACE_VIEWER !== "1" ||
-    !workspace ||
-    routingProblem(workspace, reservedExtra(env)) ||
-    routingProblem(label)
-  ) {
-    return null;
-  }
-  return `https://${workspace}.${env.BASE_DOMAIN}/${label}`;
-}
-
 /** Only promote DNS + certificate coverage verified by operations for this workspace and suffix. */
 export function workspaceAddress(
   env: Bindings,
@@ -169,3 +149,6 @@ export function workspaceAddress(
     subdomainChangeAllowedAt: site.subdomainChangeAllowedAt?.toISOString() ?? null,
   };
 }
+
+export { labelProblem } from "./label-problem";
+export { workspaceViewerUrl } from "./workspace-viewer-url";

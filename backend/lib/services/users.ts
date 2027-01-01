@@ -7,6 +7,7 @@ import { newId } from "../helpers/ids";
 import { requireRow } from "../helpers/require-row";
 import type { Bindings } from "../types";
 import { revokeCredentials } from "./account-access";
+import { adminEmails } from "./admin-emails";
 import { onSignIn } from "./workspaces";
 
 export type Identity = {
@@ -19,13 +20,6 @@ export type Identity = {
   locked?: boolean;
   updatedAt?: Date;
 };
-
-/** Read the configured administrator addresses. */
-export const adminEmails = (env: Pick<Bindings, "ADMIN_EMAILS">): string[] =>
-  (env.ADMIN_EMAILS ?? "")
-    .split(",")
-    .map((s) => s.trim().toLowerCase())
-    .filter(Boolean);
 
 /** Called in a transaction by sign-in, verified events and the daily catch-up.
  * Lock the same row for profile changes, credential issuance and revocation. */
@@ -91,25 +85,5 @@ export async function upsertUser(
 const reload = async (db: Db, id: string): Promise<User | undefined> =>
   (await db.select().from(users).where(eq(users.id, id)).limit(1))[0];
 
-/** Public shape of a user. */
-export const userView = (
-  account: User,
-): {
-  id: string;
-  email: string;
-  firstName: string | null;
-  lastName: string | null;
-  profileImageUrl: string | null;
-  isAdmin: boolean;
-  currentWorkspaceId: string | null;
-  createdAt: string;
-} => ({
-  id: account.id,
-  email: account.email,
-  firstName: account.firstName,
-  lastName: account.lastName,
-  profileImageUrl: account.profileImageUrl,
-  isAdmin: account.isAdmin,
-  currentWorkspaceId: account.currentWorkspaceId,
-  createdAt: account.createdAt.toISOString(),
-});
+export { adminEmails } from "./admin-emails";
+export { userView } from "./user-view";

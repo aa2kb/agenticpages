@@ -4,23 +4,9 @@ import type { Context } from "hono";
 import { sites, workspaces } from "../../db/schema";
 import type { Site, Workspace } from "../../db/schema";
 import { forbidden, notFound } from "../helpers/errors";
-import type { AppEnv, Bindings } from "../types";
+import type { AppEnv } from "../types";
 import { atLeast, isWorkspaceAdmin, loadAccess, policyColumns, roleFor } from "./permissions";
 import type { PageRole } from "./permissions";
-
-/** The site's address on the platform domain, e.g. `docs.agenticpages.dev`. */
-export const siteHost = (
-  env: Pick<Bindings, "BASE_DOMAIN">,
-  site: Pick<Site, "subdomain">,
-): string => `${site.subdomain}.${env.BASE_DOMAIN}`;
-/** Local dev (`BASE_DOMAIN=localhost`) serves sites over plain http on the dev server's port. */
-export const siteUrl = (
-  env: Pick<Bindings, "BASE_DOMAIN">,
-  site: Pick<Site, "subdomain">,
-): string =>
-  env.BASE_DOMAIN === "localhost"
-    ? `http://${siteHost(env, site)}:5199`
-    : `https://${siteHost(env, site)}`;
 
 /**
  * The site when the caller has at least `min` on it (docs/features/team-workspaces.md): `edit` to publish and
@@ -84,5 +70,6 @@ export async function requirePage(
   return { site, role, workspace: ws };
 }
 
-/** R2 key of a file's bytes. Content-addressed, shared by every version of the site that has the same file. */
-export const blobKey = (siteId: string, sha256: string): string => `s/${siteId}/${sha256}`;
+export { siteHost } from "./site-host";
+export { siteUrl } from "./site-url";
+export { blobKey } from "./blob-key";

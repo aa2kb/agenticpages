@@ -4,23 +4,21 @@ import { and, eq, isNull } from "drizzle-orm";
  * session cookie on the app host. Everything under /api needs a user unless it is listed as public.
  * Cookie requests that change data also need a same-origin proof (docs/decisions/auth-session.md).
  */
-import type { Context, MiddlewareHandler } from "hono";
+import type { MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 
 import { apiKeys, sessions, users } from "../../db/schema";
 import { forbidden, unauthorized } from "../helpers/errors";
-import { sha256Hex, timingSafeEqual } from "../helpers/hash";
+import { sha256Hex } from "../helpers/hash";
 import { classifyHost, hostnameOf } from "../helpers/hosts";
 import { logFailure } from "../helpers/log-failure";
 import { paused } from "../helpers/read-only";
 import { hasAccountAccess } from "../services/account-access";
 import type { AppEnv } from "../types";
+import { assertSameOrigin } from "./assert-same-origin";
+import { sessionCookieName } from "./session-cookie-name";
 
 export const API_KEY_PREFIX = "ap_";
-
-/** Choose the console session cookie name for this connection. */
-export const sessionCookieName = (appUrl: string): "__Host-ap_session" | "ap_session" =>
-  appUrl.startsWith("https:") ? "__Host-ap_session" : "ap_session";
 
 /** API paths that need no signed-in user. Everything else under /api is deny-by-default. */
 const PUBLIC: [method: string, pattern: RegExp][] = [
@@ -114,17 +112,6 @@ async function userFromSession(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Pro
   return true;
 }
 
-/** Same-origin proof for cookie requests that change data: Origin (or Sec-Fetch-Site) plus a custom header. */
-export function assertSameOrigin(c: Context<AppEnv>): void {
-  const origin = c.req.header("origin");
-  const appOrigin = new URL(c.env.APP_URL).origin;
-  const fetchSite = c.req.header("sec-fetch-site");
-  const ok = origin ? origin === appOrigin : fetchSite === "same-origin";
-  if (!ok || c.req.header("x-ap-csrf") !== "1") {
-    throw forbidden("This request must come from the console");
-  }
-}
-
 const SAFE: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Reads who is calling. Runs for every /api request; sets `user` when the caller is known. */
@@ -158,10 +145,6 @@ export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
-/** Cron and system endpoints: `Authorization: Bearer <SERVICE_ACCOUNT_API_TOKEN>`. */
-export const requireService: MiddlewareHandler<AppEnv> = async (c, next) => {
-  const expected = c.env.SERVICE_ACCOUNT_API_TOKEN;
-  const given = c.req.header("authorization")?.replace(/^bearer\s+/i, "") ?? "";
-  if (!expected || !timingSafeEqual(given, expected)) throw unauthorized("Service token required");
-  await next();
-};
+export { sessionCookieName } from "./session-cookie-name";
+export { assertSameOrigin } from "./assert-same-origin";
+export { requireService } from "./require-service";

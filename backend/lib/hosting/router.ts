@@ -1,5 +1,6 @@
 import { logFailure } from "../helpers/log-failure";
 import { contentTypeFor } from "../helpers/mime";
+import { prefixOf } from "./prefix-of";
 
 export type Route = {
   workspaceId: string;
@@ -10,8 +11,7 @@ export type Route = {
   status: "active";
 };
 export type PublicEnv = { ROUTES: KVNamespace; SITES: R2Bucket };
-/** Scope public objects to the route's workspace, drive and site. */
-export const prefixOf = (r: Route): string => [r.workspaceId, r.driveId, r.siteId, ""].join("/");
+
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
 /** Validate the identifiers in a public hosting route. */
 export function validRoute(route: Route | null): route is Route {
@@ -101,3 +101,5 @@ export async function serve(request: Request, env: PublicEnv): Promise<Response>
   }
 }
 export default { fetch: serve };
+
+export { prefixOf } from "./prefix-of";

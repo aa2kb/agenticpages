@@ -1,3 +1,4 @@
+import { consoleConfig } from "./console-config";
 /**
  * The console (app.<base domain>): a static single-page app built by `pnpm build:console` into public/_console.
  * Every non-API GET or HEAD on the app host lands here:
@@ -25,18 +26,6 @@ export type ConsoleConfig = {
   appUrl: string;
   publicUrl: string;
 };
-
-/** Select the public configuration values the signed-in console needs. */
-export function consoleConfig(env: Bindings): ConsoleConfig {
-  const key = env.CLERK_PUBLISHABLE_KEY ?? "";
-  // A publishable key always starts with pk_; anything else (a secret pasted by mistake) is never served.
-  return {
-    clerkPublishableKey: key.startsWith("pk_") ? key : "",
-    apiUrl: env.APP_URL,
-    appUrl: env.APP_URL,
-    publicUrl: env.PUBLIC_URL,
-  };
-}
 
 async function asset(env: Bindings, path: string, method: string): Promise<Response | null> {
   const res = await env.ASSETS.fetch(
@@ -150,3 +139,5 @@ export async function handleConsoleRequest(
     "cache-control": "no-cache",
   });
 }
+
+export { consoleConfig } from "./console-config";
