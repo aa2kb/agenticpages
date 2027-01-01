@@ -15,8 +15,9 @@ const bin =
 const port = 5485;
 const root = mkdtempSync(join(tmpdir(), "ap-pg-"));
 const data = join(root, "data");
-const ctl = (...args: string[]) =>
-  execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", "-t", "15", ...args]);
+// Use the normal pg_ctl wait window. A busy disk can take over 15 seconds to flush on shutdown.
+const ctl = (...args: string[]): Buffer =>
+  execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", ...args]);
 const url = `postgresql://ap_test@127.0.0.1:${port}/postgres`;
 try {
   execFileSync(join(bin, "initdb"), [
