@@ -15,7 +15,11 @@ async function formatFiles({ files, root }: Repository): Promise<void> {
   await runCommand({ args, folder: root, program: findTool("oxfmt") });
 }
 
-/** Repairs what can be repaired without a person: the layout and the reviewed lint fixes. */
+/**
+ * Repairs what can be repaired without a person: the layout and the reviewed lint fixes.
+ * The rules without a reviewed fix are off in this run, so a comment that allows one of them looks
+ * unused. That report is off too, or the linter would delete the comment.
+ */
 export async function fixRepository(repository: Repository): Promise<void> {
   await formatFiles(repository);
   const manual = await listManualFixes();
@@ -26,6 +30,7 @@ export async function fixRepository(repository: Repository): Promise<void> {
       findTool("oxlint"),
       "--disable-nested-config",
       "--fix",
+      "--report-unused-disable-directives-severity=off",
       ...skipped,
       ".",
     ],

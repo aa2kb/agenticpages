@@ -1,3 +1,4 @@
+import { addAdvice } from "./add-advice.ts";
 import { isRecord } from "./is-record.ts";
 import { listRecords } from "./list-records.ts";
 import type { Problem } from "./problem.ts";
@@ -36,7 +37,7 @@ export function parseLintReport(report: string): readonly Problem[] {
     return {
       file: readText(diagnostic.filename, ".oxlintrc.json"),
       line: readLine(diagnostic),
-      message,
+      message: addAdvice(message),
       rule,
       ...readLimit(rule, `${message} ${readText(diagnostic.help)}`),
     };

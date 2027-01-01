@@ -91,7 +91,6 @@
       { "ignoreArrowShorthand": true, "ignoreVoidOperator": true },
     ],
     "typescript/restrict-template-expressions": ["error", { "allowNumber": true }],
-    "react/function-component-definition": ["error", { "namedComponents": "function-declaration" }],
     "unicorn/filename-case": ["error", { "case": "kebabCase", "ignore": ["^\\[.*\\]\\.tsx?$"] }],
     "vitest/consistent-test-it": ["error", { "fn": "it", "withinDescribe": "it" }],
     "vitest/valid-expect": ["error", { "maxArgs": 2 }],
@@ -107,6 +106,9 @@
     "standard/one-main-export": "error",
     "standard/short-names": "error",
     "standard/tests-beside-code": "error",
+
+    // Off here, on for files with components (see the overrides)
+    "react/function-component-definition": "off",
 
     // Off: ordinary language and platform features
     "class-methods-use-this": "off",
@@ -213,6 +215,16 @@
     "vitest/require-to-throw-message": "off",
   },
   "overrides": [
+    // Files with components. Elsewhere the rule takes a function that returns null for a component.
+    {
+      "files": ["**/*.jsx", "**/*.tsx"],
+      "rules": {
+        "react/function-component-definition": [
+          "error",
+          { "namedComponents": "function-declaration" },
+        ],
+      },
+    },
     // Tests
     {
       "files": [

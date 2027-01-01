@@ -1,6 +1,19 @@
 /**
- * Rules whose automatic fix was reviewed: it changes how code is written or typed, never what it does.
- * A person makes the repair for every other rule, so a new rule is never fixed without review.
+ * Rules whose automatic fix was reviewed: the code does the same afterwards for every value, also
+ * when a type is wrong or the compiler picked the wrong overload. A person makes the repair for
+ * every other rule, so a new rule is never fixed without review.
+ *
+ * Left out after review, with one example of each kind:
+ * - It trusts a type. `typescript/no-confusing-void-expression` throws a result away when the
+ *   chosen overload returns nothing and the call does return something, and
+ *   `unicorn/explicit-length-check` takes a missing length for a filled list.
+ * - It trusts the name of a method. `unicorn/prefer-string-replace-all` also rewrites `replace` on
+ *   an object that is not text, and `unicorn/throw-new-error` puts `new` before a plain function.
+ * - It uses another value. `eslint/prefer-template` can turn a date or a decimal into other text,
+ *   `eslint/object-shorthand` makes a function that can't be called with `new`, and
+ *   `unicorn/prefer-node-protocol` loads another module in a browser bundle.
+ * - It hides something from the compiler. After `eslint/no-implicit-coercion` turned `!!row` into
+ *   `Boolean(row)`, the compiler no longer knows that there is a row.
  */
 export const safeFixes: ReadonlySet<string> = new Set([
   "eslint/arrow-body-style",
@@ -8,23 +21,17 @@ export const safeFixes: ReadonlySet<string> = new Set([
   "eslint/no-else-return",
   "eslint/no-extra-boolean-cast",
   "eslint/no-extra-label",
-  "eslint/no-implicit-coercion",
   "eslint/no-unused-labels",
   "eslint/no-useless-computed-key",
   "eslint/no-useless-rename",
-  "eslint/object-shorthand",
   "eslint/one-var",
   "eslint/prefer-const",
-  "eslint/prefer-exponentiation-operator",
   "eslint/prefer-numeric-literals",
-  "eslint/prefer-object-spread",
-  "eslint/prefer-template",
   "eslint/unicode-bom",
   "eslint/yoda",
   "import/consistent-type-specifier-style",
   "import/newline-after-import",
   "import/no-duplicates",
-  "jsdoc/no-bad-blocks",
   "jsdoc/no-blank-blocks",
   "jsdoc/require-asterisk-prefix",
   "jsdoc/require-hyphen-before-param-description",
@@ -37,13 +44,10 @@ export const safeFixes: ReadonlySet<string> = new Set([
   "typescript/consistent-generic-constructors",
   "typescript/consistent-indexed-object-style",
   "typescript/consistent-type-assertions",
-  "typescript/consistent-type-exports",
   "typescript/consistent-type-imports",
   "typescript/dot-notation",
-  "typescript/no-confusing-void-expression",
   "typescript/no-duplicate-type-constituents",
   "typescript/no-extra-non-null-assertion",
-  "typescript/no-unnecessary-template-expression",
   "typescript/no-unnecessary-type-arguments",
   "typescript/no-unnecessary-type-assertion",
   "typescript/no-wrapper-object-types",
@@ -54,40 +58,20 @@ export const safeFixes: ReadonlySet<string> = new Set([
   "typescript/prefer-reduce-type-parameter",
   "typescript/prefer-return-this-type",
   "unicorn/catch-error-name",
-  "unicorn/consistent-date-clone",
-  "unicorn/consistent-existence-index-check",
   "unicorn/consistent-template-literal-escape",
   "unicorn/empty-brace-spaces",
   "unicorn/escape-case",
-  "unicorn/explicit-length-check",
   "unicorn/explicit-timer-delay",
   "unicorn/no-hex-escape",
-  "unicorn/no-instanceof-array",
-  "unicorn/no-length-as-slice-end",
   "unicorn/no-negated-condition",
   "unicorn/no-nested-ternary",
-  "unicorn/no-unnecessary-array-splice-count",
-  "unicorn/no-unnecessary-slice-end",
   "unicorn/no-useless-fallback-in-spread",
   "unicorn/no-zero-fractions",
   "unicorn/number-literal-case",
   "unicorn/numeric-separators-style",
   "unicorn/prefer-bigint-literals",
-  "unicorn/prefer-date-now",
-  "unicorn/prefer-node-protocol",
-  "unicorn/prefer-optional-catch-binding",
   "unicorn/prefer-set-size",
-  "unicorn/prefer-string-raw",
-  "unicorn/prefer-string-replace-all",
-  "unicorn/prefer-string-trim-start-end",
-  "unicorn/require-array-join-separator",
-  "unicorn/require-number-to-fixed-digits-argument",
-  "unicorn/switch-case-braces",
-  "unicorn/throw-new-error",
   "vitest/no-alias-methods",
   "vitest/no-test-prefixes",
   "vitest/prefer-called-times",
-  "vitest/prefer-to-have-been-called-times",
-  "vitest/prefer-to-have-length",
-  "vitest/valid-title",
 ]);

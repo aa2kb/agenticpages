@@ -17,6 +17,7 @@ import type { Problem } from "./problem.ts";
 import { readCommittedList } from "./read-committed-list.ts";
 import { readJsonFile } from "./read-json-file.ts";
 import type { Repository } from "./repository.ts";
+import { requireInstalls } from "./require-installs.ts";
 import { shortenList } from "./shorten-list.ts";
 import { sumCounts } from "./sum-counts.ts";
 
@@ -50,6 +51,7 @@ export async function checkRepository(folder: string, options: Options): Promise
   if (options.list === "stage" && (await isBeingAdopted(repository.root))) {
     return `${repository.name}: not checked. The main branch does not follow the standard yet.`;
   }
+  requireInstalls(repository);
   if (options.shouldFix) await fixRepository(repository);
   const problems = await findProblems(repository);
   refuseFaults(repository, problems);
