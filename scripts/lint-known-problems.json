@@ -961,35 +961,6 @@
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 3
     },
-    "backend/tests/services/analytics.test.ts": {
-      "max-lines-per-function": 38,
-      "standard/short-names": 5,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-base-to-string": 2,
-      "unicorn/no-array-sort": 1,
-      "unicorn/prefer-response-static-json": 1
-    },
-    "backend/tests/services/cron.test.ts": {
-      "max-lines-per-function": 106,
-      "standard/short-names": 9,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-base-to-string": 1,
-      "unicorn/prefer-response-static-json": 3
-    },
-    "backend/tests/services/domains.test.ts": {
-      "max-lines": 190,
-      "max-lines-per-function": 190,
-      "standard/clear-names": 1,
-      "standard/short-names": 23,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-base-to-string": 2,
-      "typescript/require-array-sort-compare": 1,
-      "unicorn/no-array-sort": 1,
-      "unicorn/prefer-response-static-json": 2
-    },
     "backend/tests/services/hosting.test.ts": {
       "max-lines": 45,
       "max-lines-per-function": 50,
