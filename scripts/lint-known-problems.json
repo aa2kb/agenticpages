@@ -231,27 +231,6 @@
     "backend/lib/services/email.ts": {
       "no-magic-numbers": 1
     },
-    "backend/lib/services/invite-activity.ts": {
-      "max-params startMessage": 1,
-      "standard/no-boolean-flags": 1,
-      "standard/one-main-export": 2,
-      "typescript/promise-function-async": 1,
-      "unicorn/prefer-code-point": 1
-    },
-    "backend/lib/services/page-invites.ts": {
-      "complexity redeemPageLink": 3,
-      "max-lines": 33,
-      "max-lines-per-function redeemPageLink": 13,
-      "max-lines-per-function sendPageLink": 17,
-      "max-params sendPageLink": 1,
-      "no-magic-numbers": 1,
-      "standard/one-main-export": 4,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/no-non-null-assertion": 2,
-      "typescript/prefer-optional-chain": 1,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/no-await-expression-member": 1
-    },
     "backend/lib/services/saas.ts": {
       "complexity call": 3,
       "complexity dnsRecordExists": 1,

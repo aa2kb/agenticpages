@@ -119,7 +119,7 @@ export async function invite(
   const row = await reserveShare(c, site, request);
   let status: z.infer<typeof delivery> = "skipped";
   if (request.delivery !== "silent") {
-    status = (await sendPageLink(c, site, row, tracking)) ? "sent" : "failed";
+    status = (await sendPageLink(c, site, { share: row, tracking })) ? "sent" : "failed";
   }
   return {
     email,
