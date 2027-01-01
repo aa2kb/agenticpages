@@ -895,7 +895,6 @@
     "backend/scripts/test-postgres.ts": {
       "max-depth": 1,
       "no-magic-numbers": 1,
-      "typescript/explicit-function-return-type": 1,
       "typescript/prefer-nullish-coalescing": 2,
       "typescript/promise-function-async": 2,
       "unicorn/no-array-sort": 1,
