@@ -4,8 +4,8 @@
  */
 import { and, desc, eq, lt, sql } from "drizzle-orm";
 
-import { gateCodes, viewerActivity } from "../../db/schema";
 import type { Site } from "../../db/schema";
+import { gateCodes, viewerActivity } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { sha256Hex, timingSafeEqual } from "../helpers/hash";
@@ -23,7 +23,7 @@ const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
-  new Response(JSON.stringify(data), {
+  Response.json(data, {
     status,
     headers: {
       "content-type": "application/json; charset=utf-8",
@@ -36,7 +36,7 @@ const err = (status: number, code: string, message: string): Response =>
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
-const codeHash = (site: Site, email: string, code: string): Promise<string> =>
+const codeHash = async (site: Site, email: string, code: string): Promise<string> =>
   sha256Hex(`${site.id}|${email}|${code}`);
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -58,18 +58,27 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 
 type GateContext = { env: Bindings; db: Db; request: Request; site: Site };
 
+const MINUTE_MS = 60_000;
+function textField(value: unknown): string {
+  if (typeof value === "string" || typeof value === "number") return String(value).trim();
+  return "";
+}
+async function gateInfo({ site, env, request }: GateContext): Promise<Response> {
+  const email = site.accessLevel === "public" ? null : await viewerEmail(env, request, site);
+  return json({
+    name: site.name,
+    accessLevel: site.accessLevel,
+    authenticated: Boolean(email),
+    email,
+  });
+}
+
 /** Handle the viewer's request to send or verify a sign-in code. */
 export async function handleGate(action: string, gate: GateContext): Promise<Response> {
   const { request, site, env } = gate;
   try {
     if (action === "info" && request.method === "GET") {
-      const email = site.accessLevel === "public" ? null : await viewerEmail(env, request, site);
-      return json({
-        name: site.name,
-        accessLevel: site.accessLevel,
-        authenticated: Boolean(email),
-        email,
-      });
+      return await gateInfo(gate);
     }
     if (request.method !== "POST") return err(405, "method_not_allowed", "Use POST");
     if (site.accessLevel === "public") return err(400, "not_gated", "This site is public");
@@ -90,9 +99,8 @@ export async function handleGate(action: string, gate: GateContext): Promise<Res
 
 async function sendCode({ env, db, request, site }: GateContext): Promise<Response> {
   const body = await readJson(request);
-  const email = String(body.email ?? "")
-    .trim()
-    .toLowerCase();
+
+  const email = textField(body.email).toLowerCase();
   if (!EMAIL_RE.test(email)) return err(400, "invalid_email", "Enter a valid email address");
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
   await rateLimit(db, `gate:ip:${ip}`, limits.gateIp);
@@ -115,23 +123,22 @@ async function sendCode({ env, db, request, site }: GateContext): Promise<Respon
     siteId: site.id,
     email,
     codeHash: await codeHash(site, email, code),
-    expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000),
+    expiresAt: new Date(Date.now() + CODE_MINUTES * MINUTE_MS),
   });
   await sendEmail(env, db, {
     to: email,
     subject: `Your code for ${site.name}: ${code}`,
     text: `Your code to open "${site.name}" is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
   });
-  await challenge(db, site, request, id).catch(logFailure("reader.link_browser"));
+  await challenge(db, site, { req: request, id }).catch(logFailure("reader.link_browser"));
   return reply;
 }
 
 async function verifyCode({ env, db, request, site }: GateContext): Promise<Response> {
   const body = await readJson(request);
-  const email = String(body.email ?? "")
-    .trim()
-    .toLowerCase();
-  const code = String(body.code ?? "").trim();
+
+  const email = textField(body.email).toLowerCase();
+  const code = textField(body.code);
   if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) {
     return err(400, "invalid_request", "Enter your email and the 6-digit code");
   }
@@ -140,6 +147,14 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
     `gate:verify-ip:${request.headers.get("cf-connecting-ip") ?? "unknown"}`,
     limits.gateVerify,
   );
+
+  return consumeCode({ env, db, request, site }, email, code);
+}
+async function consumeCode(
+  { env, db, request, site }: GateContext,
+  email: string,
+  code: string,
+): Promise<Response> {
   const [row] = await db
     .select()
     .from(gateCodes)
@@ -162,9 +177,9 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
     .returning({ id: gateCodes.id });
   if (!used) return bad(); // someone else used it first
   if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return bad();
-  await verified(db, request, row.id, email).catch(logFailure("reader.record_verified"));
+  await verified(db, request, { id: row.id, email }).catch(logFailure("reader.record_verified"));
   await db.insert(viewerActivity).values({ id: newId("va"), email, siteId: site.id });
   return json({ ok: true, email }, 200, {
-    "set-cookie": await viewerCookie(env, request, site, email, row.id),
+    "set-cookie": await viewerCookie(env, request, { site, email, challenge: row.id }),
   });
 }

@@ -12,28 +12,34 @@ type Ctx = Pick<ExecutionContext, "waitUntil">;
 export function recordHit(
   env: Pick<Bindings, "HITS" | "TOKEN_ENCRYPTION_KEY">,
   ctx: Ctx,
-  request: Request,
-  siteId: string,
-  path: string,
+
+  { request, siteId, path }: { request: Request; siteId: string; path: string },
 ): void {
   if (!env.HITS) return;
   const dataset = env.HITS;
   ctx.waitUntil(
     (async () => {
-      const day = new Date().toISOString().slice(0, 10);
-      const ip = request.headers.get("cf-connecting-ip") ?? "";
-      const ua = request.headers.get("user-agent") ?? "";
-      const visitor = (
-        await sha256Hex(`${env.TOKEN_ENCRYPTION_KEY ?? ""}|${day}|${siteId}|${ip}|${ua}`)
-      ).slice(0, 16);
-      const referer = request.headers.get("referer") ?? "";
-      const referrer = URL.canParse(referer) ? new URL(referer).hostname : "";
-      const country = (request as Request & { cf?: { country?: string } }).cf?.country ?? "";
-      dataset.writeDataPoint({
-        indexes: [siteId],
-        blobs: [siteId, path.slice(0, 200), visitor, referrer, country],
-        doubles: [1],
-      });
-    })().catch(logFailure("analytics.record_hit")),
+      try {
+        const day = new Date().toISOString().slice(0, 10);
+        const ip = request.headers.get("cf-connecting-ip") ?? "";
+        const ua = request.headers.get("user-agent") ?? "";
+
+        const digest = await sha256Hex(
+          `${env.TOKEN_ENCRYPTION_KEY ?? ""}|${day}|${siteId}|${ip}|${ua}`,
+        );
+        const visitor = digest.slice(0, 16);
+        const referer = request.headers.get("referer") ?? "";
+        const referrer = URL.canParse(referer) ? new URL(referer).hostname : "";
+
+        const country = typeof request.cf?.country === "string" ? request.cf.country : "";
+        dataset.writeDataPoint({
+          indexes: [siteId],
+          blobs: [siteId, path.slice(0, 200), visitor, referrer, country],
+          doubles: [1],
+        });
+      } catch (error) {
+        logFailure("analytics.record_hit")(error);
+      }
+    })(),
   );
 }

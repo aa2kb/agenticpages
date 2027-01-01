@@ -42,7 +42,14 @@ async function sourceAddress(
   if (parent !== new URL(root ?? siteUrl(c.env, site)).hostname) throw notFound("No such page");
 
   const credential = viewerCredential(c, who);
-  const frameUrl = await frameEntry(db, c.env, site, parent, who.email, to, credential, c.req.raw);
+  const frameUrl = await frameEntry(db, c.env, {
+    site,
+    parent,
+    email: who.email,
+    path: to,
+    credential,
+    request: c.req.raw,
+  });
   if (!frameUrl) throw notFound("No such page");
   return frameUrl;
 }

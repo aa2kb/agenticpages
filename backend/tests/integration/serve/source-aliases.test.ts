@@ -119,7 +119,13 @@ it("checks reader expiry and sign-out on pending and redeemed tickets", async ()
   const { site } = await seedSite(harness, { access: "gated" });
   await harness.db.insert(readers).values({ email });
   const issue = (expires: number): Promise<string | null> =>
-    frameEntry(harness.db, harness.env, site, primary, email, "/", { readerEpoch: 1, expires });
+    frameEntry(harness.db, harness.env, {
+      site,
+      parent: primary,
+      email,
+      path: "/",
+      credential: { readerEpoch: 1, expires },
+    });
   expect(await issue(Date.now() - 1000)).toBeNull();
   const redeem = (url: URL): Promise<Fetched> =>
     fetchHost(harness, source, { path: url.pathname + url.search, headers: frame });

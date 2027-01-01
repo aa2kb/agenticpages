@@ -31,7 +31,7 @@ async function linkBrowser(
   const db = c.get("db");
   const site = await liveSiteByLabel(db, label);
   if (site && atLeast(await pageRole(db, site, { email }), "view")) {
-    await challenge(db, site, c.req.raw, id);
+    await challenge(db, site, { req: c.req.raw, id });
   }
 }
 /** Register one-time code delivery and optional browser linking. */

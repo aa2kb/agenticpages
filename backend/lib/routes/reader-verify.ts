@@ -68,7 +68,9 @@ export function registerReaderVerify(api: OpenAPIHono<AppEnv>): void {
     const db = c.get("db");
     await limitRequest(c, `reader:verify:${clientIp(c)}`, limits.readerVerify);
     const challengeId = await acceptReaderCode(db, email, body.code);
-    await verified(db, c.req.raw, challengeId, email).catch(logFailure("reader.record_verified"));
+    await verified(db, c.req.raw, { id: challengeId, email }).catch(
+      logFailure("reader.record_verified"),
+    );
     const name = body.name?.trim() ? body.name.trim() : null;
     const [readerResult] = await db
       .insert(readers)

@@ -70,7 +70,7 @@ export async function handleRequest(
   }
   // Every other host is a user host (<site>.<base domain> or a custom domain): the site server always answers.
   if (host.kind === "site" || host.kind === "custom") {
-    return handleSiteRequest(request, bindings, ctx, host);
+    return handleSiteRequest(request, bindings, { ctx, host });
   }
   // The app host's other pages are the console SPA (falls through to Void when it was not built).
   if (host.kind === "app" && (request.method === "GET" || request.method === "HEAD")) {

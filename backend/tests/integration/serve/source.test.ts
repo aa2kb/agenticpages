@@ -30,14 +30,12 @@ async function issueTicket(
     shares: [email],
     files: { "index.html": "page", "nested/a.css": "example" },
   });
-  const url = await frameEntry(
-    harness.db,
-    harness.env,
+  const url = await frameEntry(harness.db, harness.env, {
     site,
-    primary,
-    access === "public" ? null : email,
-    "/index.html?a=1#top",
-  );
+    parent: primary,
+    email: access === "public" ? null : email,
+    path: "/index.html?a=1#top",
+  });
   expect(url).not.toContain(email);
   const path = url!.slice(new URL(url!).origin.length);
   return { harness, site, path };
@@ -100,10 +98,20 @@ it("rejects expired tickets and uninvited readers", async () => {
   const harness = makeServeHarness({ SOURCE_SITES: "acme" });
   const { site } = await seedSite(harness, { access: "private", shares: ["person@example.org"] });
   expect(
-    await frameEntry(harness.db, harness.env, site, primary, "different@example.org", "/"),
+    await frameEntry(harness.db, harness.env, {
+      site,
+      parent: primary,
+      email: "different@example.org",
+      path: "/",
+    }),
   ).toBeNull();
   const url = new URL(
-    (await frameEntry(harness.db, harness.env, site, primary, "person@example.org", "/"))!,
+    (await frameEntry(harness.db, harness.env, {
+      site,
+      parent: primary,
+      email: "person@example.org",
+      path: "/",
+    }))!,
   );
   await harness.db.update(frameTickets).set({ expiresAt: new Date(0) });
   expect(

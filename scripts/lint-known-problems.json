@@ -51,106 +51,15 @@
       "typescript/prefer-string-starts-ends-with": 1,
       "typescript/strict-boolean-expressions": 2
     },
-    "backend/lib/serve/access.ts": {
-      "max-params decide": 1,
-      "max-params validInviteSession": 1,
-      "max-params viewerCookie": 3,
-      "no-magic-numbers": 2,
-      "standard/one-main-export": 3,
-      "unicorn/no-await-expression-member": 1
-    },
-    "backend/lib/serve/analytics.ts": {
-      "max-params recordHit": 2,
-      "promise/prefer-await-to-then": 1,
-      "unicorn/no-await-expression-member": 1
-    },
     "backend/lib/serve/frame.ts": {
       "max-lines-per-function frameScript": 6
     },
     "backend/lib/serve/gate.ts": {
-      "complexity handleGate": 2,
-      "complexity verifyCode": 3,
-      "no-magic-numbers": 1,
-      "typescript/no-base-to-string": 3,
-      "typescript/promise-function-async": 1,
-      "unicorn/prefer-response-static-json": 1
-    },
-    "backend/lib/serve/inject.ts": {
-      "complexity scan": 9,
-      "no-magic-numbers": 1,
-      "standard/short-names": 1,
-      "typescript/no-non-null-assertion": 1,
-      "unicorn/prefer-set-has": 1
+      "complexity handleGate": 1
     },
     "backend/lib/serve/measure.ts": {
-      "complexity collect": 14,
-      "complexity dimensions": 13,
-      "max-lines": 44,
-      "max-lines-per-function collect": 35,
-      "max-params challenge": 1,
-      "max-params collect": 2,
-      "max-params verified": 1,
-      "no-magic-numbers": 2,
-      "standard/one-main-export": 5,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/prefer-includes": 4,
-      "typescript/prefer-nullish-coalescing": 3,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/no-await-expression-member": 4,
-      "unicorn/no-nested-ternary": 2
-    },
-    "backend/lib/serve/site.ts": {
-      "complexity enter": 5,
-      "complexity handleSiteRequest": 55,
-      "complexity respondWithFile": 36,
-      "complexity serveContent": 4,
-      "import/max-dependencies": 1,
-      "max-depth": 1,
-      "max-lines": 493,
-      "max-lines-per-function handleSiteRequest": 136,
-      "max-lines-per-function respondWithFile": 41,
-      "max-params blobBody": 1,
-      "max-params enter": 2,
-      "max-params handleSiteRequest": 1,
-      "max-params internal": 2,
-      "max-params notFoundPage": 4,
-      "max-params presentation": 2,
-      "max-params redirectViewer": 1,
-      "max-params respondWithFile": 3,
-      "max-params serveContent": 3,
-      "max-params signedFile": 2,
-      "no-empty-function": 1,
-      "no-magic-numbers": 1,
-      "promise/prefer-await-to-then": 1,
-      "standard/clear-names": 2,
-      "standard/no-boolean-flags": 2,
-      "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 3,
-      "typescript/no-non-null-assertion": 2,
-      "typescript/return-await": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 3,
-      "unicorn/prefer-response-static-json": 1
-    },
-    "backend/lib/serve/source.ts": {
-      "complexity mayRead": 8,
-      "complexity sourceAccess": 33,
-      "max-lines": 28,
-      "max-lines-per-function sourceAccess": 54,
-      "max-params frameEntry": 5,
-      "max-params mayRead": 1,
-      "max-params pausedEntry": 1,
-      "max-params sourceAccess": 2,
-      "no-magic-numbers": 3,
-      "standard/one-main-export": 1,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 5,
-      "typescript/prefer-nullish-coalescing": 1,
-      "typescript/promise-function-async": 1,
-      "unicorn/prefer-code-point": 2,
-      "unicorn/prefer-spread": 1
+      "complexity collect": 1,
+      "no-magic-numbers": 1
     },
     "backend/lib/serve/templates.ts": {
       "standard/one-main-export": 3
