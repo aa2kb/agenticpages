@@ -23,12 +23,10 @@ async function temporaryProfile(
 describe("credentials", () => {
   it("saves the key with mode 0600 per API address and forgets it", async () => {
     const profile = await temporaryProfile();
-    const file = await saveKey(
-      profile,
-      "https://agenticpages.dev",
-      "ap_secret_one",
-      "a@example.com",
-    );
+    const file = await saveKey(profile, "https://agenticpages.dev", {
+      apiKey: "ap_secret_one",
+      email: "a@example.com",
+    });
     expect(file).toBe(join(profile.home, ".config", "agenticpages", "credentials.json"));
     const privateMode = 0o600;
     const permissionBits = 0o777;
@@ -51,11 +49,11 @@ describe("credentials", () => {
     const profile = await temporaryProfile();
     const address = "https://agenticpages.dev";
     const other = "https://example.test";
-    const file = await saveKey(profile, address, "previous");
+    const file = await saveKey(profile, address, { apiKey: "previous" });
     const profiles = { [address]: { apiKey: false }, [other]: { apiKey: "other" } };
     await writeFile(file, JSON.stringify({ version: 1, profiles }));
     expect((await resolveConfig(profile, {})).key).toBeNull();
-    await saveKey(profile, address, "replacement");
+    await saveKey(profile, address, { apiKey: "replacement" });
     expect((await resolveConfig(profile, { "api-url": other })).key).toBe("other");
   });
 });

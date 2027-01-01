@@ -1188,33 +1188,6 @@
       "typescript/explicit-function-return-type": 1,
       "typescript/promise-function-async": 1
     },
-    "cli/src/account.ts": {
-      "complexity login": 1,
-      "max-lines-per-function login": 3,
-      "standard/documented-exports": 4,
-      "standard/one-main-export": 4
-    },
-    "cli/src/config.ts": {
-      "max-params saveKey": 1,
-      "no-magic-numbers": 1,
-      "standard/clear-names": 3,
-      "standard/one-main-export": 4,
-      "standard/short-names": 1,
-      "typescript/no-dynamic-delete": 1,
-      "typescript/prefer-optional-chain": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-await-expression-member": 1
-    },
-    "cli/src/doctor.ts": {
-      "complexity doctor": 15,
-      "max-lines-per-function doctor": 88,
-      "no-magic-numbers": 1,
-      "standard/documented-exports": 3,
-      "standard/one-main-export": 2,
-      "standard/short-names": 2,
-      "typescript/explicit-function-return-type": 1,
-      "unicorn/no-nested-ternary": 2
-    },
     "cli/src/files.ts": {
       "complexity": 2,
       "complexity patternRegex": 3,
