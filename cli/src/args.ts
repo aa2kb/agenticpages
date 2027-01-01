@@ -1,198 +1,94 @@
+import { isFlagToken } from "./arguments/is-flag";
 import { UsageError } from "./types";
-import type { ArgSpec, FlagSpec, FlagValue } from "./types";
+import type { FlagSpec, FlagValue } from "./types";
 
-export const GLOBAL_FLAGS: FlagSpec[] = [
-  {
-    name: "json",
-    type: "boolean",
-    description: "Print the result as JSON (stable, for scripts and agents).",
-  },
-  {
-    name: "api-url",
-    type: "string",
-    value: "<url>",
-    description: "API address. Default https://agenticpages.dev, or AGENTICPAGES_API_URL.",
-  },
-  {
-    name: "key",
-    type: "string",
-    value: "<key>",
-    description: "API key to use. Default AGENTICPAGES_API_KEY, then the key saved by `login`.",
-  },
-  {
-    name: "quiet",
-    type: "boolean",
-    alias: "q",
-    description:
-      "Print only the essential value (an id, a URL, one item per line), or nothing. No status lines.",
-  },
-  {
-    name: "yes",
-    type: "boolean",
-    alias: "y",
-    description:
-      "Don't ask for confirmation. Required for destructive commands when stdin is not a terminal.",
-  },
-  { name: "no-color", type: "boolean", description: "Turn off colors (also NO_COLOR=1)." },
-  { name: "help", type: "boolean", alias: "h", description: "Show help." },
-  { name: "version", type: "boolean", alias: "v", description: "Show the CLI version." },
-];
-
+export { GLOBAL_FLAGS } from "./arguments/globals";
+export { splitCommand } from "./arguments/split-command";
+export { bindArgs } from "./arguments/bind";
 export type Parsed = { positionals: string[]; flags: Record<string, FlagValue> };
-
-/** Global flags that take a separate value (`--api-url X`). */
-const VALUE_GLOBALS: ReadonlySet<string> = new Set(
-  GLOBAL_FLAGS.filter((f) => f.type !== "boolean").map((f) => f.name),
-);
-
-const isFlagToken = (t: string) => t.startsWith("-") && t !== "-" && !/^-\d/.test(t);
-
-/**
- * Splits argv into the command words and the rest.
- * Words are matched against known command paths, so `sites get st_1` yields words `sites get` and rest `st_1`.
- * Flags may come before or between the words.
- */
-export function splitCommand(argv: string[], paths: string[]): { words: string[]; rest: string[] } {
-  const prefixes = new Set<string>();
-  for (const p of paths) {
-    const w = p.split(" ");
-    for (let i = 1; i <= w.length; i++) prefixes.add(w.slice(0, i).join(" "));
+type Values = Parsed["flags"];
+type Tokens = IterableIterator<string>;
+type Option = { spec: FlagSpec; shown: string; raw: string | undefined };
+function numericFlag(raw: string | undefined, shown: string): number {
+  const value = Number(raw);
+  if (raw === undefined || raw.trim() === "" || !Number.isFinite(value)) {
+    throw new UsageError(`${shown} needs a number${raw === undefined ? "" : ` (got "${raw}")`}`);
   }
-  const words: string[] = [];
-  const rest: string[] = [];
-  let closed = false;
-  for (let i = 0; i < argv.length; i++) {
-    const t = argv[i]!;
-    if (t === "--") {
-      rest.push(...argv.slice(i));
-      break;
-    }
-    if (isFlagToken(t)) {
-      rest.push(t);
-      const name = t.startsWith("--") ? t.slice(2) : "";
-      if (!t.includes("=") && VALUE_GLOBALS.has(name) && i + 1 < argv.length) rest.push(argv[++i]!);
-      continue;
-    }
-    if (!closed && prefixes.has([...words, t].join(" "))) words.push(t);
-    else {
-      closed = true;
-      rest.push(t);
-    }
-  }
-  return { words, rest };
+  return value;
 }
-
-export function parseArgv(tokens: string[], specs: FlagSpec[]): Parsed {
-  const byName = new Map(specs.map((s) => [s.name, s]));
-  const byAlias = new Map(specs.filter((s) => s.alias).map((s) => [s.alias!, s]));
-  const positionals: string[] = [];
-  const flags: Record<string, FlagValue> = {};
-
-  const setValue = (spec: FlagSpec, raw: string | undefined, shown: string) => {
-    if (spec.type === "boolean") {
-      if (raw === undefined || raw === "true") flags[spec.name] = true;
-      else if (raw === "false") flags[spec.name] = false;
-      else throw new UsageError(`${shown} is a switch and takes no value (got "${raw}")`);
-    } else if (spec.type === "number") {
-      const n = Number(raw);
-      if (raw === undefined || raw.trim() === "" || !Number.isFinite(n)) {
-        throw new UsageError(
-          `${shown} needs a number${raw === undefined ? "" : ` (got "${raw}")`}`,
-        );
-      }
-      flags[spec.name] = n;
-    } else {
-      if (raw === undefined) throw new UsageError(`${shown} needs a value`);
-      flags[spec.name] = raw;
-    }
+function flagValue({ spec, raw, shown }: Option): FlagValue {
+  if (spec.type === "boolean") {
+    if ((raw ?? "true") === "true") return true;
+    if (raw === "false") return false;
+    throw new UsageError(`${shown} is a switch and takes no value (got "${raw}")`);
+  }
+  if (spec.type === "number") {
+    return numericFlag(raw, shown);
+  }
+  if (raw === undefined) throw new UsageError(`${shown} needs a value`);
+  return raw;
+}
+function unknownOption(shown: string): never {
+  throw new UsageError(
+    `Unknown option ${shown}`,
+    "Run the command with --help to see its options.",
+  );
+}
+function longOption(token: string, byName: Map<string, FlagSpec>, tokens: Tokens): Option {
+  const equals = token.indexOf("=");
+  const name = equals === -1 ? token.slice(2) : token.slice(2, equals);
+  const shown = `--${name}`;
+  const spec = byName.get(name);
+  if (!spec) {
+    const positive = name.startsWith("no-") ? byName.get(name.slice(3)) : undefined;
+    if (positive?.type !== "boolean" || !positive.negatable) unknownOption(shown);
+    if (equals !== -1) throw new UsageError(`${shown} takes no value`);
+    return { spec: positive, raw: "false", shown };
+  }
+  return {
+    spec,
+    shown,
+    raw: longValue(
+      { spec, shown, raw: equals === -1 ? undefined : token.slice(equals + 1) },
+      tokens,
+    ),
   };
-
-  for (let i = 0; i < tokens.length; i++) {
-    const t = tokens[i]!;
-    if (t === "--") {
-      positionals.push(...tokens.slice(i + 1));
+}
+function longValue({ spec, shown, raw }: Option, tokens: Tokens): string | undefined {
+  if (spec.type === "boolean" || raw !== undefined) return raw;
+  const next = tokens.next();
+  if (next.done || isFlagToken(next.value)) throw new UsageError(`${shown} needs a value`);
+  return next.value;
+}
+function shortOption(shown: string, aliases: Map<string, FlagSpec>, tokens: Tokens): Option {
+  const spec = aliases.get(shown.slice(1));
+  if (!spec) unknownOption(shown);
+  if (spec.type === "boolean") return { spec, shown, raw: undefined };
+  const next = tokens.next();
+  if (next.done) throw new UsageError(`${shown} needs a value`);
+  return { spec, shown, raw: next.value };
+}
+/** Parse long flags, aliases and positionals, stopping option handling after a double dash. */
+export function parseArgv(args: string[], specs: FlagSpec[]): Parsed {
+  const byName = new Map(specs.map((spec) => [spec.name, spec]));
+  const aliases = new Map<string, FlagSpec>();
+  for (const spec of specs) if (spec.alias) aliases.set(spec.alias, spec);
+  const positionals: string[] = [];
+  const flags: Values = {};
+  const tokens = args.values();
+  for (const token of tokens) {
+    if (token === "--") {
+      positionals.push(...tokens);
       break;
     }
-    if (!isFlagToken(t)) {
-      positionals.push(t);
+    if (!isFlagToken(token)) {
+      positionals.push(token);
       continue;
     }
-    if (t.startsWith("--")) {
-      const eq = t.indexOf("=");
-      const name = eq === -1 ? t.slice(2) : t.slice(2, eq);
-      const inline = eq === -1 ? undefined : t.slice(eq + 1);
-      let spec = byName.get(name);
-      if (spec) {
-        let raw = inline;
-        if (spec.type !== "boolean" && raw === undefined) {
-          const next = tokens[i + 1];
-          if (next === undefined || isFlagToken(next)) {
-            throw new UsageError(`--${name} needs a value`);
-          }
-          raw = next;
-          i++;
-        }
-        setValue(spec, raw, `--${name}`);
-        continue;
-      }
-      if (name.startsWith("no-")) {
-        spec = byName.get(name.slice(3));
-        if (spec && spec.type === "boolean" && spec.negatable) {
-          if (inline !== undefined) throw new UsageError(`--${name} takes no value`);
-          flags[spec.name] = false;
-          continue;
-        }
-      }
-      throw new UsageError(
-        `Unknown option --${name}`,
-        "Run the command with --help to see its options.",
-      );
-    }
-    const alias = t.slice(1);
-    const spec = byAlias.get(alias);
-    if (!spec) {
-      throw new UsageError(
-        `Unknown option ${t}`,
-        "Run the command with --help to see its options.",
-      );
-    }
-    if (spec.type === "boolean") flags[spec.name] = true;
-    else {
-      const next = tokens[++i];
-      if (next === undefined) throw new UsageError(`${t} needs a value`);
-      setValue(spec, next, t);
-    }
+    const option = token.startsWith("--")
+      ? longOption(token, byName, tokens)
+      : shortOption(token, aliases, tokens);
+    flags[option.spec.name] = flagValue(option);
   }
   return { positionals, flags };
-}
-
-/** Binds positionals to the command's argument list. */
-export function bindArgs(
-  specs: ArgSpec[],
-  positionals: string[],
-  usage: string,
-): Record<string, string | string[]> {
-  const out: Record<string, string | string[]> = {};
-  let i = 0;
-  for (const spec of specs) {
-    if (spec.variadic) {
-      const values = positionals.slice(i);
-      i = positionals.length;
-      if (spec.required && values.length === 0) {
-        throw new UsageError(`Missing <${spec.name}...>`, usage);
-      }
-      out[spec.name] = values;
-      continue;
-    }
-    const v = positionals[i++];
-    if (v === undefined) {
-      if (spec.required) throw new UsageError(`Missing <${spec.name}>`, usage);
-      continue;
-    }
-    out[spec.name] = v;
-  }
-  if (i < positionals.length) {
-    throw new UsageError(`Unexpected argument "${positionals[i]}"`, usage);
-  }
-  return out;
 }

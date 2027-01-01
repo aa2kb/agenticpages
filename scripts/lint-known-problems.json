@@ -1194,19 +1194,6 @@
       "standard/documented-exports": 4,
       "standard/one-main-export": 4
     },
-    "cli/src/args.ts": {
-      "complexity": 1,
-      "complexity parseArgv": 10,
-      "complexity splitCommand": 2,
-      "max-depth": 6,
-      "max-lines-per-function parseArgv": 31,
-      "standard/documented-exports": 1,
-      "standard/one-main-export": 2,
-      "standard/short-names": 4,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 4,
-      "typescript/prefer-optional-chain": 1
-    },
     "cli/src/config.ts": {
       "max-params saveKey": 1,
       "no-magic-numbers": 1,
@@ -1243,14 +1230,6 @@
       "typescript/strict-void-return": 1,
       "unicorn/consistent-function-scoping": 1,
       "unicorn/no-array-sort": 1,
-      "unicorn/no-nested-ternary": 1
-    },
-    "cli/src/main.ts": {
-      "no-magic-numbers": 1,
-      "standard/short-names": 1,
-      "typescript/no-unnecessary-type-conversion": 3,
-      "typescript/promise-function-async": 2,
-      "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
     },
     "docs/scripts/gen-cli-docs.ts": {
