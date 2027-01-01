@@ -15,83 +15,12 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
 
-export const MAX_MINUTES = 5;
+import { parseArgs } from "./workflow-args.ts";
+import { jobProblems, MAX_MINUTES } from "./workflow-jobs.ts";
 
-/** GitHub-hosted runner labels: `ubuntu-*`, `windows-*`, `macos-*`. */
-export const GITHUB_HOSTED = /^(ubuntu|windows|macos)-[A-Za-z0-9.-]+$/;
-
-export type JobProblem = { job: string; line: number; reason: string };
-
-const indentOf = (line: string) => line.length - line.trimStart().length;
-const isContent = (line: string) => line.trim() !== "" && !line.trimStart().startsWith("#");
-const keyOf = (line: string) => /^\s*([A-Za-z0-9_-]+)\s*:/.exec(line)?.[1];
-const valueOf = (line: string) =>
-  line
-    .replace(/^\s*[A-Za-z0-9_-]+\s*:\s*/, "")
-    .replace(/\s+#.*$/, "")
-    .trim()
-    .replaceAll(/^["']|["']$/g, "");
-
-/** Labels in a `runs-on` value that are not GitHub-hosted. An expression is allowed. */
-export function nonGitHubLabels(runner: string): string[] {
-  if (runner.includes("${{")) return [];
-  return runner
-    .replaceAll(/^\[|\]$/g, "")
-    .split(",")
-    .map((label) => label.trim().replaceAll(/^["']|["']$/g, ""))
-    .filter((label) => label !== "" && !GITHUB_HOSTED.test(label));
-}
-
-/** Jobs in one workflow file that break the time limit or the runner rule. */
-export function jobProblems(text: string): JobProblem[] {
-  const lines = text.split(/\r?\n/);
-  const start = lines.findIndex((line) => /^jobs\s*:/.test(line));
-  if (start === -1) return [];
-
-  const problems: JobProblem[] = [];
-  let jobIndent = -1;
-  let job: { name: string; line: number; keyIndent: number; keys: Map<string, string> } | undefined;
-  const finish = () => {
-    if (!job || !job.keys.has("runs-on")) return;
-    const currentJob = job;
-    const reportProblem = (reason: string) =>
-      problems.push({ job: currentJob.name, line: currentJob.line, reason });
-    const value = job.keys.get("timeout-minutes");
-    if (value === undefined) reportProblem("has no timeout-minutes");
-    else if (!/^\d+(\.\d+)?$/.test(value) || Number(value) <= 0 || Number(value) > MAX_MINUTES) {
-      reportProblem(`sets timeout-minutes: ${value} (must be a number from 1 to ${MAX_MINUTES})`);
-    }
-    const runner = job.keys.get("runs-on") ?? "";
-    const other = nonGitHubLabels(runner);
-    if (runner === "" || other.length > 0) {
-      reportProblem(
-        `runs on ${other.join(", ") || "no runner"}, not a GitHub-hosted runner (use ubuntu-latest)`,
-      );
-    }
-  };
-
-  for (const [index, line] of lines.entries()) {
-    if (index <= start) continue;
-    if (!isContent(line)) continue;
-    const indent = indentOf(line);
-    if (indent === 0) break; // the next top-level key ends the jobs block
-    if (jobIndent === -1) jobIndent = indent;
-    if (indent === jobIndent) {
-      finish();
-      job = { name: keyOf(line) ?? line.trim(), line: index + 1, keyIndent: -1, keys: new Map() };
-      continue;
-    }
-    if (!job || indent < jobIndent) continue;
-    if (job.keyIndent === -1) job.keyIndent = indent;
-    if (indent === job.keyIndent) {
-      const key = keyOf(line);
-      if (key) job.keys.set(key, valueOf(line));
-    }
-  }
-  finish();
-  return problems;
-}
-
+export { jobProblems, MAX_MINUTES, type JobProblem } from "./workflow-jobs.ts";
+export { parseArgs } from "./workflow-args.ts";
+export { GITHUB_HOSTED, nonGitHubLabels } from "./runner-labels.ts";
 /** Check runner and timeout settings in each workflow folder. */
 export function checkFolders(folders: string[]): { files: number; problems: string[] } {
   const problems: string[] = [];
@@ -100,7 +29,7 @@ export function checkFolders(folders: string[]): { files: number; problems: stri
     if (!existsSync(folder)) continue;
     for (const name of readdirSync(folder)
       .filter((file) => /\.ya?ml$/.test(file))
-      .sort()) {
+      .toSorted()) {
       files++;
       const path = join(folder, name);
       for (const problem of jobProblems(readFileSync(path, "utf8"))) {
@@ -109,11 +38,6 @@ export function checkFolders(folders: string[]): { files: number; problems: stri
     }
   }
   return { files, problems };
-}
-
-/** Read the workflow folders selected on the command line. */
-export function parseArgs(args: string[]): string[] {
-  return args.length > 0 ? args : [".github/workflows"];
 }
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {

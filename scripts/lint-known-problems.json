@@ -1,30 +1,4 @@
 {
-  "problems": {
-    ".github/assets/banner.ts": {
-      "no-magic-numbers": 26
-    },
-    "scripts/check-no-paid-ui.sh": {
-      "shellcheck/SC2221": 1,
-      "shellcheck/SC2222": 1
-    },
-    "scripts/check-root.ts": {
-      "standard/one-main-export": 1,
-      "unicorn/no-array-sort": 1
-    },
-    "scripts/check-workflows.ts": {
-      "complexity": 1,
-      "complexity jobProblems": 4,
-      "standard/one-main-export": 3,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/prefer-optional-chain": 1,
-      "unicorn/no-array-sort": 1
-    },
-    "scripts/vhs/demo-server.ts": {
-      "complexity": 1,
-      "no-empty-function": 2,
-      "typescript/no-misused-promises": 1,
-      "typescript/strict-void-return": 1
-    }
-  },
+  "problems": {},
   "rules": "a0bfbc4b57b3"
 }

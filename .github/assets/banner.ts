@@ -61,7 +61,24 @@ const HEIGHT = 330;
 const mono = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
 // Three ways in (agent over MCP, CLI, REST API), one publish step in the middle, three live sites out.
-const rows = [65, 165, 265];
+const rowLayout = { agent: 65, cli: 165, api: 265 };
+const rows = Object.values(rowLayout);
+const braces = { left: 19, right: 29 };
+const input = { left: 562, halfHeight: 22 };
+const browser = {
+  width: 92,
+  halfHeight: 26,
+  first: 11,
+  second: 20,
+  third: 29,
+  controls: 19,
+  dot: 15,
+  text: 28,
+};
+const orbitRadius = 77;
+const brand = { width: 2764, height: 512, radius: 116 };
+const corner = 40;
+const meshBleed = 96;
 const hub = { x: 785, y: 165 };
 const DUR = 3.6;
 
@@ -78,7 +95,7 @@ const inputIcons: Icon[] = [
     `<path d="M${x + 16} ${y + 16}l7 6-7 6m11 0h8" stroke="${c.icon}" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
   // API: braces.
   (x, y, c) =>
-    `<path d="M${x + 19} ${y + 12}c-4 0-5 2-5 5v2c0 2-1 3-3 3 2 0 3 1 3 3v2c0 3 1 5 5 5M${x + 29} ${y + 12}c4 0 5 2 5 5v2c0 2 1 3 3 3-2 0-3 1-3 3v2c0 3-1 5-5 5" stroke="${c.icon}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
+    `<path d="M${x + braces.left} ${y + 12}c-4 0-5 2-5 5v2c0 2-1 3-3 3 2 0 3 1 3 3v2c0 3 1 5 5 5M${x + braces.right} ${y + 12}c4 0 5 2 5 5v2c0 2 1 3 3 3-2 0-3 1-3 3v2c0 3-1 5-5 5" stroke="${c.icon}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
 ];
 
 function flows(c: Palette): string {
@@ -98,8 +115,8 @@ function inputs(c: Palette): string {
   return rows
     .map(
       (y, i) => `
-  <rect x="562" y="${y - 22}" width="48" height="44" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
-  ${inputIcons[i]?.(562, y - 22, c)}`,
+  <rect x="562" y="${y - input.halfHeight}" width="48" height="44" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
+  ${inputIcons[i]?.(input.left, y - input.halfHeight, c)}`,
     )
     .join("");
 }
@@ -113,11 +130,11 @@ function sites(c: Palette): string {
       const x = 983;
       return `
   <g>
-    <rect x="${x}" y="${y - 26}" width="92" height="52" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
-    <path d="M${x} ${y - 12}H${x + 92}" stroke="${c.cardLine}" stroke-width="2"/>
-    <circle cx="${x + 11}" cy="${y - 19}" r="2.6" fill="${c.cardLine}"/><circle cx="${x + 20}" cy="${y - 19}" r="2.6" fill="${c.cardLine}"/><circle cx="${x + 29}" cy="${y - 19}" r="2.6" fill="${c.cardLine}"/>
-    <circle class="live" cx="${x + 15}" cy="${y + 6}" r="5" fill="${c.live}" style="animation-delay:${delay}s"/>
-    <path d="M${x + 28} ${y + 1}h46m-46 11h30" stroke="${c.text}" opacity=".6" stroke-width="4" stroke-linecap="round"/>
+    <rect x="${x}" y="${y - browser.halfHeight}" width="92" height="52" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
+    <path d="M${x} ${y - 12}H${x + browser.width}" stroke="${c.cardLine}" stroke-width="2"/>
+    <circle cx="${x + browser.first}" cy="${y - browser.controls}" r="2.6" fill="${c.cardLine}"/><circle cx="${x + browser.second}" cy="${y - browser.controls}" r="2.6" fill="${c.cardLine}"/><circle cx="${x + browser.third}" cy="${y - browser.controls}" r="2.6" fill="${c.cardLine}"/>
+    <circle class="live" cx="${x + browser.dot}" cy="${y + 6}" r="5" fill="${c.live}" style="animation-delay:${delay}s"/>
+    <path d="M${x + browser.text} ${y + 1}h46m-46 11h30" stroke="${c.text}" opacity=".6" stroke-width="4" stroke-linecap="round"/>
   </g>`;
     })
     .join("");
@@ -133,20 +150,20 @@ function hubArt(c: Palette): string {
   const ICON_SIZE = 112;
   return `
   <circle cx="${x}" cy="${y}" r="77" fill="${c.bg}" stroke="${c.ring}" stroke-width="2" opacity=".18"/>
-  <g class="orbit"><circle cx="${x}" cy="${y}" r="77" fill="none" stroke="${c.ring}" stroke-width="2" stroke-dasharray="2 10" opacity=".4"/><circle cx="${x}" cy="${y - 77}" r="7" fill="${c.bg}" stroke="${c.dot}" stroke-width="3"/></g>
-  <svg x="${x - ICON_SIZE / 2}" y="${y - ICON_SIZE / 2}" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 512 512">${boxArt(c, 116)}</svg>`;
+  <g class="orbit"><circle cx="${x}" cy="${y}" r="77" fill="none" stroke="${c.ring}" stroke-width="2" stroke-dasharray="2 10" opacity=".4"/><circle cx="${x}" cy="${y - orbitRadius}" r="7" fill="${c.bg}" stroke="${c.dot}" stroke-width="3"/></g>
+  <svg x="${x - ICON_SIZE / 2}" y="${y - ICON_SIZE / 2}" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 512 512">${boxArt(c, brand.radius)}</svg>`;
 }
 
 function svg(c: Palette): string {
   // Logo: box and name on one line, 88 high.
   const logoH = 88;
-  const logoW = Math.round((2764 / 512) * logoH);
+  const logoW = Math.round((brand.width / brand.height) * logoH);
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}" role="img" aria-labelledby="title desc">
 <title id="title">AgenticPages</title><desc id="desc">Agents, the CLI and the API publish files through AgenticPages, which turns each publish into a live site.</desc>
 <defs>
  <pattern id="mesh" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" stroke="${c.mesh}" stroke-width="1.2" fill="none"/></pattern>
  <linearGradient id="wash"><stop stop-color="${c.bg}"/><stop offset="1" stop-color="${c.bg}" stop-opacity=".15"/></linearGradient>
- <clipPath id="frame"><path d="M40 0H${WIDTH}V${HEIGHT - 40}L${WIDTH - 40} ${HEIGHT}H0V40Z"/></clipPath>
+ <clipPath id="frame"><path d="M40 0H${WIDTH}V${HEIGHT - corner}L${WIDTH - corner} ${HEIGHT}H0V40Z"/></clipPath>
 </defs>
 <style>
 @keyframes flow{to{stroke-dashoffset:-100}}
@@ -169,8 +186,8 @@ function svg(c: Palette): string {
 }
 </style>
 <g clip-path="url(#frame)">
-<rect width="${WIDTH}" height="${HEIGHT}" fill="${c.bg}"/><rect class="mesh" x="-64" y="-64" width="${WIDTH + 96}" height="${HEIGHT + 96}" fill="url(#mesh)" opacity="${c.meshOpacity}"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#wash)"/>
-<g class="logo"><svg x="52" y="84" width="${logoW}" height="${logoH}" viewBox="0 0 2764 512">${boxArt(c, 116)}<path fill="${c.ink}" d="${WORDMARK_PATH}"/></svg></g>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="${c.bg}"/><rect class="mesh" x="-64" y="-64" width="${WIDTH + meshBleed}" height="${HEIGHT + meshBleed}" fill="url(#mesh)" opacity="${c.meshOpacity}"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#wash)"/>
+<g class="logo"><svg x="52" y="84" width="${logoW}" height="${logoH}" viewBox="0 0 2764 512">${boxArt(c, brand.radius)}<path fill="${c.ink}" d="${WORDMARK_PATH}"/></svg></g>
 <text class="tag" x="58" y="250" font-family="${mono}" font-size="22" letter-spacing="3" fill="${c.tag}">PUBLISH / VERSION / SHARE</text>
 ${flows(c)}
 ${inputs(c)}

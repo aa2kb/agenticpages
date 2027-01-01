@@ -1,4 +1,5 @@
 import { writeFileSync } from "node:fs";
+import type { IncomingMessage, ServerResponse } from "node:http";
 /**
  * A throwaway AgenticPages server for recording the README terminal demo. It runs the real API and site server
  * in-process with the test bindings (local PostgreSQL, R2 in a Map, email recorded, never sent), so the demo shows real
@@ -28,24 +29,40 @@ const harness = makeHarness({
 const { key } = await harness.user("demo@example.com");
 writeFileSync(keyFile, key, { mode: 0o600 });
 
-const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
-
-createServer(async (req, res) => {
+async function observeTask(task: Promise<unknown>): Promise<void> {
   try {
-    const sent = await buffer(req);
-    const body =
-      sent.length > 0 && req.method !== "GET" && req.method !== "HEAD" ? sent : undefined;
-    const headers = new Headers();
-    for (const [headerName, headerValue] of Object.entries(req.headers)) {
-      if (typeof headerValue === "string") headers.set(headerName, headerValue);
-    }
-    headers.delete("host");
-    // Every call is answered as the app host, exactly as production routes the API.
-    const request = new Request(`https://app.agenticpages.dev${req.url ?? "/"}`, {
-      method: req.method ?? "GET",
-      headers,
-      ...(body && { body }),
-    });
+    await task;
+  } catch (error) {
+    console.error("Demo background task failed", error);
+  }
+}
+const ctx = {
+  waitUntil(task: Promise<unknown>) {
+    void observeTask(task);
+  },
+  passThroughOnException() {
+    /* The local fixture has no upstream connection. */
+  },
+  props: {},
+};
+async function incoming(req: IncomingMessage): Promise<Request> {
+  const sent = await buffer(req);
+  const body = sent.length > 0 && req.method !== "GET" && req.method !== "HEAD" ? sent : undefined;
+  const headers = new Headers();
+  for (const [headerName, headerValue] of Object.entries(req.headers)) {
+    if (typeof headerValue === "string") headers.set(headerName, headerValue);
+  }
+  headers.delete("host");
+  // Every call is answered as the app host, exactly as production routes the API.
+  return new Request(`https://app.agenticpages.dev${req.url ?? "/"}`, {
+    method: req.method ?? "GET",
+    headers,
+    ...(body && { body }),
+  });
+}
+async function respond(req: IncomingMessage, res: ServerResponse): Promise<void> {
+  try {
+    const request = await incoming(req);
     const out =
       (await handleRequest(request, harness.env, ctx)) ??
       new Response("not found", { status: 404 });
@@ -55,4 +72,7 @@ createServer(async (req, res) => {
     res.writeHead(500, { "content-type": "text/plain" });
     res.end(String(error));
   }
+}
+createServer((req, res) => {
+  void respond(req, res);
 }).listen(port, "127.0.0.1");
