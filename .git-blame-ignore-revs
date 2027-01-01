@@ -1,0 +1,4 @@
+# Commits that only change the format. GitHub skips them in blame; locally: git config blame.ignoreRevsFile .git-blame-ignore-revs
+
+# Format every file (engineering standard)
+1a5f11cb65ddcfd5081e3b04ee34280961484cb3
