@@ -40,7 +40,7 @@ export const SESSION_STATUS_PATH = "/api/session/status";
 export const apiError = (
   code: string,
   message: string,
-  extra: { details?: ErrorDetail[]; requestId?: string } = {},
+  extra: { details?: ErrorDetail[] | undefined; requestId?: string } = {},
 ) => ({
   error: {
     code,
@@ -106,21 +106,17 @@ const healthOp = defineOp({
 export function createApi() {
   const api = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
-      if (!result.success) {
-        const issues = result.error.issues;
-        const details = issues
-          .slice(0, 50)
-          .map((i) => ({ path: i.path.map(String).join(".") || "request", message: i.message }));
-        const first = details[0];
-        return c.json(
-          apiError(
-            "invalid_request",
-            `${first?.path ?? "request"}: ${first?.message ?? "invalid"}`,
-            { details },
-          ),
-          400,
-        );
-      }
+      if (result.success) return undefined;
+      const details = result.error.issues
+        .slice(0, 50)
+        .map((i) => ({ path: i.path.map(String).join(".") || "request", message: i.message }));
+      const first = details[0];
+      return c.json(
+        apiError("invalid_request", `${first?.path ?? "request"}: ${first?.message ?? "invalid"}`, {
+          details,
+        }),
+        400,
+      );
     },
   });
 

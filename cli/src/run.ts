@@ -253,14 +253,16 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
         : new CliError((error as Error)?.message ?? String(error), { code: "unexpected_error" });
     if (err.reported) return err.exit;
     const message = permissionText(err, cmd);
-    if (wantsJson)
+    if (wantsJson) {
       io.stdout(
         `${JSON.stringify({ error: { code: err.code, message, status: err.status } }, null, 2)}\n`,
       );
+    }
     io.stderr(`${style.red("error:")} ${message} ${style.dim(`(${err.code})`)}\n`);
     if (err.hint) io.stderr(`${err.hint}\n`);
-    if (!(error instanceof CliError) && io.env.AGENTICPAGES_DEBUG)
+    if (!(error instanceof CliError) && io.env.AGENTICPAGES_DEBUG) {
       io.stderr(`${(error as Error)?.stack ?? ""}\n`);
+    }
     return err.exit;
   }
 }

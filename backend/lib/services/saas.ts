@@ -96,8 +96,9 @@ function fromCloudflare(h: CfHostname): SaasState {
   const own = h.ownership_verification;
   if (own?.name && own.value) records.push({ type: "TXT", name: own.name, value: own.value });
   for (const v of h.ssl?.validation_records ?? []) {
-    if (v.txt_name && v.txt_value)
+    if (v.txt_name && v.txt_value) {
       records.push({ type: "TXT", name: v.txt_name, value: v.txt_value });
+    }
   }
   const errors = [
     ...(h.verification_errors ?? []),

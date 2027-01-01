@@ -1,0 +1,15 @@
+{
+  "extends": ["./tsconfig.base.json", "./scripts/lint/tsconfig.strict.json"],
+  "compilerOptions": { "target": "es2024", "allowImportingTsExtensions": true, "types": ["node"] },
+  "include": [
+    ".github/assets/*.ts",
+    "scripts/*.ts",
+    "scripts/hooks",
+    "backend/db/import-snapshot.ts",
+    "backend/db/migrate.ts",
+    "backend/scripts",
+    "backend/tests/db-diagram",
+    "cli/scripts",
+    "docs/scripts"
+  ]
+}

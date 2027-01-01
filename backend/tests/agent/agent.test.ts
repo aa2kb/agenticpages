@@ -558,7 +558,7 @@ describe("publish_site on the real API", () => {
 // The publish flow, against a scripted API that follows docs/specs/2026-12-18-v1.md.
 describe("publish_site flow", () => {
   function fakeApi() {
-    const requests: (ApiRequest & { bodyText?: string })[] = [];
+    const requests: (ApiRequest & { bodyText: string | undefined })[] = [];
     let version = 0;
     const call = async (req: ApiRequest): Promise<ApiResult> => {
       requests.push({

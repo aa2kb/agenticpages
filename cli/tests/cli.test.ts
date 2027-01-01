@@ -163,7 +163,7 @@ describe("permissions", () => {
     const url = new URL(view.frameUrl);
     const frame = await fetchHost(h, url.hostname, url.pathname + url.search);
     expect(frame.status).toBe(302);
-    const cookie = frame.headers.get("set-cookie")!.split(";")[0];
+    const cookie = frame.headers.get("set-cookie")?.split(";")[0] ?? "";
     expect((await fetchHost(h, url.hostname, "/", { headers: { cookie } })).text).toContain(
       "Members only draft",
     );

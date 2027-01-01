@@ -2,12 +2,19 @@ import { createApi } from "../../lib/app";
 import { createDb } from "../../lib/helpers/db";
 import { issueKey } from "../../lib/routes/keys";
 import { upsertUser } from "../../lib/services/users";
-import type { Bindings } from "../../lib/types";
 import { makeEnv } from "./env";
+import type { Overrides } from "./env";
 
 export type Harness = ReturnType<typeof makeHarness>;
 
-export function makeHarness(overrides: Partial<Bindings> = {}) {
+/** The proof that a viewer page hands to the API. */
+export function viewerProofIn(html: string): string {
+  const proof = /proof:'([^']+)'/.exec(html)?.[1];
+  if (proof === undefined) throw new Error("The page has no viewer proof");
+  return proof;
+}
+
+export function makeHarness(overrides: Overrides = {}) {
   const api = createApi();
   const ctx = makeEnv(overrides);
   const db = createDb(ctx.env.DB);
@@ -21,9 +28,9 @@ export function makeHarness(overrides: Partial<Bindings> = {}) {
   }
 
   type Options = {
-    key?: string;
+    key?: string | undefined;
     json?: unknown;
-    body?: BodyInit;
+    body?: BodyInit | undefined;
     headers?: Record<string, string>;
     host?: string;
   };
@@ -37,7 +44,7 @@ export function makeHarness(overrides: Partial<Bindings> = {}) {
       new Request(`https://${host}${path}`, {
         method,
         headers,
-        body: opt.json === undefined ? opt.body : JSON.stringify(opt.json),
+        body: opt.json === undefined ? (opt.body ?? null) : JSON.stringify(opt.json),
       }),
       ctx.env,
       { waitUntil() {}, passThroughOnException() {}, props: {} },

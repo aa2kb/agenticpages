@@ -13,8 +13,7 @@ export const prefixOf = (r: Route) => [r.workspaceId, r.driveId, r.siteId, ""].j
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 export function validRoute(r: Route | null): r is Route {
   return (
-    Boolean(r) &&
-    r.status === "active" &&
+    r?.status === "active" &&
     r.visibility === "public" &&
     ["spa", "static"].includes(r.mode) &&
     [r.workspaceId, r.driveId, r.siteId].every(

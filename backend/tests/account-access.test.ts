@@ -49,7 +49,7 @@ describe("account status after local authentication", () => {
       const teams = () => h.db.select().from(workspaces).orderBy(workspaces.id);
       const members = () => h.db.select().from(workspaceMembers).orderBy(workspaceMembers.id);
       const before = [await teams(), await members()];
-      expect(before[0].length).toBeGreaterThan(0);
+      expect(before[0]?.length).toBeGreaterThan(0);
       const lookup = vi.fn().mockRejectedValue(new Error("provider offline"));
       vi.stubGlobal("fetch", lookup);
       expect((await h.call("GET", "/api/me", { key: "ap_wrong" })).status).toBe(401);

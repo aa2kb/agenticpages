@@ -38,13 +38,7 @@ function cleanPath(target: string) {
   return url.pathname + url.search + url.hash;
 }
 
-async function mayRead(
-  db: Db,
-  env: Bindings,
-  site: Site,
-  email: string | null,
-  credential: Credential,
-) {
+async function mayRead(db: Db, site: Site, email: string | null, credential: Credential) {
   if (credential && "readerEpoch" in credential) {
     if (!email || credential.expires <= Date.now()) return false;
     if (credential.inviteSession) {
@@ -113,7 +107,7 @@ export async function frameEntry(
   credential: Credential = null,
   request?: Request,
 ) {
-  if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, env, site, email, credential))) return null;
+  if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, site, email, credential))) return null;
   if (paused(env)) {
     if (!request) return null;
     const data: Handoff = {
@@ -195,11 +189,7 @@ export async function sourceAccess(
             ),
           )
           .returning();
-    if (
-      !row ||
-      row.parent !== parent ||
-      !(await mayRead(db, env, site, row.email, row.credential))
-    ) {
+    if (!row || row.parent !== parent || !(await mayRead(db, site, row.email, row.credential))) {
       return null;
     }
     const token = await encryptText(
@@ -258,7 +248,7 @@ export async function sourceAccess(
     grant.sid !== site.id ||
     grant.ep !== site.viewerEpoch ||
     grant.parent !== parent ||
-    !(await mayRead(db, env, site, grant.email, grant.credential))
+    !(await mayRead(db, site, grant.email, grant.credential))
   ) {
     return null;
   }

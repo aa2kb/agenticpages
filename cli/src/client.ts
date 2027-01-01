@@ -157,7 +157,11 @@ export function createApi(
         if (!headers.has("idempotency-key")) headers.set("idempotency-key", randomUUID());
         idempotent = true;
       }
-      const res = await send(url.toString(), { method, headers, body }, idempotent);
+      const res = await send(
+        url.toString(),
+        { method, headers, ...(body === undefined ? {} : { body }) },
+        idempotent,
+      );
       if (!res.ok) throw await errorFromResponse(res);
       if (opts.binary) {
         if (res.headers.get("content-type")?.split(";")[0] !== "application/octet-stream") {

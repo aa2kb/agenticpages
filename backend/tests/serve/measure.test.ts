@@ -185,7 +185,7 @@ it("separates fresh sign-ins, verified views and reusing a session", async () =>
     "region",
     "country",
   ]) {
-    expect((await report("group=" + g)).status, g).toBe(200);
+    expect((await report(`group=${g}`)).status, g).toBe(200);
   }
 });
 
@@ -234,7 +234,7 @@ it("pages tied sites once, scopes filters and omits sites outside the workspace"
   const [assigned] = await h.db.select().from(sites).where(eq(sites.id, site.id));
   await h.db
     .update(sites)
-    .set({ workspaceId: assigned.workspaceId, kind: "app" })
+    .set({ workspaceId: assigned?.workspaceId ?? null, kind: "app" })
     .where(eq(sites.id, other.id));
   const first = (await dashboard("group=site&limit=1")).data;
   expect(first.nextCursor).toBeTruthy();

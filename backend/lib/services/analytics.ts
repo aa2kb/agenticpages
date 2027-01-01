@@ -114,7 +114,7 @@ export type SyncResult = { processed: number; updated: number; weeks: number };
 export async function syncAnalytics(
   env: Bindings,
   db: Db,
-  opt: { weeks?: number; fetch?: Fetch; now?: number } = {},
+  opt: { weeks?: number | undefined; fetch?: Fetch; now?: number } = {},
 ): Promise<SyncResult> {
   const weeks = Math.min(Math.max(opt.weeks ?? 2, 1), 12);
   const now = opt.now ?? Date.now();

@@ -1,11 +1,5 @@
 {
-  "extends": "../tsconfig.base.json",
-  "compilerOptions": {
-    "types": [
-      "node"
-    ]
-  },
-  "include": [
-    "src"
-  ]
+  "extends": ["../tsconfig.base.json", "../scripts/lint/tsconfig.strict.json"],
+  "compilerOptions": { "types": ["node"] },
+  "include": ["src"]
 }

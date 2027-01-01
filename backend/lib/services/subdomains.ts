@@ -24,12 +24,15 @@ function cooldown(deadline: Date, now: number) {
   );
 }
 
+/** The columns to change. A key that is `undefined` stays as it is. */
+export type Changes<T> = { [K in keyof T]?: T[K] | undefined };
+
 /** Apply other settings in the same conditional write. Only a successful rename starts the timer. */
 export async function updateAddress<T extends Site | Workspace>(
   db: Db,
   env: Bindings,
   current: T,
-  changes: Partial<T>,
+  changes: Changes<T>,
   confirmSubdomain?: string,
 ): Promise<T> {
   const isSite = "siteSubdomain" in current;

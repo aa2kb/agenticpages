@@ -25,7 +25,7 @@ const sourceSites = String(process.env.SOURCE_SITES || "")
   .map((s) => s.trim())
   .filter(Boolean);
 if (sourceSites.some((s) => !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(s))) {
-  throw Error("Invalid source site label");
+  throw new Error("Invalid source site label");
 }
 const productionVars = {
   WORKSPACE_VIEWER: "1",

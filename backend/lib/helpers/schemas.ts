@@ -50,7 +50,10 @@ export const OptionalPageQuery = z.object({
     .openapi({ example: 20, description: "Items per page, 1 to 100 (default 20 when paging)." }),
 });
 
-export function pageOf<T>(rows: T[], q: { page?: number; limit?: number }) {
+/** The `page` and `limit` of a list request, as validated. */
+export type PageQuery = { page?: number | undefined; limit?: number | undefined };
+
+export function pageOf<T>(rows: T[], q: PageQuery) {
   if (q.page === undefined && q.limit === undefined) {
     return { items: rows, page: pageMeta(rows.length, 1, Math.max(rows.length, 1)) };
   }

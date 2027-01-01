@@ -194,8 +194,9 @@ const publishSite: Tool = {
       return fail("invalid_request", "`site` is required");
     }
     let site = await resolveSite(call, ref).catch((error: unknown) => {
-      if (!ref.startsWith("st_") && error instanceof ToolFailure && error.result.status === 404)
+      if (!ref.startsWith("st_") && error instanceof ToolFailure && error.result.status === 404) {
         return null;
+      }
       throw error;
     });
     let created = false;

@@ -2,7 +2,10 @@ import type { Bindings } from "../../lib/types";
 /** Test bindings: isolated PostgreSQL (real migrations), a Map-backed R2, a recording email sender. */
 import { createTestPool } from "./postgres";
 
-export type SentEmail = { to: string; subject: string; text: string; html?: string };
+export type SentEmail = { to: string; subject: string; text: string; html?: string | undefined };
+
+/** Bindings to replace. `undefined` takes one away. */
+export type Overrides = { [K in keyof Bindings]?: Bindings[K] | undefined };
 
 export class FakeR2 {
   objects = new Map<
@@ -10,8 +13,8 @@ export class FakeR2 {
     {
       body: Uint8Array;
       etag: string;
-      customMetadata?: Record<string, string>;
-      httpMetadata?: R2HTTPMetadata;
+      customMetadata: Record<string, string> | undefined;
+      httpMetadata: R2HTTPMetadata | undefined;
     }
   >();
   async put(
@@ -88,7 +91,7 @@ export class FakeR2 {
   }
 }
 
-export function makeEnv(overrides: Partial<Bindings> = {}) {
+export function makeEnv(overrides: Overrides = {}) {
   const sent: SentEmail[] = [];
   const hits: unknown[] = [];
   const r2 = new FakeR2();

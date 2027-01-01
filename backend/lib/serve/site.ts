@@ -286,8 +286,9 @@ export async function handleSiteRequest(
 
     return await serveContent(request, env, ctx, db, site, url);
   } catch (error) {
-    if (error instanceof HttpError)
+    if (error instanceof HttpError) {
       return plain(env, error.status === 400 ? "bad_request" : "server_error");
+    }
     console.error("serve failed", error);
     return plain(env, "server_error");
   }

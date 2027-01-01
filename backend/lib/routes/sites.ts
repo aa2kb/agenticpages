@@ -27,6 +27,7 @@ import {
   viewerUrl,
 } from "../services/siteviews";
 import { updateAddress, workspaceAddress } from "../services/subdomains";
+import type { Changes } from "../services/subdomains";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
@@ -387,7 +388,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
         "invalid_subdomain",
       );
     }
-    const taken = new HttpError409(label);
+    const taken = () => conflict(`The name "${label}" is already taken`, "name_taken");
     const hostname = `${label}.${c.env.BASE_DOMAIN}`;
     const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
     const folderId = await folderForWrite(c, ws.workspace.id, body.folderId, ws.admin, user.id);
@@ -403,9 +404,9 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
           ${body.source ?? (c.get("via") === "api_key" ? "cli" : null)}, ${body.accessLevel ?? "private"}, ${now}, ${now}
         where not exists (select 1 from domains where hostname = ${hostname})
           and not exists (select 1 from workspaces where workspace_subdomain = ${label})`);
-      if (!inserted.rowCount) throw taken.err();
+      if (!inserted.rowCount) throw taken();
     } catch (error) {
-      if (isUniqueError(error)) throw taken.err();
+      if (isUniqueError(error)) throw taken();
       throw error;
     }
     const [site] = await db.select().from(sites).where(eq(sites.id, id));
@@ -578,7 +579,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     if (body.siteSubdomain !== undefined && !workspace) {
       throw badRequest("This site needs a workspace first");
     }
-    const set: Partial<Site> = { ...body, folderId: undefined };
+    const set: Changes<Site> = { ...body, folderId: undefined };
     if (body.folderId !== undefined) {
       if (role !== "manage") throw forbidden("Only managers can move sites between drives");
       if (!site.workspaceId) throw badRequest("This page isn't in a workspace");
@@ -737,12 +738,4 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     );
     return c.json({ site: siteView(c.env, row!, undefined, workspace?.workspaceSubdomain) }, 200);
   });
-}
-
-/** 409 for an address that is taken. */
-class HttpError409 {
-  constructor(private readonly label: string) {}
-  err() {
-    return conflict(`The name "${this.label}" is already taken`, "name_taken");
-  }
 }

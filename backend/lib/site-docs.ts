@@ -1,7 +1,7 @@
 /**
- * Types of the docs loaders the docs page files (pages/docs/) import from the private landing repo
- * (landing/site/docs/doc-server.ts). The real module is only there at build time in the main repo; these types let this
- * repo and the console typecheck the generated route types without it. Keep in step with that file.
+ * Types of what the docs page files (pages/) import from the private landing repo (landing/site/). The real modules
+ * are only there at build time in the main repo; these types let this repo and the console typecheck without them.
+ * Keep in step with those files.
  */
 declare module "@site/docs/doc-server" {
   import type { HeadConfig } from "void";
@@ -13,3 +13,39 @@ declare module "@site/docs/doc-server" {
   export function docHead(slug: string[]): HeadConfig;
   export function allDocUrls(): string[];
 }
+
+declare module "@site/docs/doc-page" {
+  import type { ReactElement } from "react";
+
+  export function DocPageView(props: Record<string, unknown>): ReactElement;
+}
+
+declare module "@site/docs/api-reference" {
+  import type { ReactElement } from "react";
+
+  export function ApiReferenceView(): ReactElement;
+}
+
+declare module "@site/views/not-found" {
+  import type { ReactElement } from "react";
+
+  export function NotFoundView(): ReactElement;
+}
+
+declare module "@site/seo/head" {
+  import type { HeadConfig } from "void";
+
+  export const VIEWPORT_META: { name: string; content: string };
+  export const HTML_ATTRS: { lang: string };
+  export const ICON_LINKS: { rel: string; href: string; type?: string; sizes?: string }[];
+  export function breadcrumbLd(items: { name: string; path: string }[]): Record<string, unknown>;
+  export function seoHead(input: {
+    title: string;
+    description: string;
+    path: string;
+    jsonLd?: Record<string, unknown>[];
+  }): HeadConfig;
+}
+
+declare module "@site/site.css";
+declare module "@site/docs/docs.css";

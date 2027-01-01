@@ -48,7 +48,7 @@ function patternRegex(pattern: string): RegExp {
         i = end;
       }
     } else if (c === "\\" && i + 1 < body.length) {
-      re += body[++i]!.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+      re += body[++i]!.replaceAll(/[.*+?^${}()|[\]\\/]/g, String.raw`\$&`);
     } else re += c.replaceAll(/[.*+?^${}()|[\]\\/]/g, String.raw`\$&`);
   }
   return new RegExp(anchored ? `^${re}$` : `(?:^|/)${re}$`);

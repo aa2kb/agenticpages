@@ -33,18 +33,18 @@ describe("check-workflows", () => {
         workflow(`  build:\n    runs-on: ${runner}\n    timeout-minutes: 5\n`),
       );
       expect(problems).toHaveLength(1);
-      expect(problems[0].reason).toContain("not a GitHub-hosted runner");
+      expect(problems[0]?.reason).toContain("not a GitHub-hosted runner");
     }
     expect(nonGitHubLabels("[self-hosted, ubuntu-latest]")).toEqual(["self-hosted"]);
   });
 
   it("fails a missing or too long time limit", () => {
-    expect(jobProblems(workflow("  build:\n    runs-on: ubuntu-latest\n"))[0].reason).toBe(
+    expect(jobProblems(workflow("  build:\n    runs-on: ubuntu-latest\n"))[0]?.reason).toBe(
       "has no timeout-minutes",
     );
     expect(
       jobProblems(workflow("  build:\n    runs-on: ubuntu-latest\n    timeout-minutes: 6\n"))[0]
-        .reason,
+        ?.reason,
     ).toContain("timeout-minutes: 6");
   });
 

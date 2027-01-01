@@ -66,10 +66,10 @@ export type Identity =
   | {
       kind: "reader";
       inviteRole?: "view" | "comment";
-      inviteSession?: string;
+      inviteSession?: string | undefined;
       epoch: number;
       expires: number;
-      challenge?: string;
+      challenge?: string | undefined;
       userId: null;
       email: string;
       name: string | null;
@@ -621,8 +621,9 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     if (label) {
       await liveSiteByLabel(db, label)
         .then(async (site) => {
-          if (site && atLeast(await pageRole(db, site, { email }), "view"))
+          if (site && atLeast(await pageRole(db, site, { email }), "view")) {
             await challenge(db, site, c.req.raw, id);
+          }
         })
         .catch(() => {});
     }

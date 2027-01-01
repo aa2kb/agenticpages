@@ -81,7 +81,11 @@ export function domainView(
   };
 }
 
-export type DomainInput = { name?: string; domain?: string; fqdn?: string };
+export type DomainInput = {
+  name?: string | undefined;
+  domain?: string | undefined;
+  fqdn?: string | undefined;
+};
 
 const HOST_LABEL = /^[a-z0-9]([a-z0-9-]{0,61}[a-z0-9])?$/;
 
@@ -344,8 +348,9 @@ export async function processPendingCerts(ctx: DomainContext): Promise<CertRun> 
         error instanceof Error &&
         "status" in error &&
         (error as { status: number }).status === 503
-      )
+      ) {
         throw error;
+      }
       run.errors.push(
         `${row.hostname}: ${error instanceof Error ? error.message : "check failed"}`,
       );

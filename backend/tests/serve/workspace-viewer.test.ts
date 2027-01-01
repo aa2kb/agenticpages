@@ -2,6 +2,7 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 
 import { frameTickets, sites, workspaceMembers, workspaces } from "../../db/schema";
+import { viewerProofIn } from "../support/helpers";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const app = "https://app.agenticpages.test";
@@ -41,7 +42,7 @@ async function setup(access: "public" | "gated" | "private" = "public") {
   expect(shell.text).toContain("/viewer/table");
   expect(shell.text).toContain('const prefix="/table"');
   expect(shell.text).not.toContain("File contents");
-  const proof = /proof:'([^']+)'/.exec(shell.text)![1]!;
+  const proof = viewerProofIn(shell.text);
   const view = (token?: string) =>
     h.call("GET", "/api/view/table?track=false&path=/nested/%3Fslide%3D2%23chart", {
       key: token,

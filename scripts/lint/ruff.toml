@@ -1,0 +1,28 @@
+# The Python rules: everything on, except clashing or layout rules.
+line-length = 100
+preview = true
+
+[lint]
+select = ["ALL"]
+ignore = [
+  "COM812", # the formatter's job
+  "CPY", # no copyright headers
+  "D203", # clashes with D211
+  "D213", # clashes with D212
+  "DOC", # one line of documentation is enough
+  "INP001", # scripts are not packages
+  "S603", # starting a program without a shell is the safe way
+  "S607", # programs come from the PATH
+  "T201", # scripts print
+]
+
+[lint.mccabe]
+max-complexity = 10
+
+[lint.pylint]
+max-args = 3
+max-nested-blocks = 3
+max-statements = 50
+
+[lint.per-file-ignores]
+"test_*.py" = ["PLR2004", "S101"]

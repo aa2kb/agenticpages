@@ -22,8 +22,7 @@ function keysOf(table: PgTable, column: string): string[] {
       (i) =>
         i.config.unique &&
         i.config.columns.length === 1 &&
-        "name" in i.config.columns[0] &&
-        i.config.columns[0].name === column,
+        i.config.columns.every((c) => "name" in c && c.name === column),
     );
   return [
     col.primary || composite ? "PK" : "",
@@ -38,7 +37,7 @@ function entity(table: PgTable): string {
   const rows = cfg.columns.map((c) => {
     const keys = keysOf(table, c.name).join(", ");
     const note = c.notNull ? "" : ' "nullable"';
-    return `        ${c.getSQLType().split(" ")[0].toLowerCase()} ${c.name}${keys ? ` ${keys}` : ""}${note}`;
+    return `        ${c.getSQLType().replace(/ .*/, "").toLowerCase()} ${c.name}${keys ? ` ${keys}` : ""}${note}`;
   });
   return [`    ${cfg.name} {`, ...rows, "    }"].join("\n");
 }
@@ -53,8 +52,8 @@ function relations(tables: PgTable[]): Relation[] {
       return {
         from: getTableName(ref.foreignTable),
         to: cfg.name,
-        label: column.name,
-        optional: !column.notNull,
+        label: column?.name ?? "",
+        optional: !column?.notNull,
       };
     });
   });

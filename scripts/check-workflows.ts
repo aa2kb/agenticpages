@@ -68,15 +68,15 @@ export function jobProblems(text: string): JobProblem[] {
     }
   };
 
-  for (let i = start + 1; i < lines.length; i++) {
-    const line = lines[i];
+  for (const [index, line] of lines.entries()) {
+    if (index <= start) continue;
     if (!isContent(line)) continue;
     const indent = indentOf(line);
     if (indent === 0) break; // the next top-level key ends the jobs block
     if (jobIndent === -1) jobIndent = indent;
     if (indent === jobIndent) {
       finish();
-      job = { name: keyOf(line) ?? line.trim(), line: i + 1, keyIndent: -1, keys: new Map() };
+      job = { name: keyOf(line) ?? line.trim(), line: index + 1, keyIndent: -1, keys: new Map() };
       continue;
     }
     if (!job || indent < jobIndent) continue;

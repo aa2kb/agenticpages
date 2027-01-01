@@ -31,7 +31,7 @@ export async function syncRoutes(env: Bindings, now = Date.now()) {
       );
       const record = records.rows[0] ?? null;
       if (records.rows.length === 1 && validRoute(record)) {
-        await kv.put("host:" + host, JSON.stringify(record));
+        await kv.put(`host:${host}`, JSON.stringify(record));
       } else await kv.delete(`host:${host}`);
       await db.query(
         "UPDATE route_sync SET owner=NULL,attempts=0,retry_at=$1,pending=CASE WHEN revision=$2 THEN 0 ELSE 1 END WHERE host=$3 AND owner=$4",

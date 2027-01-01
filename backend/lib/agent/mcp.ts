@@ -144,7 +144,10 @@ export async function handleMessage(msg: unknown, ctx: McpContext): Promise<RpcR
 
 /** Thrown inside composite tools when an API call fails: the tool result is that API answer. */
 export class ToolFailure extends Error {
-  constructor(public result: ApiResult) {
+  readonly result: ApiResult;
+
+  constructor(result: ApiResult) {
     super("tool failed");
+    this.result = result;
   }
 }

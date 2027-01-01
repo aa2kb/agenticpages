@@ -51,8 +51,8 @@ import {
   logActivity,
   resolveWorkspace,
   wsParam,
-  type WsAccess,
 } from "../services/workspaces";
+import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
 const Role = z.enum(["view", "comment", "edit", "manage"]);
@@ -1076,7 +1076,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>) {
             primary,
             role,
             ...folderFlags(f, role),
-            owner: ownerView,
+            ...(ownerView ? { owner: ownerView } : {}),
             members,
             memberCount: members.length,
           },

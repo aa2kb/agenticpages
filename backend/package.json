@@ -7,11 +7,11 @@
     "dev": "vite",
     "build": "vite build",
     "typecheck": "void prepare && node ../scripts/typecheck.ts",
-    "test": "node scripts/test-postgres.mjs",
-    "test:watch": "node scripts/test-postgres.mjs --watch",
+    "test": "node scripts/test-postgres.ts",
+    "test:watch": "node scripts/test-postgres.ts --watch",
     "db:generate": "drizzle-kit generate --dialect postgresql --schema ./db/schema.ts --out ./db/postgres && node scripts/db-diagram/generate.ts",
     "postinstall": "void prepare",
-    "db:migrate": "node db/migrate.mjs"
+    "db:migrate": "node db/migrate.ts"
   },
   "dependencies": {
     "@clerk/backend": "3.36.2",
@@ -35,7 +35,7 @@
     "drizzle-kit": "^0.31.11",
     "fumadocs-mdx": "^16.1.4",
     "tailwindcss": "^4.3.5",
-    "typescript": "^7.0.2",
+    "typescript": "^7.1.2",
     "vite": "^8.4.2",
     "vitest": "^5.1.2",
     "void": "^1.18.0"

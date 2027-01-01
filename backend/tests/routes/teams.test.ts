@@ -120,7 +120,7 @@ describe("workspace branding and page settings", () => {
       "data:image/svg+xml;base64,PHN2Zy8+",
       png.replace("png", "jpeg"),
       "data:image/webp;base64,broken",
-      `data:image/png;base64,${btoa("x".repeat(65537))}`,
+      `data:image/png;base64,${btoa("x".repeat(65_537))}`,
       "data:image/png;base64,AAAA==",
     ]) {
       expect((await update({ headerLogo })).status).toBe(400);
@@ -841,7 +841,7 @@ describe("Personal Drive", () => {
       [ws.id],
     );
     for (let i = 0; i < 2; i++) {
-      expect((await h.call("POST", root + "/join", { key: another.key })).status).toBe(200);
+      expect((await h.call("POST", `${root}/join`, { key: another.key })).status).toBe(200);
     }
     expect((await drives()).rows).toHaveLength(6);
   });

@@ -266,7 +266,7 @@ async function collectUploads(
       const { files } = await walk(abs);
       for (const f of files) {
         out.push({
-          name: ctx.bool("keep-folders") ? basename(abs) + "/" + f.path : f.path,
+          name: ctx.bool("keep-folders") ? `${basename(abs)}/${f.path}` : f.path,
           abs: f.abs,
           size: f.size,
         });

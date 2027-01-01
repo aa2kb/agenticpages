@@ -13,4 +13,5 @@ export default defineMiddleware(async (c, next) => {
   );
   if (response) return response;
   await next();
+  return undefined;
 });

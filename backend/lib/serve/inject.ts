@@ -57,7 +57,7 @@ export function injectSnippets(html: string, head: string, body: string): string
     out = out.slice(0, at) + body + out.slice(at);
   }
   if (head) {
-    const at = headClose === -1 ? (headOpenEnd !== -1 ? headOpenEnd : 0) : headClose;
+    const at = headClose === -1 ? (headOpenEnd === -1 ? 0 : headOpenEnd) : headClose;
     out = out.slice(0, at) + head + out.slice(at);
   }
   return out;

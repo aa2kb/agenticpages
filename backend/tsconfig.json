@@ -1,33 +1,25 @@
 {
   "extends": [
     "../tsconfig.base.json",
-    "./.void/tsconfig.json"
+    "./.void/tsconfig.json",
+    "../scripts/lint/tsconfig.strict.json"
   ],
-  "compilerOptions": {
-    "types": [
-      "void/env"
-    ],
-    "jsx": "react-jsx"
-  },
+  "compilerOptions": { "types": ["void/env"], "jsx": "react-jsx" },
   "include": [
     "lib",
     "middleware",
     "crons",
     "queues",
+    "pages",
     "db",
     "tests",
     "env.ts",
     "void.config.ts",
     "vite.config.ts",
     "vitest.config.ts",
-    "../cli/tests"
+    "../cli/tests",
+    "../scripts/vhs"
   ],
-  "exclude": [
-    "tests/db-diagram"
-  ],
-  "files": [
-    "./.void/db.d.ts",
-    "./.void/env.d.ts",
-    "./.void/bindings.d.ts"
-  ]
+  "exclude": ["tests/db-diagram", "db/migrate.ts", "db/import-snapshot.ts"],
+  "files": ["./.void/db.d.ts", "./.void/env.d.ts", "./.void/bindings.d.ts"]
 }

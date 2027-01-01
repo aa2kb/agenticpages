@@ -218,7 +218,7 @@ describe("error contract", () => {
     const query = db.query.bind(db);
     db.query = ((q: { text: string } | string, params: unknown[]) => {
       if (/^select .* from "sites"/i.test(typeof q === "string" ? q : q.text)) {
-        throw Error("database exploded");
+        throw new Error("database exploded");
       }
       return query(q, params);
     }) as typeof db.query;
@@ -915,8 +915,9 @@ describe("OpenAPI document", () => {
         if (path.startsWith("/api/")) {
           for (const s of ["400", "429", "500"]) expect(op.responses[s], `${id} ${s}`).toBeTruthy();
           if (info.access !== "public") {
-            for (const s of ["401", "403", "404"])
+            for (const s of ["401", "403", "404"]) {
               expect(op.responses[s], `${id} ${s}`).toBeTruthy();
+            }
           }
           expect(ok![1].headers?.["x-request-id"], id).toBeTruthy();
         }

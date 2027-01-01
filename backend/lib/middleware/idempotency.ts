@@ -13,7 +13,7 @@ import type { AppEnv } from "../types";
 export const IDEMPOTENCY_HEADER = "Idempotency-Key";
 export const REPLAYED_HEADER = "Idempotent-Replayed";
 export const IDEMPOTENCY_TTL_MS = 24 * 3_600_000;
-const KEY_PATTERN = /^[\x21-\x7E]{1,255}$/;
+const KEY_PATTERN = /^[\u0021-\u007E]{1,255}$/;
 
 /** Operations that take `Idempotency-Key` (operationId, method, path). */
 export const IDEMPOTENT_OPERATIONS: {

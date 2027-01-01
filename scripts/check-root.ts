@@ -22,6 +22,7 @@ export const ALLOWED = [
   "pnpm-lock.yaml",
   "pnpm-workspace.yaml",
   "tsconfig.base.json",
+  "tsconfig.json",
   ".gitignore",
   ".git-blame-ignore-revs",
   ".gitattributes",
@@ -35,7 +36,7 @@ export const ALLOWED = [
 export const ALLOWED_EXCEPTIONS: Record<string, string> = {};
 
 export function rootItems(files: string[]): string[] {
-  return [...new Set(files.map((file) => file.split("/")[0]))].sort();
+  return [...new Set(files.map((file) => file.replace(/\/.*/, "")))].sort();
 }
 
 export function unexpected(files: string[]): string[] {

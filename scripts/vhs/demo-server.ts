@@ -44,9 +44,9 @@ createServer(async (req, res) => {
     headers.delete("host");
     // Every call is answered as the app host, exactly as production routes the API.
     const request = new Request(`https://app.agenticpages.dev${req.url ?? "/"}`, {
-      method: req.method,
+      method: req.method ?? "GET",
       headers,
-      body,
+      ...(body && { body }),
     });
     const out =
       (await handleRequest(request, h.env, ctx)) ?? new Response("not found", { status: 404 });

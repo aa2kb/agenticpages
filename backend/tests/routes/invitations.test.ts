@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { pageInvites, workspaces } from "../../db/schema";
-import { makeHarness } from "../support/helpers";
+import { makeHarness, viewerProofIn } from "../support/helpers";
 import { fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const path = "/api/reader/invite";
@@ -271,7 +271,7 @@ describe("personal email links", () => {
       const shell = await fetchHost(h, "acme.agenticpages.test", "/", {
         headers: { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" },
       });
-      const proof = source ? /proof:'([^']+)'/.exec(shell.text)![1]! : "";
+      const proof = source ? viewerProofIn(shell.text) : "";
       const view = await h.call("GET", "/api/view/acme", {
         headers: { ...headers, "X-AP-Viewer-Proof": proof },
       });

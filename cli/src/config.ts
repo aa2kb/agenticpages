@@ -86,7 +86,7 @@ export async function forgetKey(io: Pick<Io, "env" | "home">, apiUrl: string): P
 /** Flag first, then environment, then the saved file. The saved key only ever goes to the address it was saved for. */
 export async function resolveConfig(
   io: Io,
-  flags: { "api-url"?: string; key?: string },
+  flags: { "api-url"?: string | undefined; key?: string | undefined },
 ): Promise<Config> {
   const apiUrl = normalizeApiUrl(
     flags["api-url"] ?? io.env.AGENTICPAGES_API_URL ?? DEFAULT_API_URL,

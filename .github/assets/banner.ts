@@ -1,7 +1,7 @@
 // Writes the README header art: banner-light.svg and banner-dark.svg (same art, two palettes). The tags come from the house badges.mjs.
 // Self-contained SVG: CSS animation only, no scripts, external fonts or images, so it renders as an <img> on github.com.
 // Motion runs only when the reader allows it (prefers-reduced-motion); static renderers show the finished frame.
-// Run: node .github/assets/banner.mjs
+// Run: node .github/assets/banner.ts
 import { writeFileSync } from "node:fs";
 import { join } from "node:path";
 
@@ -53,6 +53,9 @@ const palettes = {
   },
 };
 
+type Palette = (typeof palettes)["light"];
+type Icon = (x: number, y: number, c: Palette) => string;
+
 const W = 1120;
 const H = 330;
 const mono = "ui-monospace,SFMono-Regular,Menlo,monospace";
@@ -62,11 +65,11 @@ const rows = [65, 165, 265];
 const hub = { x: 785, y: 165 };
 const DUR = 3.6;
 
-const flowPath = (yIn, yOut) =>
+const flowPath = (yIn: number, yOut: number): string =>
   `M610 ${yIn} H648 Q670 ${yIn} 699 ${(yIn + hub.y) / 2} T754 ${hub.y} H818 Q846 ${hub.y} 875 ${(hub.y + yOut) / 2} T932 ${yOut} H983`;
 
 // Small icons for the three inputs, drawn in a 48 x 44 card whose top-left is (x, y).
-const inputIcons = [
+const inputIcons: Icon[] = [
   // Agent: a four-point sparkle.
   (x, y, c) =>
     `<path d="M${x + 24} ${y + 10}l3.2 8.6 8.6 3.4-8.6 3.4-3.2 8.6-3.2-8.6-8.6-3.4 8.6-3.4z" fill="${c.icon}"/>`,
@@ -78,10 +81,10 @@ const inputIcons = [
     `<path d="M${x + 19} ${y + 12}c-4 0-5 2-5 5v2c0 2-1 3-3 3 2 0 3 1 3 3v2c0 3 1 5 5 5M${x + 29} ${y + 12}c4 0 5 2 5 5v2c0 2 1 3 3 3-2 0-3 1-3 3v2c0 3-1 5-5 5" stroke="${c.icon}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
 ];
 
-function flows(c) {
+function flows(c: Palette): string {
   return rows
     .map((y, i) => {
-      const yOut = rows[(i + 1) % 3];
+      const yOut = rows[(i + 1) % rows.length] ?? y;
       const d = flowPath(y, yOut);
       const delay = (-(i * DUR) / 3).toFixed(2);
       return `
@@ -91,18 +94,18 @@ function flows(c) {
     .join("");
 }
 
-function inputs(c) {
+function inputs(c: Palette): string {
   return rows
     .map(
       (y, i) => `
   <rect x="562" y="${y - 22}" width="48" height="44" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
-  ${inputIcons[i](562, y - 22, c)}`,
+  ${inputIcons[i]?.(562, y - 22, c)}`,
     )
     .join("");
 }
 
 // Live sites: a small browser window with a live dot that lights up as each publish lands.
-function sites(c) {
+function sites(c: Palette): string {
   return rows
     .map((y, i) => {
       // The packet that reaches this row started on the row above it.
@@ -121,11 +124,11 @@ function sites(c) {
 }
 
 // The brand box and the page inside it, in the 512 x 512 geometry of the logo files.
-const boxArt = (c, rx) =>
+const boxArt = (c: Palette, rx: number): string =>
   `<rect width="512" height="512" rx="${rx}" fill="${c.box}"/><g transform="translate(76.8 76.8) scale(0.7)"><g fill="${c.boxInk}"><rect x="56" y="56" width="260" height="114" rx="20"/><rect x="56" y="196" width="400" height="260" rx="20"/><circle class="dot" cx="399" cy="113" r="57" fill="${c.dot}"/></g></g>`;
 
 // The publish step: the brand box (a page and the dot that is the agent), circled by an orbit with a travelling node.
-function hubArt(c) {
+function hubArt(c: Palette): string {
   const { x, y } = hub;
   const S = 112;
   return `
@@ -134,8 +137,7 @@ function hubArt(c) {
   <svg x="${x - S / 2}" y="${y - S / 2}" width="${S}" height="${S}" viewBox="0 0 512 512">${boxArt(c, 116)}</svg>`;
 }
 
-function svg(theme) {
-  const c = palettes[theme];
+function svg(c: Palette): string {
   // Logo: box and name on one line, 88 high.
   const logoH = 88;
   const logoW = Math.round((2764 / 512) * logoH);
@@ -179,5 +181,6 @@ ${hubArt(c)}
 `;
 }
 
-const out = (name, content) => writeFileSync(join(import.meta.dirname, name), content);
-for (const theme of Object.keys(palettes)) out(`banner-${theme}.svg`, svg(theme));
+for (const [theme, palette] of Object.entries(palettes)) {
+  writeFileSync(join(import.meta.dirname, `banner-${theme}.svg`), svg(palette));
+}

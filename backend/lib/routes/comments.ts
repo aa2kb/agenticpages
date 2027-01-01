@@ -483,8 +483,9 @@ export function registerComments(api: OpenAPIHono<AppEnv>) {
       set.resolvedAt = patch.resolved ? new Date() : null;
       set.resolvedBy = patch.resolved ? who.email : null;
     }
-    if (Object.keys(set).length > 0)
+    if (Object.keys(set).length > 0) {
       await db.update(comments).set(set).where(eq(comments.id, row.id));
+    }
     return c.json({ thread: await threadOf(db, viewer, row.parentId ?? row.id) }, 200);
   });
 

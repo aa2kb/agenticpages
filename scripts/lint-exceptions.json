@@ -1,0 +1,13 @@
+[
+  {
+    "file": "backend/lib/helpers/paths.ts",
+    "rule": "no-control-regex",
+    "reason": "finds control characters in file paths on purpose"
+  },
+  {
+    "file": "cli/src/output.ts",
+    "rule": "no-control-regex",
+    "reason": "strips the colour codes this file adds"
+  },
+  { "file": "frontend/**", "rule": "ignored-files", "reason": "Build output or generated types" }
+]

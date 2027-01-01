@@ -19,8 +19,8 @@ export const isHttps = (request: Request) => new URL(request.url).protocol === "
 export const viewerCookieName = (https: boolean) => (https ? "__Host-ap_viewer" : "ap_viewer");
 
 type ViewerClaims = {
-  inviteSession?: string;
-  challenge?: string;
+  inviteSession?: string | undefined;
+  challenge?: string | undefined;
   t: "viewer";
   sid: string;
   em: string;

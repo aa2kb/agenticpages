@@ -35,7 +35,7 @@ Use an empty database with a dedicated migration role. From the repository root,
 For a **new installation** or later schema updates, run the following command before deploying. It checks the database name and the migration history. A repeat run applies zero migrations.
 
 ```sh
-node backend/db/migrate.mjs --self-hosted
+node backend/db/migrate.ts --self-hosted
 ```
 
 Create a Hyperdrive connection for the Worker using a runtime database role with access to the application tables and sequences. Disable query caching. Replace the placeholder Hyperdrive ID in `backend/void.config.ts` and configure your own bucket, routes, domain and account settings. Confirm the generated Worker configuration has one `HYPERDRIVE` binding and no `DB` or `d1_databases` binding. Only the backend needs database access.
@@ -52,7 +52,7 @@ Use the last D1 release to finish any pending D1 migrations. The importer expect
 umask 077
 wrangler d1 export database-name --remote --output="$HOME/pages-backup.sql"
 sqlite3 -bail "$HOME/pages-snapshot.sqlite" < "$HOME/pages-backup.sql"
-node backend/db/migrate.mjs --self-hosted --from-sqlite "$HOME/pages-snapshot.sqlite"
+node backend/db/migrate.ts --self-hosted --from-sqlite "$HOME/pages-snapshot.sqlite"
 ```
 
 The transaction loads related tables in dependency order before enabling personal-drive triggers. It verifies row counts and SHA-256 checksums, continues the analytics sequence and records the PostgreSQL migrations. An unexpected schema, a populated destination or a comparison failure stops the import. Keep a committed copy intact for investigation if a later check fails.

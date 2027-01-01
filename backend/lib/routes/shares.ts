@@ -304,8 +304,9 @@ export function registerShares(api: OpenAPIHono<AppEnv>) {
             try {
               return await invite(c, site, email, role, true, true);
             } catch (error) {
-              if (error instanceof HttpError && (error.status === 403 || error.status === 409))
+              if (error instanceof HttpError && (error.status === 403 || error.status === 409)) {
                 return { email, status: "skipped" as const, share: null, reason: error.message };
+              }
               return {
                 email,
                 status: "failed" as const,

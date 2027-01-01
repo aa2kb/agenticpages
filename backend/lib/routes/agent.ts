@@ -193,7 +193,7 @@ function makeCall(api: OpenAPIHono<AppEnv>, c: Ctx, key: string): ApiCall {
       new Request(url, {
         method,
         headers: h,
-        body: method === "GET" || method === "HEAD" ? undefined : payload,
+        body: method === "GET" || method === "HEAD" ? null : (payload ?? null),
       }),
       c.env,
       executionCtx(c),

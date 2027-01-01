@@ -450,10 +450,11 @@ async function visitorRows(
   }
   const rows = [...acc.values()].map((a) => {
     const lastSite = a.lastSite ? byId.get(a.lastSite) : undefined;
+    const status: "active" | "invited" = a.views > 0 || a.commented ? "active" : "invited";
     return {
       email: a.email,
       name: names.get(a.email) ?? null,
-      status: a.views > 0 || a.commented ? "active" : "invited",
+      status,
       source: a.invited
         ? {
             type: "invited" as const,

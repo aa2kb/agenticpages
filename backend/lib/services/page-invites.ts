@@ -78,7 +78,7 @@ export async function sendPageLink(
         sender.email
       } shared a page with you on AgenticPages.\n\nOpen the page and sign in:\n${link.href}\n\n${
         warning
-      }\n\nPage: ${name}${notice ? "\n\n" + notice : ""}`,
+      }\n\nPage: ${name}${notice ? `\n\n${notice}` : ""}`,
       html: `<p>${escapeHtml(sender.email)} shared <strong>${escapeHtml(name)}</strong> with you on AgenticPages.</p>
         <p><a href="${escapeHtml(link.href)}">Open the page and sign in</a></p><p>${warning}</p>
         ${notice ? `<p><small>${notice}</small></p>` : ""}
@@ -190,7 +190,7 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
       secure: c.env.APP_URL.startsWith("https:"),
       httpOnly: true,
       sameSite: "Lax",
-      maxAge: 30 * 86400,
+      maxAge: 30 * 86_400,
     });
   }
   c.header("cache-control", "private, no-store");

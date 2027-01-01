@@ -24,7 +24,7 @@ export const UPLOAD_URL_SECONDS = 3600;
 const ROWS_PER_INSERT = 12;
 const HASHES_PER_QUERY = 90;
 
-export type Incoming = { path: string; bytes: Uint8Array; contentType?: string };
+export type Incoming = { path: string; bytes: Uint8Array; contentType?: string | undefined };
 export type StoredFile = { path: string; size: number; contentType: string; hash: string };
 
 const tooLarge = (message: string, code: string) => new HttpError(413, code, message);
@@ -112,7 +112,7 @@ function singleFileGuard(versionId: string, path: string) {
 async function checkSingleFile(db: Db, guard: ReturnType<typeof singleFileGuard>, path: string) {
   const [row] = await selectRows<{ problem: string | null }>(db, sql`select ${guard} as problem`);
   if (row?.problem === "path_conflict") {
-    throw badRequest("A file and folder share a path in " + path, "path_conflict");
+    throw badRequest(`A file and folder share a path in ${path}`, "path_conflict");
   }
   if (row?.problem === "too_many_files") {
     throw tooLarge(`A version can hold up to ${MAX_FILES_PER_VERSION} files`, "too_many_files");
@@ -283,5 +283,5 @@ export async function uploadTokenAllows(
   path: string,
 ): Promise<boolean> {
   const claim = await verifyToken<UploadClaim>(secret, token);
-  return Boolean(claim) && claim.s === siteId && claim.v === version && claim.p === path;
+  return claim?.s === siteId && claim.v === version && claim.p === path;
 }

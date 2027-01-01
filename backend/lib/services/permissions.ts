@@ -39,7 +39,7 @@ export type WsRole = "owner" | "admin" | "member";
 
 /** Who is asking. `email` alone (site host cookie, reader cookie) is enough: members are found by email. */
 export type Who = {
-  inviteRole?: "view" | "comment";
+  inviteRole?: "view" | "comment" | undefined;
   userId?: string | null;
   email?: string | null;
   platformAdmin?: boolean;
@@ -97,7 +97,7 @@ export async function loadAccess(
     ? siteIds
       ? and(
           eq(siteShares.email, email),
-          inArray(siteShares.siteId, siteIds.length ? siteIds : ["-"]),
+          inArray(siteShares.siteId, siteIds.length > 0 ? siteIds : ["-"]),
         )
       : workspace
         ? and(eq(siteShares.email, email), eq(sites.workspaceId, workspace.id))
@@ -150,8 +150,9 @@ export async function loadAccess(
     if (f.ownerId === userId) ctx.folderRoles.set(f.id, "edit");
   }
   for (const r of folderGrants) {
-    if (ctx.folderRoles.get(r.folderId) !== "edit")
+    if (ctx.folderRoles.get(r.folderId) !== "edit") {
       ctx.folderRoles.set(r.folderId, r.role === "editor" ? "edit" : "view");
+    }
   }
   for (const r of invitations) ctx.shareRoles.set(r.siteId, r.role);
   return ctx;

@@ -22,15 +22,24 @@ export type ErrorStatus =
 export type ErrorDetail = { path: string; message: string };
 
 export class HttpError extends Error {
+  readonly status: ErrorStatus;
+  readonly code: string;
+  /** Extra response headers, e.g. `Retry-After` on 429. */
+  readonly headers: Record<string, string> | undefined;
+  readonly details: ErrorDetail[] | undefined;
+
   constructor(
-    public status: ErrorStatus,
-    public code: string,
+    status: ErrorStatus,
+    code: string,
     message: string,
-    /** Extra response headers, e.g. `Retry-After` on 429. */
-    public headers?: Record<string, string>,
-    public details?: ErrorDetail[],
+    headers?: Record<string, string>,
+    details?: ErrorDetail[],
   ) {
     super(message);
+    this.status = status;
+    this.code = code;
+    this.headers = headers;
+    this.details = details;
   }
 }
 

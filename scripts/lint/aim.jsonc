@@ -1,0 +1,15 @@
+// What to aim for. Going over it is a hint, not a failure.
+{
+  "plugins": ["eslint"],
+  "categories": { "correctness": "off" },
+  "rules": {
+    "max-lines": ["warn", { "max": 100, "skipBlankLines": true, "skipComments": true }],
+    "max-lines-per-function": [
+      "warn",
+      { "max": 25, "skipBlankLines": true, "skipComments": true, "IIFEs": true },
+    ],
+    "max-params": ["warn", { "max": 2 }],
+    "max-depth": ["warn", { "max": 2 }],
+    "complexity": ["warn", { "max": 5 }],
+  },
+}

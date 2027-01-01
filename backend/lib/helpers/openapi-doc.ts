@@ -111,7 +111,7 @@ function curlSample(
     const param = deref(doc, p) as Json;
     const value = param.example ?? param.schema?.example;
     if (param.in === "path") {
-      url = url.replace(`{${param.name}}`, value !== undefined ? String(value) : `{${param.name}}`);
+      url = url.replace(`{${param.name}}`, value === undefined ? `{${param.name}}` : String(value));
     }
     if (param.in === "query" && param.required && value !== undefined) {
       query.push(`${param.name}=${encodeURIComponent(String(value))}`);

@@ -179,8 +179,13 @@ async function findSite(
       };
     } catch (error) {
       // Only a plain name can become a new site; an id (st_...) or an address must already exist.
-      if (!(error instanceof CliError && error.code === "not_found" && NEW_SITE_NAME.test(siteRef)))
+      if (!(
+        error instanceof CliError &&
+        error.code === "not_found" &&
+        NEW_SITE_NAME.test(siteRef)
+      )) {
         throw error;
+      }
     }
   }
   const name = (ctx.str("name") ?? siteRef ?? basename(root)).trim() || "site";
@@ -290,12 +295,13 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
         })
       ).site;
     } catch (error) {
-      if (error instanceof CliError && error.code === "name_taken")
+      if (error instanceof CliError && error.code === "name_taken") {
         throw new CliError(error.message, {
           code: error.code,
           status: error.status,
           hint: "That address belongs to another site. To update a site of yours, pass its id or address with --site. To make a new one, pick another name.",
         });
+      }
       throw error;
     }
     created = true;

@@ -258,7 +258,12 @@ export const frameTickets = pgTable(
     email: text("email"),
     credential: jsonb("credential").$type<
       | { session: string }
-      | { readerEpoch: number; expires: number; challenge?: string; inviteSession?: string }
+      | {
+          readerEpoch: number;
+          expires: number;
+          challenge?: string | undefined;
+          inviteSession?: string | undefined;
+        }
       | { apiKey: string }
     >(),
     target: text("target").notNull(),

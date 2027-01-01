@@ -813,7 +813,7 @@ describe("draft file transfers", () => {
       ["gone/", "new/", 404],
     ] as const) {
       for (const action of ["move", "copy"]) {
-        expect((await transfer(from, to, action)).status, from + " to " + to).toBe(status);
+        expect((await transfer(from, to, action)).status, `${from} to ${to}`).toBe(status);
       }
     }
     expect(await list(1)).toEqual(before);

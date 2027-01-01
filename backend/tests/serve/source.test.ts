@@ -9,6 +9,7 @@ import {
   workspaces,
 } from "../../db/schema";
 import { frameEntry } from "../../lib/serve/source";
+import { viewerProofIn } from "../support/helpers";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const primary = "acme.agenticpages.test";
@@ -119,7 +120,7 @@ it("keeps approved aliases on the canonical viewer and isolates asset URLs", asy
     expect(shell.headers.get("content-security-policy")).toContain("img-src data:;");
     expect(shell.text).not.toContain("secret drawing");
     expect(shell.text).not.toContain(source);
-    const proof = /proof:'([^']+)'/.exec(shell.text)![1];
+    const proof = viewerProofIn(shell.text);
     return () =>
       h.call("GET", "/api/view/acme?path=/assets/logo.svg", {
         headers: { "X-AP-Viewer-Proof": proof },
@@ -177,7 +178,7 @@ it.each(["domain", "workspace"] as const)(
       });
     }
     const shell = await fetchHost(h, primary, "/", { headers: top });
-    const proof = /proof:'([^']+)'/.exec(shell.text)![1];
+    const proof = viewerProofIn(shell.text);
     const endpoint = "/api/view/acme";
     const headers = { "X-AP-Viewer-Proof": proof };
     expect((await h.call("GET", endpoint, { headers })).data.access).toBe("sign_in");

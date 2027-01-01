@@ -3,23 +3,18 @@
 //   backend/public/_cli/install.sh        (the installer served at /install.sh)
 // Run: pnpm build:cli. The output folder is ignored by git; the build runs this before `void build`.
 import { chmodSync, mkdirSync, statSync, writeFileSync } from "node:fs";
-import { createRequire } from "node:module";
 import { dirname, join } from "node:path";
+
+import { build } from "esbuild";
 
 const cliDir = join(import.meta.dirname, "..");
 const coreDir = join(cliDir, "..");
 const root = join(coreDir, "backend"); // the Worker project: the bundle is served from its public/ folder
 const outDir = join(root, "public", "_cli");
 
-// esbuild is not a direct dependency: use the copy Vite ships with.
-const rootRequire = createRequire(join(root, "package.json"));
-const esbuild = createRequire(rootRequire.resolve("vite/package.json"))(
-  "esbuild",
-) as typeof import("esbuild");
-
 /** Loads a TypeScript module from backend/ (which uses extensionless imports) by bundling it in memory. */
 async function loadCore<T>(entry: string): Promise<T> {
-  const out = await esbuild.build({
+  const out = await build({
     entryPoints: [join(coreDir, entry)],
     bundle: true,
     format: "esm",
@@ -41,7 +36,7 @@ mkdirSync(outDir, { recursive: true });
 const bundlePath = fileFor(CLI_ASSETS["agenticpages.mjs"]);
 mkdirSync(dirname(bundlePath), { recursive: true });
 
-const result = await esbuild.build({
+const result = await build({
   entryPoints: [join(cliDir, "src/main.ts")],
   absWorkingDir: coreDir,
   outfile: bundlePath,

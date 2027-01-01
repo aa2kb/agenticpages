@@ -155,7 +155,7 @@ export function toolsFromOpenApi(doc: Doc): Tool[] {
           additionalProperties: false,
         },
         annotations: {
-          title: op.summary,
+          ...(op.summary === undefined ? {} : { title: op.summary }),
           readOnlyHint: method === "get",
           ...(method === "delete" ? { destructiveHint: true } : {}),
           openWorldHint: false,

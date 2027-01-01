@@ -8,14 +8,15 @@ import { DatabaseSync } from "node:sqlite";
 
 import { Client } from "pg";
 
-import { migrationConfig, releaseConfig, migrate, migrations } from "../db/migrate.mjs";
+import { migrationConfig, releaseConfig, migrate, migrations } from "../db/migrate.ts";
 
 const bin =
   process.env.PGBIN || execFileSync("pg_config", ["--bindir"], { encoding: "utf8" }).trim();
 const port = 5485;
 const root = mkdtempSync(join(tmpdir(), "ap-pg-"));
 const data = join(root, "data");
-const ctl = (...args) => execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", "-t", "15", ...args]);
+const ctl = (...args: string[]) =>
+  execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", "-t", "15", ...args]);
 const url = `postgresql://ap_test@127.0.0.1:${port}/postgres`;
 let started = false;
 try {
@@ -68,7 +69,7 @@ try {
       CREATE TABLE unexpected (id integer);
     `);
     await assert.rejects(() => migrate(client, file));
-    assert.equal((await client.query("SELECT to_regnamespace('drizzle') AS ns")).rows[0].ns, null);
+    assert.equal((await client.query("SELECT to_regnamespace('drizzle') AS ns")).rows[0]?.ns, null);
     db.exec("DROP TABLE unexpected");
     db.close();
     assert.equal(await migrate(client, file), migrations.length);

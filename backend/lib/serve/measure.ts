@@ -20,7 +20,7 @@ export async function policy(db: Db, site: Site, req: Request) {
     .select({ enabled: workspaces.analyticsEnabled, detail: workspaces.detailedAnalytics })
     .from(workspaces)
     .where(eq(workspaces.id, site.workspaceId));
-  return { enabled: Boolean(ws?.enabled), detail: Boolean(ws?.enabled) && ws.detail };
+  return { enabled: ws?.enabled === true, detail: ws?.enabled === true && ws.detail };
 }
 
 export function dimensions(req: Request) {
@@ -141,7 +141,7 @@ export async function collect(
   env: Bindings,
   db: Db,
   site: Site,
-  frame?: { em: string | null; challenge?: string },
+  frame?: { em: string | null; challenge?: string | undefined },
 ) {
   const end = (status: number) =>
     new Response(null, { status, headers: { "cache-control": "no-store" } });

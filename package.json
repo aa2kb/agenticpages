@@ -6,7 +6,7 @@
   "packageManager": "pnpm@12.29.0",
   "scripts": {
     "prepare": "node scripts/hooks/install.ts",
-    "lint": "oxlint --deny-warnings --report-unused-disable-directives",
+    "lint": "node scripts/lint/check/cli.ts",
     "build:cli": "pnpm --filter @agenticpages/cli build",
     "check:root": "node scripts/check-root.ts && node scripts/check-workflows.ts",
     "gen:cli-docs": "node docs/scripts/gen-cli-docs.ts",
@@ -14,7 +14,12 @@
     "test": "pnpm --filter @agenticpages/backend test"
   },
   "devDependencies": {
-    "oxlint": "^1.98.0"
+    "@types/node": "^26.6.12",
+    "esbuild": "^0.28.2",
+    "oxfmt": "^0.85.0",
+    "oxlint": "^1.100.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2"
   },
   "engines": {
     "node": "^24.22.0 || >=26.12.0"

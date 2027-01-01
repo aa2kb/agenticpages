@@ -7,7 +7,7 @@ import { CliError } from "./types";
 import type { Ctx } from "./types";
 
 export type CheckStatus = "ok" | "warn" | "fail";
-export type Check = { name: string; status: CheckStatus; detail: string; fix?: string };
+export type Check = { name: string; status: CheckStatus; detail: string; fix?: string | undefined };
 
 export const MIN_NODE_MAJOR = 20;
 /** Clock skew limits. Upload links and sign-in codes expire, so a clock far off breaks them. */
@@ -123,8 +123,11 @@ export async function doctor(ctx: Ctx): Promise<void> {
         status: "ok",
         detail: `Signed in as ${me.user.email}${me.user.isAdmin ? " (admin)" : ""}, key from ${source}`,
       });
-    } catch (e) {
-      const err = e instanceof CliError ? e : new CliError((e as Error)?.message ?? String(e));
+    } catch (error) {
+      const err =
+        error instanceof CliError
+          ? error
+          : new CliError((error as Error)?.message ?? String(error));
       checks.push({
         name: "key",
         status: "fail",

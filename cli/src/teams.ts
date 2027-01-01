@@ -1424,7 +1424,7 @@ export const TEAM_COMMANDS: Command[] = [
         res,
         () =>
           res.enabled
-            ? res.threads.length
+            ? res.threads.length > 0
               ? threadsText(res.threads, ctx)
               : none(ctx, "No comments.")
             : none(ctx, "Comments are off in this workspace."),
@@ -1917,7 +1917,7 @@ export const TEAM_COMMANDS: Command[] = [
             (r) =>
               `${r.label}  ${format(
                 r,
-              )}${r.openThreads === null ? "" : " · " + r.openThreads + " open threads"}`,
+              )}${r.openThreads === null ? "" : ` · ${r.openThreads} open threads`}`,
           ),
           res.items.length > 0 ? "" : "No sites.",
           res.nextCursor ? `Continue with --cursor ${res.nextCursor}` : "",
