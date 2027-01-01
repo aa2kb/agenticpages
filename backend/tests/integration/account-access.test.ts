@@ -22,7 +22,13 @@ async function disable(
 ): Promise<"deleted" | "ignored" | "absent" | "applied"> {
   const at = Date.now();
   harness.env.CLERK_SECRET_KEY = "fixture";
-  if (status === "deleted") return applyEvent(harness.db, harness.env, "user.deleted", { id }, at);
+  if (status === "deleted") {
+    return applyEvent(harness.db, harness.env, {
+      type: "user.deleted",
+      data: { id },
+      timestamp: at,
+    });
+  }
   const data = {
     id,
     primary_email_address_id: "main",
@@ -34,7 +40,7 @@ async function disable(
     locked: false,
     banned: true,
   };
-  return applyEvent(harness.db, harness.env, "user.updated", data, at);
+  return applyEvent(harness.db, harness.env, { type: "user.updated", data, timestamp: at });
 }
 
 const mcp = { jsonrpc: "2.0", method: "ping", id: 1 };

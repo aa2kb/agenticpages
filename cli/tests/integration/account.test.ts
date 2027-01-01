@@ -60,9 +60,13 @@ it("logs in with the device flow approved from another CLI", async () => {
   try {
     expect((await cli(["whoami"])).code).toBe(0);
     const ban = createBanEvent(user);
-    expect(await applyEvent(server.db, server.env, "user.updated", ban, ban.updated_at)).toBe(
-      "applied",
-    );
+    expect(
+      await applyEvent(server.db, server.env, {
+        type: "user.updated",
+        data: ban,
+        timestamp: ban.updated_at,
+      }),
+    ).toBe("applied");
     expect((await cli(["whoami"])).code).toBe(3);
     expect(clerk).not.toHaveBeenCalled();
   } finally {

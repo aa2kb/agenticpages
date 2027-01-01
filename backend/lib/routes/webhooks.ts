@@ -65,7 +65,11 @@ export function registerWebhooks(api: OpenAPIHono<AppEnv>): void {
       throw badRequest("Unexpected account provider", "wrong_instance");
     }
     try {
-      const result = await applyEvent(c.get("db"), c.env, type, event.data, event.timestamp);
+      const result = await applyEvent(c.get("db"), c.env, {
+        type,
+        data: event.data,
+        timestamp: event.timestamp,
+      });
       writeLog({ ...delivery, level: "info", result });
       if (result === "absent") c.header("X-Clerk-Sync", "absent");
       return c.json({ ok: true as const }, 200);

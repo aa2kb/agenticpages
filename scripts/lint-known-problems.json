@@ -196,21 +196,6 @@
       "max-params weeklyAnalytics": 1,
       "standard/one-main-export": 1
     },
-    "backend/lib/services/clerk-sync.ts": {
-      "complexity catchUp": 9,
-      "complexity read": 4,
-      "max-lines-per-function catchUp": 13,
-      "max-params applyEvent": 2,
-      "no-magic-numbers": 1,
-      "no-shadow": 1,
-      "standard/clear-names": 1,
-      "standard/no-boolean-flags": 1,
-      "standard/one-main-export": 4,
-      "standard/short-names": 2,
-      "typescript/no-unnecessary-condition": 2,
-      "typescript/no-unnecessary-type-assertion": 1,
-      "typescript/strict-boolean-expressions": 1
-    },
     "backend/lib/services/domains.ts": {
       "complexity addDomain": 1,
       "complexity parseFqdn": 2,
