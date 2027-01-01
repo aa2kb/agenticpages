@@ -218,7 +218,7 @@ describe("error contract", () => {
     const query = db.query.bind(db);
     db.query = ((q: { text: string } | string, params: unknown[]) => {
       if (/^select .* from "sites"/i.test(typeof q === "string" ? q : q.text)) {
-        throw new Error("database exploded");
+        throw new Error("database exploded\n    at private@example.test:1:2");
       }
       return query(q, params);
     }) as typeof db.query;
@@ -230,9 +230,9 @@ describe("error contract", () => {
     expectError(r, 500, "internal_error");
     expect(r.data.error.requestId).toBe("trace-1234567");
     expect(r.data.error.message).not.toContain("exploded");
-    const logged = log.mock.calls.map((c) => c.join(" ")).join("\n");
-    expect(logged).toContain("trace-1234567");
-    expect(logged).not.toContain(key);
+    const event = { code: "Error", level: "error", operation: "api.request" };
+    const line = JSON.stringify({ ...event, traceId: "trace-1234567" });
+    expect(log.mock.calls).toStrictEqual([[line]]);
   });
 });
 

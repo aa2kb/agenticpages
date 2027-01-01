@@ -298,12 +298,10 @@
     "backend/lib/routes/domains.ts": {
       "no-magic-numbers": 3,
       "standard/clear-names": 1,
-      "standard/documented-exports": 1,
       "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 3,
+      "typescript/explicit-function-return-type": 2,
       "typescript/no-deprecated": 2,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/max-nested-calls": 1
+      "unicorn/consistent-function-scoping": 1
     },
     "backend/lib/routes/files.ts": {
       "complexity": 4,
@@ -320,9 +318,6 @@
       "typescript/strict-boolean-expressions": 1,
       "unicorn/max-nested-calls": 40,
       "unicorn/no-array-callback-reference": 2
-    },
-    "backend/lib/routes/index.ts": {
-      "typescript/explicit-function-return-type": 1
     },
     "backend/lib/routes/insights.ts": {
       "complexity": 18,
@@ -436,11 +431,9 @@
       "standard/no-boolean-flags": 1,
       "standard/short-names": 4,
       "typescript/explicit-function-return-type": 5,
-      "typescript/no-confusing-void-expression": 1,
       "typescript/no-deprecated": 1,
       "typescript/no-non-null-assertion": 5,
       "typescript/no-unnecessary-type-conversion": 3,
-      "typescript/no-unsafe-type-assertion": 1,
       "typescript/strict-boolean-expressions": 2,
       "unicorn/max-nested-calls": 3,
       "unicorn/no-array-sort": 1,
@@ -709,7 +702,6 @@
       "typescript/explicit-function-return-type": 2
     },
     "backend/lib/services/email.ts": {
-      "no-console": 1,
       "no-magic-numbers": 1,
       "typescript/explicit-function-return-type": 1
     },
@@ -1066,7 +1058,7 @@
       "typescript/no-unsafe-argument": 5,
       "typescript/no-unsafe-assignment": 10,
       "typescript/no-unsafe-call": 3,
-      "typescript/no-unsafe-member-access": 62,
+      "typescript/no-unsafe-member-access": 61,
       "typescript/no-unsafe-return": 5,
       "typescript/require-array-sort-compare": 1,
       "unicorn/no-array-sort": 1
