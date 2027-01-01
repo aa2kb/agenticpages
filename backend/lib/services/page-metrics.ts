@@ -19,6 +19,7 @@ const day = 86_400_000;
 const date = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 // Caller supplies only authorized pages. Pass the batch of IDs as one JSON array.
+/** Load the selected directory metric for the requested pages. */
 export async function pageCounts(
   db: Bindings["DB"],
   workspace: Workspace,

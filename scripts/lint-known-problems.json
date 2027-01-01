@@ -33,13 +33,11 @@
     "backend/lib/brand/brand.ts": {
       "max-params svg": 1,
       "no-magic-numbers": 3,
-      "standard/documented-exports": 5,
       "standard/one-main-export": 5
     },
     "backend/lib/console.ts": {
       "complexity handleConsoleRequest": 16,
       "max-lines-per-function handleConsoleRequest": 24,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 1
     },
     "backend/lib/handle.ts": {
@@ -48,7 +46,6 @@
     "backend/lib/hosting/ownership.ts": {
       "no-magic-numbers": 1,
       "standard/clear-names": 1,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 1,
       "standard/short-names": 3,
       "typescript/explicit-function-return-type": 2,
@@ -63,7 +60,6 @@
       "no-inner-declarations": 1,
       "no-magic-numbers": 1,
       "no-shadow": 1,
-      "standard/documented-exports": 1,
       "standard/short-names": 4,
       "typescript/prefer-optional-chain": 1,
       "typescript/strict-boolean-expressions": 2
@@ -71,7 +67,6 @@
     "backend/lib/hosting/router.ts": {
       "complexity serve": 11,
       "import/no-anonymous-default-export": 1,
-      "standard/documented-exports": 4,
       "standard/one-main-export": 3,
       "standard/short-names": 1,
       "typescript/no-unnecessary-condition": 1,
@@ -80,13 +75,11 @@
     "backend/lib/hosting/sync.ts": {
       "complexity syncRoutes": 1,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 1,
       "typescript/strict-boolean-expressions": 1
     },
     "backend/lib/middleware/auth.ts": {
       "complexity userFromApiKey": 2,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 5,
       "typescript/no-unnecessary-condition": 2,
       "typescript/prefer-optional-chain": 1,
@@ -94,8 +87,7 @@
       "typescript/strict-boolean-expressions": 2
     },
     "backend/lib/routes/analytics.ts": {
-      "no-magic-numbers": 1,
-      "standard/documented-exports": 1
+      "no-magic-numbers": 1
     },
     "backend/lib/routes/comments.ts": {
       "complexity": 34,
@@ -104,7 +96,6 @@
       "max-lines-per-function": 33,
       "max-lines-per-function registerComments": 152,
       "max-params visibleThreads": 1,
-      "standard/documented-exports": 1,
       "standard/one-main-export": 1,
       "standard/short-names": 12,
       "typescript/explicit-function-return-type": 12,
@@ -123,7 +114,6 @@
       "max-lines-per-function registerDashboard": 63,
       "no-magic-numbers": 1,
       "no-shadow": 2,
-      "standard/documented-exports": 1,
       "standard/short-names": 4,
       "typescript/no-non-null-assertion": 2,
       "typescript/prefer-optional-chain": 1,
@@ -138,7 +128,6 @@
       "max-lines-per-function": 19,
       "max-lines-per-function registerFiles": 213,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 1,
       "standard/short-names": 13,
       "typescript/explicit-function-return-type": 1,
       "typescript/no-non-null-assertion": 4,
@@ -158,7 +147,6 @@
       "max-params visitorRows": 2,
       "no-magic-numbers": 4,
       "standard/clear-names": 1,
-      "standard/documented-exports": 1,
       "standard/short-names": 33,
       "typescript/explicit-function-return-type": 7,
       "typescript/no-non-null-assertion": 7,
@@ -177,7 +165,6 @@
       "max-params folderAccess": 1,
       "max-params pageRow": 2,
       "no-magic-numbers": 2,
-      "standard/documented-exports": 2,
       "standard/no-boolean-flags": 2,
       "standard/one-main-export": 1,
       "standard/short-names": 34,
@@ -198,7 +185,6 @@
       "max-lines-per-function registerReports": 89,
       "no-magic-numbers": 3,
       "standard/clear-names": 1,
-      "standard/documented-exports": 1,
       "standard/short-names": 4,
       "typescript/prefer-nullish-coalescing": 2,
       "typescript/prefer-optional-chain": 1,
@@ -211,7 +197,6 @@
       "max-lines-per-function invite": 34,
       "max-lines-per-function registerShares": 63,
       "max-params invite": 3,
-      "standard/documented-exports": 1,
       "standard/no-boolean-flags": 2,
       "standard/short-names": 2,
       "typescript/explicit-function-return-type": 2,
@@ -228,7 +213,6 @@
       "max-lines-per-function registerSites": 315,
       "max-params folderForWrite": 2,
       "no-magic-numbers": 2,
-      "standard/documented-exports": 1,
       "standard/no-boolean-flags": 1,
       "standard/short-names": 4,
       "typescript/explicit-function-return-type": 4,
@@ -252,7 +236,6 @@
       "max-params viewFor": 2,
       "no-magic-numbers": 7,
       "promise/always-return": 1,
-      "standard/documented-exports": 6,
       "standard/one-main-export": 8,
       "standard/short-names": 2,
       "typescript/explicit-function-return-type": 6,
@@ -276,7 +259,6 @@
       "max-params requireVisitor": 1,
       "max-params workspaceScope": 1,
       "no-magic-numbers": 2,
-      "standard/documented-exports": 1,
       "standard/no-boolean-flags": 1,
       "standard/short-names": 4,
       "typescript/consistent-type-imports": 3,
@@ -284,8 +266,7 @@
       "typescript/prefer-optional-chain": 1
     },
     "backend/lib/routes/webhooks.ts": {
-      "complexity": 3,
-      "standard/documented-exports": 1
+      "complexity": 3
     },
     "backend/lib/routes/workspaces.ts": {
       "complexity": 7,
@@ -294,7 +275,6 @@
       "max-lines-per-function registerWorkspaces": 534,
       "max-params sendInvite": 2,
       "no-magic-numbers": 3,
-      "standard/documented-exports": 1,
       "standard/one-main-export": 1,
       "standard/short-names": 26,
       "typescript/no-non-null-assertion": 16,
@@ -307,7 +287,6 @@
       "max-params validInviteSession": 1,
       "max-params viewerCookie": 3,
       "no-magic-numbers": 2,
-      "standard/documented-exports": 6,
       "standard/one-main-export": 9,
       "unicorn/no-await-expression-member": 1
     },
@@ -317,14 +296,12 @@
       "unicorn/no-await-expression-member": 1
     },
     "backend/lib/serve/frame.ts": {
-      "max-lines-per-function frameScript": 6,
-      "standard/documented-exports": 1
+      "max-lines-per-function frameScript": 6
     },
     "backend/lib/serve/gate.ts": {
       "complexity handleGate": 2,
       "complexity verifyCode": 3,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 1,
       "typescript/no-base-to-string": 3,
       "typescript/promise-function-async": 1,
       "unicorn/prefer-response-static-json": 1
@@ -345,7 +322,6 @@
       "max-params collect": 2,
       "max-params verified": 1,
       "no-magic-numbers": 2,
-      "standard/documented-exports": 6,
       "standard/one-main-export": 5,
       "typescript/explicit-function-return-type": 4,
       "typescript/no-non-null-assertion": 1,
@@ -379,7 +355,6 @@
       "no-magic-numbers": 1,
       "promise/prefer-await-to-then": 1,
       "standard/clear-names": 2,
-      "standard/documented-exports": 1,
       "standard/no-boolean-flags": 2,
       "standard/short-names": 5,
       "typescript/explicit-function-return-type": 3,
@@ -400,7 +375,6 @@
       "max-params pausedEntry": 1,
       "max-params sourceAccess": 2,
       "no-magic-numbers": 3,
-      "standard/documented-exports": 1,
       "standard/one-main-export": 1,
       "standard/short-names": 1,
       "typescript/explicit-function-return-type": 5,
@@ -410,16 +384,13 @@
       "unicorn/prefer-spread": 1
     },
     "backend/lib/serve/templates.ts": {
-      "standard/documented-exports": 4,
       "standard/one-main-export": 5
     },
     "backend/lib/serve/viewer-shell.ts": {
       "no-magic-numbers": 2,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 2
     },
     "backend/lib/services/account-access.ts": {
-      "standard/documented-exports": 3,
       "standard/one-main-export": 3
     },
     "backend/lib/services/analytics.ts": {
@@ -434,7 +405,6 @@
       "no-magic-numbers": 1,
       "no-shadow": 1,
       "standard/clear-names": 1,
-      "standard/documented-exports": 5,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 4,
       "standard/short-names": 2,
@@ -459,7 +429,6 @@
       "max-lines-per-function addDomain": 9,
       "max-params addDomain": 1,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 3,
       "standard/one-main-export": 9,
       "standard/short-names": 3,
       "typescript/explicit-function-return-type": 11,
@@ -469,7 +438,6 @@
     },
     "backend/lib/services/drives.ts": {
       "max-params joinDrive": 1,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 1
     },
     "backend/lib/services/email.ts": {
@@ -480,7 +448,6 @@
       "max-params collectBlob": 1,
       "max-params saveFiles": 2,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 6,
       "standard/short-names": 5,
       "typescript/explicit-function-return-type": 2,
@@ -490,7 +457,6 @@
     },
     "backend/lib/services/invite-activity.ts": {
       "max-params startMessage": 1,
-      "standard/documented-exports": 3,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 2,
       "typescript/promise-function-async": 1,
@@ -503,7 +469,6 @@
       "max-lines-per-function sendPageLink": 17,
       "max-params sendPageLink": 1,
       "no-magic-numbers": 1,
-      "standard/documented-exports": 5,
       "standard/one-main-export": 4,
       "typescript/explicit-function-return-type": 6,
       "typescript/no-non-null-assertion": 2,
@@ -517,7 +482,6 @@
       "max-params pageCounts": 4,
       "no-magic-numbers": 1,
       "standard/clear-names": 1,
-      "standard/documented-exports": 1,
       "standard/short-names": 1,
       "typescript/explicit-function-return-type": 2,
       "typescript/no-non-null-assertion": 2,
@@ -533,7 +497,6 @@
       "max-lines-per-function roleFor": 3,
       "max-params loadAccess": 1,
       "max-params pageRole": 1,
-      "standard/documented-exports": 3,
       "standard/one-main-export": 7,
       "standard/short-names": 5,
       "typescript/explicit-function-return-type": 4,
@@ -546,7 +509,6 @@
       "complexity fromCloudflare": 5,
       "max-lines-per-function real": 5,
       "no-empty-function": 1,
-      "standard/documented-exports": 3,
       "standard/one-main-export": 4,
       "typescript/method-signature-style": 3,
       "typescript/require-await": 2,
@@ -554,13 +516,11 @@
     },
     "backend/lib/services/sites.ts": {
       "complexity requirePage": 3,
-      "standard/documented-exports": 1,
       "standard/one-main-export": 4,
       "unicorn/no-await-expression-member": 1
     },
     "backend/lib/services/siteviews.ts": {
       "max-params siteView": 1,
-      "standard/documented-exports": 3,
       "standard/one-main-export": 2,
       "typescript/explicit-function-return-type": 1
     },
@@ -569,7 +529,6 @@
       "complexity workspaceAddress": 7,
       "max-lines-per-function updateAddress": 30,
       "max-params updateAddress": 2,
-      "standard/documented-exports": 1,
       "standard/one-main-export": 3,
       "unicorn/no-nested-ternary": 2
     },
@@ -588,14 +547,12 @@
     },
     "backend/lib/services/users.ts": {
       "complexity syncUser": 6,
-      "standard/documented-exports": 1,
       "standard/one-main-export": 3,
       "unicorn/no-await-expression-member": 2
     },
     "backend/lib/services/versions.ts": {
       "complexity createVersion": 2,
       "max-params createVersion": 2,
-      "standard/documented-exports": 1,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 3,
       "unicorn/no-nested-ternary": 1
@@ -604,7 +561,6 @@
       "max-lines": 94,
       "max-params logActivity": 4,
       "max-params workspaceView": 1,
-      "standard/documented-exports": 7,
       "standard/no-boolean-flags": 2,
       "standard/one-main-export": 10,
       "standard/short-names": 4,
@@ -617,29 +573,24 @@
       "unicorn/no-useless-undefined": 1
     },
     "backend/pages/_not-found.tsx": {
-      "standard/documented-exports": 1,
       "typescript/explicit-function-return-type": 1
     },
     "backend/pages/docs/[...slug].server.ts": {
-      "standard/documented-exports": 1,
       "typescript/explicit-function-return-type": 1,
       "typescript/method-signature-style": 1,
       "typescript/promise-function-async": 1,
       "typescript/require-await": 1
     },
     "backend/pages/docs/[...slug].tsx": {
-      "standard/documented-exports": 1,
       "typescript/explicit-function-return-type": 1
     },
     "backend/pages/docs/api-reference.tsx": {
-      "standard/documented-exports": 1,
       "typescript/explicit-function-return-type": 1
     },
     "backend/pages/docs/index.server.ts": {
       "typescript/promise-function-async": 1
     },
     "backend/pages/docs/index.tsx": {
-      "standard/documented-exports": 1,
       "typescript/explicit-function-return-type": 1
     },
     "backend/scripts/db-diagram/mermaid.ts": {
@@ -670,14 +621,12 @@
       "shellcheck/SC2222": 1
     },
     "scripts/check-root.ts": {
-      "standard/documented-exports": 2,
       "standard/one-main-export": 1,
       "unicorn/no-array-sort": 1
     },
     "scripts/check-workflows.ts": {
       "complexity": 1,
       "complexity jobProblems": 4,
-      "standard/documented-exports": 2,
       "standard/one-main-export": 3,
       "typescript/explicit-function-return-type": 6,
       "typescript/prefer-optional-chain": 1,

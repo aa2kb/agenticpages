@@ -201,6 +201,7 @@ async function threadOf(db: Db, v: Viewer, rootId: string) {
 
 // ---------------------------------------------------------------- routes
 
+/** Register thread reads, comment changes and the workspace inbox. */
 export function registerComments(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listComments, async (c) => {
     const { id } = c.req.valid("param");

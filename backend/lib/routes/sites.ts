@@ -79,6 +79,7 @@ async function folderForWrite(
   return f.id;
 }
 
+/** Register site management and listing routes. */
 export function registerSites(api: OpenAPIHono<AppEnv>): void {
   api.openapi(cover, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "edit");

@@ -57,6 +57,7 @@ const versionNumber = (raw: string | undefined): number => {
   return n;
 };
 
+/** Register file reads, uploads, transfers and deletion. */
 export function registerFiles(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listFiles, async (c) => {
     const { id, version } = c.req.valid("param");

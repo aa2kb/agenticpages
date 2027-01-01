@@ -107,6 +107,7 @@ function redirectViewer(env: Bindings, site: Site, workspace: string | null | un
   });
 }
 
+/** Resolve a hosted site and serve the authorized page or asset. */
 export async function handleSiteRequest(
   request: globalThis.Request,
   env: Bindings,

@@ -11,10 +11,12 @@ import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 import { decide, viewerProof } from "./access";
 
+/** Honor browser privacy signals before recording visits. */
 export function privateRequest(req: Request): boolean {
   return req.headers.get("sec-gpc") === "1" || req.headers.get("dnt") === "1";
 }
 
+/** Resolve the site and workspace measurement settings for this request. */
 export async function policy(db: Db, site: Site, req: Request) {
   if (!site.analyticsEnabled || privateRequest(req)) return { enabled: false, detail: false };
   if (!site.workspaceId) return { enabled: true, detail: false };
@@ -25,6 +27,7 @@ export async function policy(db: Db, site: Site, req: Request) {
   return { enabled: ws?.enabled === true, detail: ws?.enabled === true && ws.detail };
 }
 
+/** Collect device, browser, language and location labels for a visit. */
 export function dimensions(req: Request) {
   const ua = req.headers.get("user-agent") || "";
   const tablet = /iPad|Tablet|Macintosh.*Mobile|Android(?!.*Mobile)/i.test(ua);
@@ -138,6 +141,7 @@ const body = z.discriminatedUnion("kind", [
 ]);
 
 // An isolated frame has already passed sourceAccess, including current site membership.
+/** Record permitted visit measurements and return the tracker response. */
 export async function collect(
   req: Request,
   env: Bindings,
@@ -224,6 +228,7 @@ export async function collect(
   return end(204);
 }
 
+/** Record the start of a viewer challenge when measurement is enabled. */
 export async function challenge(db: Db, site: Site, req: Request, id: string): Promise<void> {
   if (!site.workspaceId || site.accessLevel === "public" || !(await policy(db, site, req)).detail) {
     return;
@@ -239,6 +244,7 @@ export async function challenge(db: Db, site: Site, req: Request, id: string): P
   });
 }
 
+/** Associate a completed viewer challenge with the verified address. */
 export async function verified(db: Db, req: Request, id: string, email: string): Promise<void> {
   if (privateRequest(req)) return;
   await db

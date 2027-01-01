@@ -13,6 +13,7 @@ const slugOf = (c: { req: { param(): Record<string, string> } }) =>
 
 export const loader = defineHandler((c) => loadDoc(c, slugOf(c)));
 
+/** List documentation paths for static rendering. */
 export async function getPrerenderPaths(): Promise<PageParams<"/docs/[...slug]">[]> {
   return allDocUrls()
     .filter((u) => u !== "/docs")

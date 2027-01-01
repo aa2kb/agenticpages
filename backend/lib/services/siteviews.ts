@@ -115,6 +115,7 @@ export const SiteSchema = z
   })
   .openapi("Site");
 
+/** Serialize a version with its activation state. */
 export const versionView = (
   version: Version,
   activeVersion: number | null,
@@ -140,6 +141,7 @@ export const versionView = (
   createdAt: version.createdAt.toISOString(),
 });
 
+/** Construct the viewer link for a site and workspace. */
 export function viewerUrl(
   env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
   site: Pick<Site, "subdomain">,
@@ -151,6 +153,7 @@ export function viewerUrl(
   return url;
 }
 
+/** Serialize site settings, addresses and version details. */
 export function siteView(
   env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
   site: Site,

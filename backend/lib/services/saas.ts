@@ -52,8 +52,10 @@ export function dnsStatusFor(
   return "active";
 }
 
+/** Build the API error for a hostname provider failure. */
 export const saasError = (message: string): HttpError => new HttpError(502, "saas_error", message);
 
+/** Check whether hostname verification runs in simulation mode. */
 export function isSimulated(env: Pick<Bindings, "SAAS_MODE">): boolean {
   return env.SAAS_MODE === "simulate";
 }
@@ -164,6 +166,7 @@ function real(env: Bindings, doFetch: Fetch): SaasClient {
   };
 }
 
+/** Select the configured custom hostname provider. */
 export function saasClient(env: Bindings, doFetch: Fetch = fetch): SaasClient {
   return isSimulated(env) ? simulated() : real(env, doFetch);
 }

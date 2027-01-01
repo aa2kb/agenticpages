@@ -2,10 +2,12 @@ import type { Domain } from "../../db/schema";
 import type { DnsRecord } from "../services/saas";
 import type { Bindings } from "../types";
 
+/** Build the DNS TXT record for a custom hostname ownership check. */
 export function challenge(d: Domain): DnsRecord {
   return { type: "TXT", name: `_agenticpages.${d.hostname}`, value: `agenticpages=${d.id}` };
 }
 
+/** Check DNS ownership and record the verified hostname against the workspace. */
 export async function prove(env: Bindings, d: Domain, send: typeof fetch = fetch) {
   const proof = challenge(d);
   const read = async (name: string, type: "TXT" | "CNAME", value: string) => {

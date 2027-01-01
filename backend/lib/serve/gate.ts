@@ -58,6 +58,7 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 
 type GateContext = { env: Bindings; db: Db; request: Request; site: Site };
 
+/** Handle the viewer's request to send or verify a sign-in code. */
 export async function handleGate(action: string, gate: GateContext): Promise<Response> {
   const { request, site, env } = gate;
   try {

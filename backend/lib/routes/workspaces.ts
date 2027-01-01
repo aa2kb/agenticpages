@@ -100,6 +100,7 @@ async function sendInvite(
   }
 }
 
+/** Register workspace settings, membership and domain routes. */
 export function registerWorkspaces(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listWorkspaces, async (c) => {
     const db = c.get("db");

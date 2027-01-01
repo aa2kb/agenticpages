@@ -42,6 +42,7 @@ export function contentTypeOf(path: string, hint?: string | null): string {
   return h && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(h) ? h : known;
 }
 
+/** Reject uploads that exceed the file size limit. */
 export function assertFileSize(path: string, size: number): void {
   if (size > MAX_FILE_BYTES) {
     throw tooLarge(`${path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`, "file_too_large");
@@ -205,6 +206,7 @@ export async function saveFiles(
   return { version: fresh, files: stored };
 }
 
+/** Insert or replace version file metadata by path. */
 export async function upsertRows(db: Db, versionId: string, rows: StoredFile[]): Promise<void> {
   for (let i = 0; i < rows.length; i += ROWS_PER_INSERT) {
     const chunk = rows.slice(i, i + ROWS_PER_INSERT);

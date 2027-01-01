@@ -35,10 +35,12 @@ export const ALLOWED = [
 /** Root items a tool needs where they are, each with the reason (none yet). */
 export const ALLOWED_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
+/** Collect the top-level entries in the repository file list. */
 export function rootItems(files: string[]): string[] {
   return [...new Set(files.map((file) => file.replace(/\/.*/, "")))].sort();
 }
 
+/** List root entries that the repository layout does not allow. */
 export function unexpected(files: string[]): string[] {
   const allowed = new Set([...ALLOWED, ...Object.keys(ALLOWED_EXCEPTIONS)]);
   return rootItems(files).filter((item) => !allowed.has(item));

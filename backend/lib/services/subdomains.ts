@@ -11,6 +11,7 @@ import type { Bindings } from "../types";
 const SITE_COOLDOWN_MS = 300_000;
 const WORKSPACE_COOLDOWN_MS = 86_400_000;
 
+/** Explain why a subdomain label cannot be used. */
 export function labelProblem(label: string, env: Bindings): string | null {
   return routingProblem(label, reservedExtra(env));
 }

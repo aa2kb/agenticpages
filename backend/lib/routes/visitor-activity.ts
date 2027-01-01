@@ -169,6 +169,7 @@ async function history(
   return results;
 }
 
+/** Register workspace visitor activity queries. */
 export function registerVisitorActivity(api: OpenAPIHono<AppEnv>): void {
   api.openapi(siteDevices, async (c) => {
     const { site, workspace } = await requirePage(c, c.req.valid("param").id, "edit");

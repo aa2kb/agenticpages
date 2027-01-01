@@ -246,6 +246,7 @@ async function visitorRows(
 
 // ---------------------------------------------------------------- routes
 
+/** Register the workspace visitor and page traffic reports. */
 export function registerInsights(api: OpenAPIHono<AppEnv>): void {
   registerReports(api);
   registerVisitorActivity(api);

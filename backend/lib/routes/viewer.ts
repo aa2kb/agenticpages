@@ -67,6 +67,7 @@ const MAX_ATTEMPTS = 5;
 const ENTER_SECONDS = 120;
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
+/** Choose the reader cookie name for this connection. */
 export const readerCookieName = (appUrl: string) =>
   appUrl.startsWith("https:") ? "__Host-ap_reader" : "ap_reader";
 
@@ -130,11 +131,13 @@ export async function identify(c: Context<AppEnv>): Promise<Identity> {
   };
 }
 
+/** Resolve the identity presented to a page. */
 export async function pageIdentity(c: Context<AppEnv>, site: Site): Promise<Identity> {
   const who = await identify(c);
   return who.kind === "anonymous" ? ((await invitedReader(c, site)) ?? who) : who;
 }
 
+/** Select the identity fields used to check page permissions. */
 export const whoOf = (id: Identity) => ({
   inviteRole: id.kind === "reader" ? id.inviteRole : undefined,
   userId: id.userId,
@@ -158,6 +161,7 @@ export async function liveSiteByLabel(db: Db, label: string): Promise<Site | nul
   return site ?? null;
 }
 
+/** Look up a site's workspace for the viewer. */
 export async function workspaceOf(
   db: Db,
   site: Pick<Site, "workspaceId">,
@@ -246,6 +250,7 @@ function randomCode(): string {
   return String(buf[0]! % 1_000_000).padStart(6, "0");
 }
 
+/** Assemble the page frame and viewer controls for this identity. */
 export async function viewFor(
   c: Context<AppEnv>,
   site: Site,
@@ -358,6 +363,7 @@ export async function viewFor(
   } as const;
 }
 
+/** Register viewer identity and reader verification endpoints. */
 export function registerViewer(api: OpenAPIHono<AppEnv>): void {
   api.openapi(emailImage, invitationImage);
   api.openapi(openInvite, (c) => c.html(invitationPage(c), 200));

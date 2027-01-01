@@ -14,6 +14,7 @@ const day = 86_400_000;
 const date = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 
 type Row = z.infer<typeof item>;
+/** Register the workspace dashboard query. */
 export function registerDashboard(api: OpenAPIHono<AppEnv>): void {
   api.openapi(op, async (c) => {
     const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);

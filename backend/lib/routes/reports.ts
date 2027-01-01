@@ -13,6 +13,7 @@ import type { AppEnv } from "../types";
 type Summary = Omit<z.infer<typeof row>, "clickRate" | "signInRate"> & { rank: number };
 const rate = (n: number, d: number): number | null => (d ? Math.round((1000 * n) / d) / 10 : null);
 
+/** Register the workspace activity report. */
 export function registerReports(api: OpenAPIHono<AppEnv>): void {
   api.openapi(report, async (c) => {
     const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);

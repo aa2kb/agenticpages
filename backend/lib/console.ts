@@ -26,6 +26,7 @@ export type ConsoleConfig = {
   publicUrl: string;
 };
 
+/** Select the public configuration values the signed-in console needs. */
 export function consoleConfig(env: Bindings): ConsoleConfig {
   const key = env.CLERK_PUBLISHABLE_KEY ?? "";
   // A publishable key always starts with pk_; anything else (a secret pasted by mistake) is never served.
@@ -70,6 +71,7 @@ async function devIndex(url: URL): Promise<Response | null> {
   }
 }
 
+/** Serve console assets and routes on the application host. */
 export async function handleConsoleRequest(
   request: Request,
   env: Bindings,

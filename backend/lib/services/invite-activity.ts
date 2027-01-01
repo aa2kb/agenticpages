@@ -13,6 +13,7 @@ const DAY = 86_400_000;
 // Tie a redemption to exactly one send, even during a resend. Neither secret goes into the timeline.
 const messageId = (hash: string): Promise<string> => sha256Hex(`invite-message:${hash}`);
 
+/** Record an invitation before sending and return its delivery tracking hooks. */
 export async function startMessage(
   c: Context<AppEnv>,
   shareId: string,
@@ -36,6 +37,7 @@ export async function startMessage(
   };
 }
 
+/** Record the first eligible visit through an invitation link. */
 export async function recordLink(c: Context<AppEnv>, hash: string, now: number): Promise<void> {
   if (privateRequest(c.req.raw)) return;
   await c.env.DB.query(
@@ -48,6 +50,7 @@ export async function recordLink(c: Context<AppEnv>, hash: string, now: number):
 
 // The same transparent GIF for unknown, expired, revoked, blocked and already seen keys.
 // No cookie or identity lookup, redirect, login token, email address or client metadata.
+/** Return the tracking image and record eligible invitation opens. */
 export async function invitationImage(c: Context<AppEnv>): Promise<Response> {
   const key = c.req.query("key");
   if (

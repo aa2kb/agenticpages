@@ -102,6 +102,7 @@ function folderAccess(f: Folder, userId: string | null, admin: boolean, grant: P
   return admin ? "manage" : grant;
 }
 
+/** Resolve a folder grant in the current workspace. */
 export function roleOnFolder(ctx: AccessCtx, f: Folder): PageRole {
   return folderAccess(f, ctx.userId, isWorkspaceAdmin(ctx.wsRole), folderRole(ctx, f.id));
 }
@@ -402,6 +403,7 @@ const byName = <T extends { name: string }>(a: T, b: T) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 const byRecent = <T extends { updatedAt: string }>(a: T, b: T) =>
   b.updatedAt.localeCompare(a.updatedAt);
+/** Register the page directory, folders, drives and stars. */
 export function registerPages(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listPageRows, async (c) => {
     const { view, folder, page, limit } = c.req.valid("query");

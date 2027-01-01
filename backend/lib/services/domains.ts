@@ -39,9 +39,11 @@ export function hasVerifiedCertificate(domain: Pick<Domain, "sslStatus" | "verif
   );
 }
 
+/** List the configured domains available for site names. */
 export const availableDomains = (env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">) =>
   env.WORKSPACE_VIEWER === "1" ? [] : [env.BASE_DOMAIN];
 
+/** Serialize a domain and its verification status for the API. */
 export function domainView(
   env: Pick<Bindings, "SAAS_CNAME_TARGET" | "ROUTES" | "PUBLISHED_SITES">,
   d: Domain,
@@ -180,6 +182,7 @@ export async function listSiteDomains(db: Db, siteId: string) {
     .orderBy(asc(domains.createdAt), asc(domains.id));
 }
 
+/** Reserve the requested hostname and configure its verification. */
 export async function addDomain(ctx: DomainContext, site: Site, user: User, input: DomainInput) {
   const { db, env } = ctx;
   const target = resolveRequest(env, input);

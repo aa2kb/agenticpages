@@ -32,6 +32,7 @@ export const ROLE_RANK: Record<PageRole, number> = {
   edit: 3,
   manage: 4,
 };
+/** Check whether a page role grants the requested access level. */
 export const atLeast = (role: PageRole, min: PageRole) => ROLE_RANK[role] >= ROLE_RANK[min];
 const max = (a: PageRole, b: PageRole): PageRole => (ROLE_RANK[a] >= ROLE_RANK[b] ? a : b);
 
@@ -62,6 +63,7 @@ export type AccessCtx = {
   shareRoles: Map<string, "view" | "comment">;
 };
 
+/** Extract the domain used to match workspace accounts. */
 export const emailDomain = (email: string | null | undefined) =>
   email ? (email.toLowerCase().split("@")[1] ?? null) : null;
 
@@ -74,6 +76,7 @@ async function userIdForEmail(db: Db, email: string): Promise<string | null> {
   return u?.id ?? null;
 }
 
+/** Load the workspace grants needed to evaluate page and folder access. */
 export async function loadAccess(
   db: Db,
   workspace: Workspace | null,

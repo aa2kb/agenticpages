@@ -56,6 +56,7 @@ const weeklyOp = defineOp({
   },
 });
 
+/** Register the site analytics endpoints. */
 export function registerAnalytics(api: OpenAPIHono<AppEnv>): void {
   api.openapi(weeklyOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);

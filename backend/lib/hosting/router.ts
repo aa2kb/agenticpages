@@ -10,8 +10,10 @@ export type Route = {
   status: "active";
 };
 export type PublicEnv = { ROUTES: KVNamespace; SITES: R2Bucket };
+/** Scope public objects to the route's workspace, drive and site. */
 export const prefixOf = (r: Route): string => [r.workspaceId, r.driveId, r.siteId, ""].join("/");
 const bytes = (s: string): number => new TextEncoder().encode(s).length;
+/** Validate the identifiers in a public hosting route. */
 export function validRoute(route: Route | null): route is Route {
   return (
     route?.status === "active" &&
@@ -22,6 +24,7 @@ export function validRoute(route: Route | null): route is Route {
     )
   );
 }
+/** Check a public asset path against its storage prefix. */
 export function validPath(prefix: string, path: string): boolean {
   return (
     bytes(prefix + path) <= 1024 &&
@@ -49,6 +52,7 @@ const fail = (status: number): Response =>
     status,
     headers: { "cache-control": "no-store", ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
   });
+/** Resolve the public hostname and serve its published files. */
 export async function serve(request: Request, env: PublicEnv): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return fail(405);
   const url = new URL(request.url);

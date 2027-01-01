@@ -116,6 +116,7 @@ async function invite(
   };
 }
 
+/** Register share invitations, role changes and viewer history. */
 export function registerShares(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listShares, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");

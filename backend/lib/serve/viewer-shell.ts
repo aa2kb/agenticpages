@@ -6,6 +6,7 @@ import { viewerShellClaims } from "../helpers/token-claims";
 import type { ViewerShellClaims } from "../helpers/token-claims";
 import type { Bindings } from "../types";
 
+/** Check whether the site uses a separate origin for its files. */
 export function usesSource(
   env: Pick<Bindings, "SOURCE_SITES" | "WORKSPACE_VIEWER">,
   label: string,
@@ -60,6 +61,7 @@ addEventListener('message',e=>{
   });
 }
 
+/** Verify the viewer proof and resolve its trusted parent origin. */
 export async function viewerParent(
   env: Bindings,
   site: Site,

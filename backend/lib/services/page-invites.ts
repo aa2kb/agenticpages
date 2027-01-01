@@ -25,6 +25,7 @@ const prefix = (c: Context<AppEnv>) =>
   c.env.APP_URL.startsWith("https:") ? "__Host-ap_inv_" : "ap_inv_";
 type Share = typeof siteShares.$inferSelect;
 
+/** Send the viewer a link to the shared page. */
 export async function sendPageLink(
   c: Context<AppEnv>,
   site: Site,
@@ -95,6 +96,7 @@ export async function sendPageLink(
   }
 }
 
+/** Render the invitation confirmation page. */
 export function invitationPage(c: Context<AppEnv>): string {
   if (new URL(c.req.url).origin !== new URL(c.env.APP_URL).origin) throw notFound();
   const nonce = randomSecret();
@@ -130,6 +132,7 @@ openPage();
   });
 }
 
+/** Exchange a valid invitation for viewer access. */
 export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn: string | null) {
   assertSameOrigin(c);
   if (new URL(c.req.url).origin !== new URL(c.env.APP_URL).origin || c.get("via") === "api_key") {
@@ -194,6 +197,7 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
   return { viewerUrl: viewerUrl(c.env, site, row.workspace) };
 }
 
+/** Resolve the reader identity associated with a current invitation. */
 export async function invitedReader(c: Context<AppEnv>, site: Site) {
   const secret = getCookie(c, prefix(c) + site.id);
   if (!secret || site.archivedAt) return null;
@@ -228,6 +232,7 @@ export async function invitedReader(c: Context<AppEnv>, site: Site) {
   } as const;
 }
 
+/** Revoke invitation sessions and remove their cookies. */
 export async function clearInvites(c: Context<AppEnv>): Promise<void> {
   for (const [name, secret] of Object.entries(getCookie(c))) {
     if (!name.startsWith(prefix(c)) || !/^st_[a-z0-9]{16}$/.test(name.slice(prefix(c).length))) {

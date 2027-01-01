@@ -92,6 +92,7 @@ export function jobProblems(text: string): JobProblem[] {
   return problems;
 }
 
+/** Check runner and timeout settings in each workflow folder. */
 export function checkFolders(folders: string[]): { files: number; problems: string[] } {
   const problems: string[] = [];
   let files = 0;
@@ -110,6 +111,7 @@ export function checkFolders(folders: string[]): { files: number; problems: stri
   return { files, problems };
 }
 
+/** Read the workflow folders selected on the command line. */
 export function parseArgs(args: string[]): string[] {
   return args.length > 0 ? args : [".github/workflows"];
 }

@@ -26,6 +26,7 @@ const profile = z.object({
 const unavailable = (): HttpError =>
   new HttpError(503, "identity_unavailable", "Account verification unavailable");
 
+/** Validate a Clerk profile and select its primary address. */
 export function identityFrom(data: unknown): Identity {
   const parsed = profile.safeParse(data);
   if (!parsed.success) throw unavailable();
@@ -76,6 +77,7 @@ async function read(
   throw unavailable();
 }
 
+/** Look up one Clerk user and verify the returned identity. */
 export async function readClerkUser(secret: string, id: string): Promise<Identity | null> {
   const data = await read(secret, `users/${encodeURIComponent(id)}`, true);
   if (data === null) return null;
@@ -86,10 +88,12 @@ export async function readClerkUser(secret: string, id: string): Promise<Identit
 
 // Serialise first sign-in, first delivery and deletion even before a local row
 // exists. The lock ends with this transaction, never with a pooled session.
+/** Serialize identity changes for this Clerk subject. */
 export async function lockSubject(tx: Db, id: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
 }
 
+/** Apply an identity event without replacing newer account state. */
 export async function applyEvent(
   db: Db,
   env: Bindings,
@@ -133,6 +137,7 @@ const countShape = z.object({ total_count: z.number().int().nonnegative() });
 
 // Build a complete snapshot before starting any writes. A missed create is
 // imported too. A concurrent sign-up, truncated page or failed lookup retries tomorrow.
+/** Reconcile local accounts with a complete snapshot of Clerk users. */
 export async function catchUp(db: Db, env: Bindings): Promise<"skipped" | "stopped" | "complete"> {
   const secret = env.CLERK_SECRET_KEY;
   if (!secret || !env.CLERK_INSTANCE_ID || paused(env)) return "skipped";

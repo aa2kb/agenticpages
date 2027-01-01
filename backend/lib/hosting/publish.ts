@@ -12,6 +12,7 @@ import { prefixOf, validRoute, validPath } from "./router";
 import type { Route } from "./router";
 
 // Only the authenticated activation handler calls this. Never accept prefixes from a client.
+/** Publish the verified inventory and record the active version. */
 export async function publishBuild(
   env: Bindings,
   site: Site,

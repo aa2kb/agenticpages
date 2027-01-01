@@ -15,12 +15,14 @@ import type { Bindings } from "../types";
 
 const VIEWER_DAYS = 30;
 
+/** Check whether the incoming request uses HTTPS. */
 export const isHttps = (request: Request): boolean => new URL(request.url).protocol === "https:";
 
 /** `__Host-` names can't be set or overwritten from a sibling host (docs/decisions/user-content-domain.md). */
 export const viewerCookieName = (https: boolean): "__Host-ap_viewer" | "ap_viewer" =>
   https ? "__Host-ap_viewer" : "ap_viewer";
 
+/** Read a named cookie from the request. */
 export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get("cookie");
   if (!header) return null;
@@ -31,6 +33,7 @@ export function readCookie(request: Request, name: string): string | null {
   return null;
 }
 
+/** Sign a site-specific viewer cookie for this address. */
 export async function viewerCookie(
   env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">,
   request: Request,
@@ -53,6 +56,7 @@ export async function viewerCookie(
   return `${viewerCookieName(https)}=${token}; Path=/; Max-Age=${VIEWER_DAYS * 86_400}; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`;
 }
 
+/** Expire the viewer cookie on this origin. */
 export const clearViewerCookie = (request: Request): string => {
   const https = isHttps(request);
   return `${viewerCookieName(https)}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`;
@@ -74,6 +78,7 @@ export async function viewerProof(
   return claims;
 }
 
+/** Read the verified address for this site from its viewer cookie. */
 export async function viewerEmail(
   env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">,
   request: Request,
@@ -115,6 +120,7 @@ export async function validInviteSession(
 
 export type Decision = "allow" | "sign_in" | "forbidden" | "unavailable";
 
+/** Decide whether this request can open the site or needs to sign in. */
 export async function decide(
   env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">,
   db: Db,

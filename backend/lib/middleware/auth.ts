@@ -18,6 +18,7 @@ import type { AppEnv } from "../types";
 
 export const API_KEY_PREFIX = "ap_";
 
+/** Choose the console session cookie name for this connection. */
 export const sessionCookieName = (appUrl: string): "__Host-ap_session" | "ap_session" =>
   appUrl.startsWith("https:") ? "__Host-ap_session" : "ap_session";
 
@@ -149,6 +150,7 @@ export const requireUser: MiddlewareHandler<AppEnv> = async (c, next) => {
   await next();
 };
 
+/** Require an authenticated administrator before dispatch. */
 export const requireAdmin: MiddlewareHandler<AppEnv> = async (c, next) => {
   const user = c.get("user");
   if (!user) throw unauthorized();

@@ -9,6 +9,7 @@
 export const FRAME_SCRIPT_PATH = "/__ap/frame.js";
 export const FRAME_TAG = `<script src="${FRAME_SCRIPT_PATH}" defer></script>`;
 
+/** Build the script that connects the page frame to its parent viewer. */
 export function frameScript(appOrigin: string): string {
   return `(function(){
 if (window.parent === window) return;

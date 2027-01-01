@@ -8,6 +8,7 @@ import { newId } from "../helpers/ids";
 import { detectDefaultPage } from "../helpers/paths";
 import { requireRow } from "../helpers/require-row";
 
+/** Load a numbered version belonging to the site. */
 export async function getVersion(db: Db, siteId: string, version: number): Promise<Version> {
   const [row] = await db
     .select()

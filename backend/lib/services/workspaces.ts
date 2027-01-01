@@ -87,6 +87,7 @@ export const MemberSchema = z
   })
   .openapi("Member");
 
+/** Build the DNS record used to verify a workspace domain. */
 export const domainRecord = (ws: Workspace) =>
   ws.domain && ws.domainToken
     ? {
@@ -96,6 +97,7 @@ export const domainRecord = (ws: Workspace) =>
       }
     : null;
 
+/** Serialize workspace settings and the caller's membership. */
 export function workspaceView(ws: Workspace, role: WsRole, current: boolean, memberCount?: number) {
   const admin = role === "owner" || role === "admin";
   return {
@@ -130,9 +132,11 @@ export function workspaceView(ws: Workspace, role: WsRole, current: boolean, mem
   };
 }
 
+/** Build a member name from the available profile fields. */
 export const displayName = (u: Pick<User, "firstName" | "lastName"> | null | undefined) =>
   u ? [u.firstName, u.lastName].filter(Boolean).join(" ") || null : null;
 
+/** Combine a membership with its optional account details. */
 export function memberView(m: WorkspaceMember, u?: User | null) {
   return {
     id: m.id,
@@ -278,12 +282,14 @@ export async function resolveWorkspace(c: Context<AppEnv>, ref: string): Promise
   };
 }
 
+/** Resolve a workspace and enforce administrator access. */
 export async function requireWsAdmin(c: Context<AppEnv>, ref: string): Promise<WsAccess> {
   const access = await resolveWorkspace(c, ref);
   if (!access.admin) throw forbidden("Only workspace owners and admins can do this");
   return access;
 }
 
+/** Add a workspace activity entry for the affected resource. */
 export async function logActivity(
   db: Db,
   workspaceId: string | null | undefined,
@@ -309,6 +315,7 @@ export async function logActivity(
 export const visibleMember = sql`NOT EXISTS (SELECT 1 FROM users AS former
   WHERE former.id = ${workspaceMembers.userId} AND former.deleted_at IS NOT NULL)`;
 
+/** List visible workspace members and their account details in creation order. */
 export async function membersOf(db: Db, workspaceId: string) {
   return db
     .select({ member: workspaceMembers, user: users })

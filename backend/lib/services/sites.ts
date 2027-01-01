@@ -36,6 +36,7 @@ export async function requireSiteAccess(
   return (await requirePage(c, id, min)).site;
 }
 
+/** Resolve the page and enforce the minimum role. */
 export async function requirePage(
   c: Context<AppEnv>,
   id: string,

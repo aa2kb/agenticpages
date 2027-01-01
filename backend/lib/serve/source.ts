@@ -136,6 +136,7 @@ export async function frameEntry(
   )}`;
 }
 
+/** Check the viewer grant before serving a page on its source origin. */
 export async function sourceAccess(
   request: Request,
   db: Db,

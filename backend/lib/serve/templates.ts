@@ -5,6 +5,7 @@
 
 import { BRAND_ACCENT, BRAND_INK, MARK, markBody } from "../brand/brand";
 
+/** Escape text for use in the hosted page templates. */
 export const escapeHtml = (text: string): string =>
   text
     .replaceAll("&", "&amp;")
@@ -40,6 +41,7 @@ button[disabled]{opacity:.6;cursor:default}
 
 type PageOptions = { title: string; body: string; nonce?: string; script?: string };
 
+/** Render a standalone page with its optional script and nonce. */
 export function pageLayout({ title, body, nonce, script }: PageOptions): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(title)}</title><style${nonce ? ` nonce="${nonce}"` : ""}>${CSS}</style></head>
@@ -108,8 +110,10 @@ const ERRORS: Record<
   },
 };
 
+/** Return the HTTP status for a hosted page error. */
 export const errorStatus = (kind: ErrorKind): number => ERRORS[kind].status;
 
+/** Render the hosted page error and a link back to AgenticPages. */
 export function errorPage(kind: ErrorKind, baseUrl: string): string {
   const details = ERRORS[kind];
   return pageLayout({

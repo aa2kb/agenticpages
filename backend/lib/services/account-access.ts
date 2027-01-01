@@ -7,6 +7,7 @@ import { unauthorized } from "../helpers/errors";
 
 // Fence issuance with the same row lock as revocation. A request that passed
 // middleware just before a ban must not leave a fresh credential behind.
+/** Lock the account and issue credentials only while access remains active. */
 export async function whileActive<T>(
   db: Db,
   id: string,
@@ -25,6 +26,7 @@ export async function whileActive<T>(
 
 // Keep the user and their memberships. Invalidate issued and pending credentials together,
 // so a subsequent sign-in after an unban never reactivates the old credentials.
+/** Invalidate credentials belonging to the account. */
 export async function revokeCredentials(tx: Db, id: string): Promise<void> {
   const now = new Date();
   await tx
@@ -46,6 +48,7 @@ export async function revokeCredentials(tx: Db, id: string): Promise<void> {
 }
 
 // A deleted identity is terminal, even if a delayed update has a newer timestamp.
+/** Mark the account deleted and revoke access in the same transaction. */
 export async function markDeleted(db: Db, clerkId: string, at: Date): Promise<boolean> {
   return db.transaction(async (tx) => {
     const [user] = await tx.select().from(users).where(eq(users.clerkId, clerkId)).for("update");

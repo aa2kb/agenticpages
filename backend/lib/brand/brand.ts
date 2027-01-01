@@ -51,15 +51,18 @@ export function markBody(fill = BRAND_INK): string {
   );
 }
 
+/** Render the standalone brand mark in the requested color. */
 export function markSvg(fill = BRAND_INK): string {
   return svg(512, 512, markBody(fill));
 }
 
+/** Render the browser tab icon. */
 export function faviconSvg(): string {
   const style = `<style>@media (prefers-color-scheme:dark){svg>rect{fill:${WHITE}}svg>g>g{fill:${BRAND_INK}}}</style>`;
   return svg(512, 512, style + markBody());
 }
 
+/** Render the AgenticPages wordmark. */
 export function wordmarkSvg(fill = BRAND_INK): string {
   return svg(
     WORDMARK.width,
@@ -69,6 +72,7 @@ export function wordmarkSvg(fill = BRAND_INK): string {
   );
 }
 
+/** Render the complete logo with the mark above the wordmark. */
 export function logoSvg(fill = BRAND_INK): string {
   return svg(
     977,
@@ -77,6 +81,7 @@ export function logoSvg(fill = BRAND_INK): string {
   );
 }
 
+/** Render the mark and wordmark side by side. */
 export function logoHorizontalSvg(fill = BRAND_INK): string {
   return svg(2764, 512, `${markBody(fill)}<path fill="${fill}" d="${WORDMARK.d}"/>`);
 }
