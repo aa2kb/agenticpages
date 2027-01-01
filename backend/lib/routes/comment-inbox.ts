@@ -1,0 +1,134 @@
+import type { OpenAPIHono } from "@hono/zod-openapi";
+
+import type { Comment, Site, Workspace } from "../../db/schema";
+import { commentsInbox } from "../contracts/comment-inbox";
+import type { ThreadSchema } from "../contracts/comments";
+import type { z } from "../helpers/openapi";
+import { loadAccess, visiblePages } from "../services/permissions";
+import type { PageRole } from "../services/permissions";
+import { viewerUrl } from "../services/siteviews";
+import { displayName, resolveWorkspace } from "../services/workspaces";
+import type { AppEnv } from "../types";
+import type { Viewer } from "./comment-team";
+import { team } from "./comment-team";
+import { pageComments } from "./page-comments";
+import { commentVisibilityFor } from "./viewer";
+import type { Identity } from "./viewer";
+import { visibleThreads } from "./visible-threads";
+
+type InboxThread = z.infer<typeof ThreadSchema>;
+type InboxPage = { site: Site; role: PageRole };
+type Stats = { open: number; internal: number; resolved: number };
+function matchesFilter(thread: InboxThread, filter: string): boolean {
+  if (filter === "open") return !thread.resolved;
+  if (filter === "resolved") return thread.resolved;
+  if (filter === "internal") return thread.internal;
+  return true;
+}
+function countThreads(threads: InboxThread[], stats: Stats): void {
+  for (const t of threads) {
+    if (t.internal) stats.internal++;
+    if (t.resolved) stats.resolved++;
+    else stats.open++;
+  }
+}
+type InboxContext = {
+  env: AppEnv["Bindings"];
+  workspace: Workspace;
+  who: Identity;
+  teamIds: Set<string>;
+  teamEmails: Set<string>;
+  filter: string;
+};
+type InboxResult = {
+  stats: Stats;
+  groups: {
+    page: { id: string; name: string; subdomain: string; viewerUrl: string };
+    open: number;
+    total: number;
+    threads: InboxThread[];
+  }[];
+};
+function inboxGroups(pages: InboxPage[], rows: Comment[], input: InboxContext): InboxResult {
+  const { env, workspace, who, teamIds, teamEmails, filter } = input;
+  const bySite = new Map<string, Comment[]>();
+  for (const commentRow of rows) {
+    bySite.set(commentRow.siteId, [...(bySite.get(commentRow.siteId) ?? []), commentRow]);
+  }
+  const stats = { open: 0, internal: 0, resolved: 0 };
+  const groups = [];
+  for (const page of pages) {
+    const list = bySite.get(page.site.id);
+    if (!list || list.length === 0) continue;
+    const viewer: Viewer = { who, role: page.role, teamIds, teamEmails };
+
+    const { threads } = visibleThreads(viewer, list, {
+      visibility: commentVisibilityFor(page.site, workspace),
+      status: "all",
+    });
+    countThreads(threads, stats);
+    const shown = threads.filter((thread) => matchesFilter(thread, filter));
+    if (shown.length === 0) continue;
+    groups.push({
+      page: {
+        id: page.site.id,
+        name: page.site.name,
+        subdomain: page.site.subdomain,
+        viewerUrl: viewerUrl(env, page.site, workspace.workspaceSubdomain),
+      },
+      open: threads.filter((t) => !t.resolved).length,
+      total: threads.length,
+      threads: shown,
+      last: Math.max(...list.map((r) => r.createdAt.getTime())),
+    });
+  }
+
+  const ordered = groups.toSorted((a, b) => b.last - a.last);
+  return { stats, groups: ordered.slice(0, 50).map(({ last: _last, ...group }) => group) };
+}
+/** Build the workspace comment inbox and statistics for the selected pages. */
+export function registerInbox(api: OpenAPIHono<AppEnv>): void {
+  api.openapi(commentsInbox, async (c) => {
+    const { ws: ref } = c.req.valid("param");
+    const { filter = "open", mine } = c.req.valid("query");
+    const db = c.get("db");
+    const user = c.get("user");
+    const ws = await resolveWorkspace(c, ref);
+    const ctx = await loadAccess(db, ws.workspace, {
+      userId: user.id,
+      email: user.email,
+      platformAdmin: user.isAdmin,
+    });
+    const allowed = await visiblePages(db, ctx);
+    let pages = allowed.filter((page) => !page.site.archivedAt);
+    if (mine === "true") pages = pages.filter((p) => p.site.ownerId === user.id);
+    const rows = await pageComments(
+      db,
+      pages.map((p) => p.site.id),
+    );
+    const { teamIds, teamEmails } = await team(
+      db,
+      ws.workspace,
+      pages[0]?.site ?? { ownerId: user.id },
+    );
+    for (const page of pages) teamIds.add(page.site.ownerId);
+    const who: Identity = {
+      kind: "user",
+      userId: user.id,
+      email: user.email.toLowerCase(),
+      name: displayName(user),
+      platformAdmin: user.isAdmin,
+    };
+    return c.json(
+      inboxGroups(pages, rows, {
+        env: c.env,
+        workspace: ws.workspace,
+        who,
+        teamIds,
+        teamEmails,
+        filter,
+      }),
+      200,
+    );
+  });
+}

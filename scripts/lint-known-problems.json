@@ -88,25 +88,6 @@
     "backend/lib/routes/analytics.ts": {
       "no-magic-numbers": 1
     },
-    "backend/lib/routes/comments.ts": {
-      "complexity": 34,
-      "complexity visibleThreads": 3,
-      "max-lines": 195,
-      "max-lines-per-function": 33,
-      "max-lines-per-function registerComments": 152,
-      "max-params visibleThreads": 1,
-      "standard/one-main-export": 1,
-      "standard/short-names": 12,
-      "typescript/explicit-function-return-type": 12,
-      "typescript/no-non-null-assertion": 2,
-      "typescript/no-unnecessary-type-conversion": 2,
-      "typescript/prefer-nullish-coalescing": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-array-callback-reference": 1,
-      "unicorn/no-array-sort": 2,
-      "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 1
-    },
     "backend/lib/routes/dashboard.ts": {
       "complexity": 31,
       "max-lines-per-function": 61,
