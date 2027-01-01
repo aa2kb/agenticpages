@@ -1,0 +1,1 @@
+var e=`[--data-grid-surface:var(--frame-panel-bg)] [&_th[data-pinned]]:bg-(--data-grid-surface) [&_[data-pinned]]:bg-clip-border!`,t=`[&_td[data-pinned=start]]:shadow-none! [&_th[data-pinned=start]]:shadow-none!`,n=`[&_[data-slot=scroll-area-viewport]]:max-h-129`;export{n,t as r,e as t};

@@ -1,0 +1,1 @@
+function e(e,t=[]){return/^[a-z0-9-]{3,63}$/.test(e)?e.startsWith(`-`)||e.endsWith(`-`)||e.includes(`--`)?`Use single hyphens between letters or numbers.`:t.includes(e)?`This name is reserved. Choose another.`:null:`Use 3 to 63 letters, numbers or hyphens.`}export{e as t};

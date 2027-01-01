@@ -1,0 +1,1 @@
+import{t as e}from"./label-problem-DC535o_9.js";function t(t,n){if(!t||e(t))return null;let r=new URL(n).hostname;return{label:t,base:r,host:`${t}.${r}`}}export{t};
