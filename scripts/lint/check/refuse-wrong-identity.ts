@@ -1,10 +1,8 @@
-import { isPublicRepository } from "./is-public-repository.ts";
+import { findPublicName } from "./find-public-name.ts";
 import { publicIdentity } from "./public-identity.ts";
 import { runCommand } from "./run-command.ts";
 
 const { command, signature: ours } = publicIdentity;
-/** A fork has another owner, so its commits keep the name of the person who made them. */
-const ownAddress = /[/:]aa2kb\/(?<name>[^/]+?)(?:\.git)?\/?$/iu;
 const time = / \d+ [+-]\d{4}$/u;
 const keptAuthor =
   "The author comes from the command: leave out --author, and add --reset-author to --amend.";
@@ -22,9 +20,8 @@ async function readSignature(root: string, role: "AUTHOR" | "COMMITTER"): Promis
 
 /** Refuses a commit in a public repository that would show another name than ours. */
 export async function refuseWrongIdentity(root: string): Promise<void> {
-  const address = await runGit(root, ["ls-remote", "--get-url", "origin"]);
-  const name = ownAddress.exec(address)?.groups?.name?.toLowerCase() ?? "";
-  if (!isPublicRepository(name)) return;
+  const name = findPublicName(await runGit(root, ["ls-remote", "--get-url", "origin"]));
+  if (name === undefined) return;
   const author = await readSignature(root, "AUTHOR");
   const committer = await readSignature(root, "COMMITTER");
   if (author === ours && committer === ours) return;

@@ -1,0 +1,2 @@
+#!/bin/sh
+. scripts/lint/push/check.sh || exit 1
