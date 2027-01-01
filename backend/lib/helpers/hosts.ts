@@ -7,10 +7,7 @@ export type HostKind =
   | { kind: "site"; label: string }
   | { kind: "custom"; hostname: string };
 
-/** Lower-case hostname without port. */
-export function hostnameOf(request: Request): string {
-  return new URL(request.url).hostname.toLowerCase();
-}
+export { hostnameOf } from "./hostname-of";
 
 /**
  * Which part of the product a request is for, by exact hostname (docs/decisions/user-content-domain.md).
@@ -18,14 +15,14 @@ export function hostnameOf(request: Request): string {
  */
 export function classifyHost(hostname: string, env: Pick<Bindings, "BASE_DOMAIN">): HostKind {
   const base = env.BASE_DOMAIN.toLowerCase();
-  const h = hostname.toLowerCase();
-  if (h === base) return { kind: "apex" };
-  if (h === `app.${base}`) return { kind: "app" };
-  if (h === `www.${base}`) return { kind: "www" };
-  if (h.endsWith(`.${base}`)) {
-    const label = h.slice(0, -(base.length + 1));
+  const host = hostname.toLowerCase();
+  if (host === base) return { kind: "apex" };
+  if (host === `app.${base}`) return { kind: "app" };
+  if (host === `www.${base}`) return { kind: "www" };
+  if (host.endsWith(`.${base}`)) {
+    const label = host.slice(0, -(base.length + 1));
     if (!label.includes(".")) return { kind: "site", label };
-    return { kind: "custom", hostname: h };
+    return { kind: "custom", hostname: host };
   }
-  return { kind: "custom", hostname: h };
+  return { kind: "custom", hostname: host };
 }

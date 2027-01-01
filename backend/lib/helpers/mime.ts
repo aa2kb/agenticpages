@@ -1,3 +1,7 @@
+import { extensionOf } from "./extension-of";
+
+export { extensionOf } from "./extension-of";
+export { isHtml } from "./is-html";
 const TYPES: Record<string, string> = {
   html: "text/html; charset=utf-8",
   htm: "text/html; charset=utf-8",
@@ -44,14 +48,7 @@ const TYPES: Record<string, string> = {
   atom: "application/atom+xml",
 };
 
-export function extensionOf(path: string): string {
-  const base = path.split("/").pop() ?? "";
-  const dot = base.lastIndexOf(".");
-  return dot > 0 ? base.slice(dot + 1).toLowerCase() : "";
-}
-
+/** Select the response media type, falling back to binary for unknown extensions. */
 export function contentTypeFor(path: string): string {
   return TYPES[extensionOf(path)] ?? "application/octet-stream";
 }
-
-export const isHtml = (path: string): boolean => ["html", "htm"].includes(extensionOf(path));
