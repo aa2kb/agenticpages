@@ -211,16 +211,6 @@
       "typescript/no-unnecessary-type-assertion": 1,
       "typescript/strict-boolean-expressions": 1
     },
-    "backend/lib/services/directory-activity.ts": {
-      "complexity directoryActivity": 2,
-      "max-lines-per-function directoryActivity": 19,
-      "max-params directoryActivity": 1,
-      "no-magic-numbers": 3,
-      "standard/short-names": 3,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-non-null-assertion": 3,
-      "unicorn/no-await-expression-member": 1
-    },
     "backend/lib/services/domains.ts": {
       "complexity addDomain": 1,
       "complexity parseFqdn": 2,
@@ -260,19 +250,6 @@
       "typescript/no-non-null-assertion": 2,
       "typescript/prefer-optional-chain": 1,
       "unicorn/consistent-function-scoping": 1,
-      "unicorn/no-await-expression-member": 1
-    },
-    "backend/lib/services/page-metrics.ts": {
-      "complexity pageCounts": 8,
-      "max-lines-per-function pageCounts": 96,
-      "max-params pageCounts": 4,
-      "no-magic-numbers": 1,
-      "standard/clear-names": 1,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 2,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/new-for-builtins": 1,
       "unicorn/no-await-expression-member": 1
     },
     "backend/lib/services/saas.ts": {

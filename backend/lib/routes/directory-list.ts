@@ -115,7 +115,7 @@ export function registerDirectory(api: OpenAPIHono<AppEnv>): void {
     if (query.activity) {
       const scope = outPages.filter((p) => atLeast(p.role, "edit")).map((p) => p.id);
       const source = activitySource(ws);
-      const map = await directoryActivity(c.env.DB, ws.workspace.id, scope, source);
+      const map = await directoryActivity(c.env.DB, ws.workspace.id, { ids: scope, source });
       return c.json(
         {
           folder,

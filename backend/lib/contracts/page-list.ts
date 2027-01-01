@@ -170,3 +170,4 @@ export const getDashboard = defineOp({
     200: jsonResponse(getDashboardResponse200),
   },
 });
+export type MetricItem = z.infer<typeof metricItem>;

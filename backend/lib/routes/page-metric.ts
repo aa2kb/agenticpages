@@ -73,15 +73,13 @@ export function registerPageMetric(api: OpenAPIHono<AppEnv>): void {
       metric === "guests" || metric === "open-comments" ? allowed.map((r) => r.site.id) : editors;
     const items =
       ids.length > 0
-        ? await pageCounts(
-            c.env.DB,
-            ws.workspace,
+        ? await pageCounts(c.env.DB, ws.workspace, {
             metric,
             ids,
             editors,
             source,
-            c.get("user").email.toLowerCase(),
-          )
+            email: c.get("user").email.toLowerCase(),
+          })
         : [];
     return c.json({ source, items }, 200);
   });
