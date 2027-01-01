@@ -43,7 +43,10 @@ function registerSwitchWorkspace(api: OpenAPIHono<AppEnv>): void {
       .update(users)
       .set({ currentWorkspaceId: access.workspace.id })
       .where(eq(users.id, c.get("user").id));
-    return c.json({ workspace: workspaceView(access.workspace, access.role, true) }, 200);
+    return c.json(
+      { workspace: workspaceView(access.workspace, access.role, { current: true }) },
+      200,
+    );
   });
 }
 

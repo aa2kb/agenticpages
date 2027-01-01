@@ -78,15 +78,13 @@ function registerCreateFolder(api: OpenAPIHono<AppEnv>): void {
       .returning();
     const folderRow = requireRow(folderRowResult);
     if (!personal) {
-      await logActivity(
-        db,
-        ws.workspace.id,
-        user.email,
-        `created a ${body.kind}`,
-        body.kind,
-        folderRow.id,
-        folderRow.name,
-      );
+      await logActivity(db, ws.workspace.id, {
+        actorEmail: user.email,
+        action: `created a ${body.kind}`,
+        targetType: body.kind,
+        targetId: folderRow.id,
+        targetName: folderRow.name,
+      });
     }
     const ctx = await accessFor(c, ws);
     return c.json({ folder: await firstFolder(c, ctx, folderRow) }, 201);
@@ -145,15 +143,13 @@ function registerDeleteFolder(api: OpenAPIHono<AppEnv>): void {
     await db.update(sites).set({ folderId: folder.parentId }).where(inArray(sites.folderId, ids));
     await db.delete(folders).where(inArray(folders.id, ids));
     if (!folder.personal) {
-      await logActivity(
-        db,
-        folder.workspaceId,
-        c.get("user").email,
-        `deleted a ${folder.kind}`,
-        folder.kind,
-        folder.id,
-        folder.name,
-      );
+      await logActivity(db, folder.workspaceId, {
+        actorEmail: c.get("user").email,
+        action: `deleted a ${folder.kind}`,
+        targetType: folder.kind,
+        targetId: folder.id,
+        targetName: folder.name,
+      });
     }
     return c.json({ ok: true as const }, 200);
   });

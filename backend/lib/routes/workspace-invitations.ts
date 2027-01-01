@@ -111,15 +111,13 @@ function registerInviteMembers(api: OpenAPIHono<AppEnv>): void {
       const memberRow = requireRow(memberRowResult);
       out.push(memberView(memberRow, account));
       await sendInvite(c.env, db, { to: email, wsName: ws.name, from: user.email });
-      await logActivity(
-        db,
-        ws.id,
-        user.email,
-        `invited ${email} as ${role}`,
-        "member",
-        memberRow.id,
-        email,
-      );
+      await logActivity(db, ws.id, {
+        actorEmail: user.email,
+        action: `invited ${email} as ${role}`,
+        targetType: "member",
+        targetId: memberRow.id,
+        targetName: email,
+      });
     }
     return c.json({ members: out, skipped }, 201);
   });

@@ -353,17 +353,6 @@
       "standard/no-boolean-flags": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/services/workspaces.ts": {
-      "max-lines": 94,
-      "max-params logActivity": 4,
-      "max-params workspaceView": 1,
-      "standard/no-boolean-flags": 2,
-      "standard/one-main-export": 10,
-      "standard/short-names": 4,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/no-non-null-assertion": 3,
-      "unicorn/no-await-expression-member": 1
-    },
     "backend/middleware/01.hosts.ts": {
       "typescript/promise-function-async": 1,
       "unicorn/no-useless-undefined": 1

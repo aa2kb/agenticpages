@@ -91,15 +91,13 @@ async function reserveShare(
     throw conflict(`${email} already has access`, "already_shared");
   }
   if (row.id === id) {
-    await logActivity(
-      db,
-      site.workspaceId,
-      user.email,
-      `invited ${email} to a page (${role})`,
-      "page",
-      site.id,
-      site.name,
-    );
+    await logActivity(db, site.workspaceId, {
+      actorEmail: user.email,
+      action: `invited ${email} to a page (${role})`,
+      targetType: "page",
+      targetId: site.id,
+      targetName: site.name,
+    });
   }
 
   return row;

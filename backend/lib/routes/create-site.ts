@@ -94,7 +94,13 @@ export function registerCreateSite(api: OpenAPIHono<AppEnv>): void {
       .insert(versions)
       .values({ id: newId("vr"), siteId: id, version: 0, createdBy: user.id })
       .returning();
-    await logActivity(db, ws.workspace.id, user.email, "created a page", "page", id, site.name);
+    await logActivity(db, ws.workspace.id, {
+      actorEmail: user.email,
+      action: "created a page",
+      targetType: "page",
+      targetId: id,
+      targetName: site.name,
+    });
     return c.json(
       {
         site: {

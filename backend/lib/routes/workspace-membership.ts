@@ -60,16 +60,17 @@ function registerJoinWorkspace(api: OpenAPIHono<AppEnv>): void {
       });
     }
     await db.update(users).set({ currentWorkspaceId: workspace.id }).where(eq(users.id, user.id));
-    await logActivity(
-      db,
-      workspace.id,
-      user.email,
-      "joined with their work email",
-      "member",
-      user.id,
-      user.email,
+    await logActivity(db, workspace.id, {
+      actorEmail: user.email,
+      action: "joined with their work email",
+      targetType: "member",
+      targetId: user.id,
+      targetName: user.email,
+    });
+    return c.json(
+      { workspace: workspaceView(workspace, existing?.role ?? "member", { current: true }) },
+      200,
     );
-    return c.json({ workspace: workspaceView(workspace, existing?.role ?? "member", true) }, 200);
   });
 }
 
@@ -89,15 +90,13 @@ function registerLeaveWorkspace(api: OpenAPIHono<AppEnv>): void {
       const personal = await ensurePersonalWorkspace(db, user);
       await db.update(users).set({ currentWorkspaceId: personal.id }).where(eq(users.id, user.id));
     }
-    await logActivity(
-      db,
-      access.workspace.id,
-      user.email,
-      "left the workspace",
-      "member",
-      user.id,
-      user.email,
-    );
+    await logActivity(db, access.workspace.id, {
+      actorEmail: user.email,
+      action: "left the workspace",
+      targetType: "member",
+      targetId: user.id,
+      targetName: user.email,
+    });
     return c.json({ ok: true as const }, 200);
   });
 }

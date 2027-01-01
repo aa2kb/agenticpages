@@ -58,15 +58,13 @@ export function registerSiteAccess(api: OpenAPIHono<AppEnv>): void {
       .returning();
     const row = requireRow(rowResult);
     if (changed) {
-      await logActivity(
-        db,
-        site.workspaceId,
-        c.get("user").email,
-        `changed access to ${accessLevel}`,
-        "page",
-        site.id,
-        site.name,
-      );
+      await logActivity(db, site.workspaceId, {
+        actorEmail: c.get("user").email,
+        action: `changed access to ${accessLevel}`,
+        targetType: "page",
+        targetId: site.id,
+        targetName: site.name,
+      });
     }
     return c.json(
       {

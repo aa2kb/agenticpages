@@ -57,7 +57,11 @@ function registerSetDomain(api: OpenAPIHono<AppEnv>): void {
       .returning();
     const ws = requireRow(wsResult);
     return c.json(
-      { workspace: workspaceView(ws, access.role, ws.id === c.get("user").currentWorkspaceId) },
+      {
+        workspace: workspaceView(ws, access.role, {
+          current: ws.id === c.get("user").currentWorkspaceId,
+        }),
+      },
       200,
     );
   });
@@ -70,20 +74,14 @@ function registerVerifyDomain(api: OpenAPIHono<AppEnv>): void {
     if (!ws0.domain || !ws0.domainToken) throw badRequest("Set a domain first", "no_domain");
     const current = c.get("user").currentWorkspaceId === ws0.id;
     const verifiedMessage = `${ws0.domain} is verified.`;
-    if (ws0.domainVerifiedAt) {
+    const problem = ws0.domainVerifiedAt ? null : await domainCheck(ws0.domain, ws0.domainToken);
+    if (ws0.domainVerifiedAt || problem) {
       return c.json(
         {
-          workspace: workspaceView(ws0, access.role, current),
-          verified: true,
-          message: verifiedMessage,
+          workspace: workspaceView(ws0, access.role, { current }),
+          verified: Boolean(ws0.domainVerifiedAt),
+          message: problem ?? verifiedMessage,
         },
-        200,
-      );
-    }
-    const problem = await domainCheck(ws0.domain, ws0.domainToken);
-    if (problem) {
-      return c.json(
-        { workspace: workspaceView(ws0, access.role, current), verified: false, message: problem },
         200,
       );
     }
@@ -94,18 +92,16 @@ function registerVerifyDomain(api: OpenAPIHono<AppEnv>): void {
       .where(eq(workspaces.id, ws0.id))
       .returning();
     const ws = requireRow(wsResult);
-    await logActivity(
-      db,
-      ws0.id,
-      c.get("user").email,
-      "verified the domain",
-      "domain",
-      ws0.id,
-      ws0.domain,
-    );
+    await logActivity(db, ws0.id, {
+      actorEmail: c.get("user").email,
+      action: "verified the domain",
+      targetType: "domain",
+      targetId: ws0.id,
+      targetName: ws0.domain,
+    });
     return c.json(
       {
-        workspace: workspaceView(ws, access.role, current),
+        workspace: workspaceView(ws, access.role, { current }),
         verified: true,
         message: verifiedMessage,
       },
@@ -129,7 +125,11 @@ function registerRemoveDomain(api: OpenAPIHono<AppEnv>): void {
       .set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` })
       .where(eq(sites.workspaceId, ws.id));
     return c.json(
-      { workspace: workspaceView(ws, access.role, ws.id === c.get("user").currentWorkspaceId) },
+      {
+        workspace: workspaceView(ws, access.role, {
+          current: ws.id === c.get("user").currentWorkspaceId,
+        }),
+      },
       200,
     );
   });

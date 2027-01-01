@@ -16,15 +16,13 @@ import { currentVersion } from "./current-version";
 import { folderForWrite } from "./folder-for-write";
 
 async function logMove(c: Context<AppEnv>, site: Site): Promise<void> {
-  await logActivity(
-    c.get("db"),
-    site.workspaceId,
-    c.get("user").email,
-    "moved a page",
-    "page",
-    site.id,
-    site.name,
-  );
+  await logActivity(c.get("db"), site.workspaceId, {
+    actorEmail: c.get("user").email,
+    action: "moved a page",
+    targetType: "page",
+    targetId: site.id,
+    targetName: site.name,
+  });
 }
 function registerUpdateSite(api: OpenAPIHono<AppEnv>): void {
   api.openapi(updateSite, async (c) => {
@@ -74,15 +72,13 @@ export function registerSiteSettings(api: OpenAPIHono<AppEnv>): void {
   api.openapi(deleteSite, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
     await c.get("db").update(sites).set({ status: "deleted" }).where(eq(sites.id, site.id));
-    await logActivity(
-      c.get("db"),
-      site.workspaceId,
-      c.get("user").email,
-      "deleted a page",
-      "page",
-      site.id,
-      site.name,
-    );
+    await logActivity(c.get("db"), site.workspaceId, {
+      actorEmail: c.get("user").email,
+      action: "deleted a page",
+      targetType: "page",
+      targetId: site.id,
+      targetName: site.name,
+    });
     return c.json({ ok: true as const }, 200);
   });
 }

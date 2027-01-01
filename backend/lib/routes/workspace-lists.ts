@@ -41,12 +41,10 @@ function registerListWorkspaces(api: OpenAPIHono<AppEnv>): void {
     return c.json(
       {
         workspaces: rows.map((row) =>
-          workspaceView(
-            row.workspace,
-            row.member.role,
-            row.workspace.id === current,
-            memberCounts.get(row.workspace.id) ?? 1,
-          ),
+          workspaceView(row.workspace, row.member.role, {
+            current: row.workspace.id === current,
+            memberCount: memberCounts.get(row.workspace.id) ?? 1,
+          }),
         ),
       },
       200,

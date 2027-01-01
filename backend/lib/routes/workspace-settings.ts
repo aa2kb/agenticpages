@@ -51,8 +51,17 @@ function registerCreateWorkspace(api: OpenAPIHono<AppEnv>): void {
       joinedAt: new Date(),
     });
     await db.update(users).set({ currentWorkspaceId: ws.id }).where(eq(users.id, user.id));
-    await logActivity(db, ws.id, user.email, "created the workspace", "workspace", ws.id, ws.name);
-    return c.json({ workspace: workspaceView(ws, "owner", true, 1) }, 201);
+    await logActivity(db, ws.id, {
+      actorEmail: user.email,
+      action: "created the workspace",
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+    });
+    return c.json(
+      { workspace: workspaceView(ws, "owner", { current: true, memberCount: 1 }) },
+      201,
+    );
   });
 }
 
@@ -66,12 +75,10 @@ function registerGetWorkspace(api: OpenAPIHono<AppEnv>): void {
       .where(and(visibleMember, eq(workspaceMembers.workspaceId, access.workspace.id)));
     return c.json(
       {
-        workspace: workspaceView(
-          access.workspace,
-          access.role,
-          access.workspace.id === c.get("user").currentWorkspaceId,
-          totalCount,
-        ),
+        workspace: workspaceView(access.workspace, access.role, {
+          current: access.workspace.id === c.get("user").currentWorkspaceId,
+          memberCount: totalCount,
+        }),
       },
       200,
     );
@@ -95,17 +102,19 @@ function registerUpdateWorkspace(api: OpenAPIHono<AppEnv>): void {
         .set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` })
         .where(eq(sites.workspaceId, ws.id));
     }
-    await logActivity(
-      db,
-      ws.id,
-      c.get("user").email,
-      `changed settings (${Object.keys(body).join(", ")})`,
-      "workspace",
-      ws.id,
-      ws.name,
-    );
+    await logActivity(db, ws.id, {
+      actorEmail: c.get("user").email,
+      action: `changed settings (${Object.keys(body).join(", ")})`,
+      targetType: "workspace",
+      targetId: ws.id,
+      targetName: ws.name,
+    });
     return c.json(
-      { workspace: workspaceView(ws, access.role, ws.id === c.get("user").currentWorkspaceId) },
+      {
+        workspace: workspaceView(ws, access.role, {
+          current: ws.id === c.get("user").currentWorkspaceId,
+        }),
+      },
       200,
     );
   });

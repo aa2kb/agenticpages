@@ -38,15 +38,13 @@ function registerUpdateMember(api: OpenAPIHono<AppEnv>): void {
     const [account] = memberRow.userId
       ? await db.select().from(users).where(eq(users.id, memberRow.userId)).limit(1)
       : [];
-    await logActivity(
-      db,
-      access.workspace.id,
-      c.get("user").email,
-      `made ${memberRow.email} ${role === "admin" ? "an admin" : "a member"}`,
-      "member",
-      memberRow.id,
-      memberRow.email,
-    );
+    await logActivity(db, access.workspace.id, {
+      actorEmail: c.get("user").email,
+      action: `made ${memberRow.email} ${role === "admin" ? "an admin" : "a member"}`,
+      targetType: "member",
+      targetId: memberRow.id,
+      targetName: memberRow.email,
+    });
     return c.json({ member: memberView(row, account) }, 200);
   });
 }
@@ -78,17 +76,16 @@ function registerRemoveMember(api: OpenAPIHono<AppEnv>): void {
           and(eq(users.id, memberRow.userId), eq(users.currentWorkspaceId, access.workspace.id)),
         );
     }
-    await logActivity(
-      db,
-      access.workspace.id,
-      c.get("user").email,
-      memberRow.status === "invited"
-        ? `cancelled the invitation for ${memberRow.email}`
-        : `removed ${memberRow.email}`,
-      "member",
-      memberRow.id,
-      memberRow.email,
-    );
+    await logActivity(db, access.workspace.id, {
+      actorEmail: c.get("user").email,
+      action:
+        memberRow.status === "invited"
+          ? `cancelled the invitation for ${memberRow.email}`
+          : `removed ${memberRow.email}`,
+      targetType: "member",
+      targetId: memberRow.id,
+      targetName: memberRow.email,
+    });
     return c.json({ ok: true as const }, 200);
   });
 }

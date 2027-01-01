@@ -22,15 +22,13 @@ function registerArchive(api: OpenAPIHono<AppEnv>): void {
       .where(eq(sites.id, site.id))
       .returning();
     const row = requireRow(rowResult);
-    await logActivity(
-      c.get("db"),
-      site.workspaceId,
-      c.get("user").email,
-      "archived a page",
-      "page",
-      site.id,
-      site.name,
-    );
+    await logActivity(c.get("db"), site.workspaceId, {
+      actorEmail: c.get("user").email,
+      action: "archived a page",
+      targetType: "page",
+      targetId: site.id,
+      targetName: site.name,
+    });
     return c.json({ site: siteView(c.env, row, undefined, workspace?.workspaceSubdomain) }, 200);
   });
 }
@@ -47,15 +45,13 @@ export function registerSiteArchive(api: OpenAPIHono<AppEnv>): void {
       .where(eq(sites.id, site.id))
       .returning();
     const row = requireRow(rowResult);
-    await logActivity(
-      c.get("db"),
-      site.workspaceId,
-      c.get("user").email,
-      "restored a page",
-      "page",
-      site.id,
-      site.name,
-    );
+    await logActivity(c.get("db"), site.workspaceId, {
+      actorEmail: c.get("user").email,
+      action: "restored a page",
+      targetType: "page",
+      targetId: site.id,
+      targetName: site.name,
+    });
     return c.json({ site: siteView(c.env, row, undefined, workspace?.workspaceSubdomain) }, 200);
   });
 }

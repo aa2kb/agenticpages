@@ -72,15 +72,13 @@ function registerAddFolderMember(api: OpenAPIHono<AppEnv>): void {
       })
       .returning();
     const row = requireRow(rowResult);
-    await logActivity(
-      db,
-      folder.workspaceId,
-      c.get("user").email,
-      `shared a ${folder.kind} with ${email} (${role})`,
-      folder.kind,
-      folder.id,
-      folder.name,
-    );
+    await logActivity(db, folder.workspaceId, {
+      actorEmail: c.get("user").email,
+      action: `shared a ${folder.kind} with ${email} (${role})`,
+      targetType: folder.kind,
+      targetId: folder.id,
+      targetName: folder.name,
+    });
     const members = await folderMemberRows(db, folder.id);
     return c.json({ member: requireRow(members.find((x) => x.id === row.id)) }, 201);
   });
