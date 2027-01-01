@@ -60,7 +60,7 @@ const contents = Object.entries(pages).map(([name, content]) => {
 });
 
 /** Writes a file that is out of date, or only names it with --check. */
-function put(file: string, content: string): readonly string[] {
+function writeDocument(file: string, content: string): readonly string[] {
   const current = existsSync(file) ? readFileSync(file, "utf8") : null;
   if (current === content) return [];
   if (check) return [relative(coreDir, file)];
@@ -69,15 +69,20 @@ function put(file: string, content: string): readonly string[] {
 }
 
 if (!check) mkdirSync(mdxDir, { recursive: true });
-const stalePages = contents.flatMap(({ name, content }) => put(join(mdxDir, name), content));
+const stalePages = contents.flatMap(({ name, content }) =>
+  writeDocument(join(mdxDir, name), content),
+);
 
 // The endpoint table goes between the markers of the feature doc, when the doc and its markers exist.
 const doc = existsSync(featureDoc) ? readFileSync(featureDoc, "utf8") : "";
-const a = doc.indexOf(START);
-const b = doc.indexOf(END);
-const hasMarkers = a !== -1 && b > a;
+const startIndex = doc.indexOf(START);
+const endIndex = doc.indexOf(END);
+const hasMarkers = startIndex !== -1 && endIndex > startIndex;
 const staleTable = hasMarkers
-  ? put(featureDoc, `${doc.slice(0, a + START.length)}\n\n${table}\n\n${doc.slice(b)}`)
+  ? writeDocument(
+      featureDoc,
+      `${doc.slice(0, startIndex + START.length)}\n\n${table}\n\n${doc.slice(endIndex)}`,
+    )
   : [];
 if (!hasMarkers && existsSync(featureDoc)) {
   console.warn(`Skipped ${relative(coreDir, featureDoc)}: it has no ${START} ... ${END} markers.`);

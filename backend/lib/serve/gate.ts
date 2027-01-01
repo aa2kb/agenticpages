@@ -12,6 +12,7 @@ import { sha256Hex, timingSafeEqual } from "../helpers/hash";
 import { newId } from "../helpers/ids";
 import { isRecord } from "../helpers/is-record";
 import { logFailure } from "../helpers/log-failure";
+import { randomCode } from "../helpers/random-code";
 import { limits, rateLimit } from "../helpers/ratelimit";
 import { sendEmail } from "../services/email";
 import type { Bindings } from "../types";
@@ -35,15 +36,6 @@ const err = (status: number, code: string, message: string): Response =>
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
-/** 6 digits, uniform (no modulo bias). */
-function randomCode(): string {
-  const max = 4_294_967_296 - (4_294_967_296 % 1_000_000);
-  const buf = new Uint32Array(1);
-  do crypto.getRandomValues(buf);
-  while (buf[0]! >= max);
-  return String(buf[0]! % 1_000_000).padStart(6, "0");
-}
-
 const codeHash = (site: Site, email: string, code: string): Promise<string> =>
   sha256Hex(`${site.id}|${email}|${code}`);
 
@@ -66,8 +58,8 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
 
 type GateContext = { env: Bindings; db: Db; request: Request; site: Site };
 
-export async function handleGate(action: string, g: GateContext): Promise<Response> {
-  const { request, site, env } = g;
+export async function handleGate(action: string, gate: GateContext): Promise<Response> {
+  const { request, site, env } = gate;
   try {
     if (action === "info" && request.method === "GET") {
       const email = site.accessLevel === "public" ? null : await viewerEmail(env, request, site);
@@ -86,8 +78,8 @@ export async function handleGate(action: string, g: GateContext): Promise<Respon
     if (action === "logout") {
       return json({ ok: true }, 200, { "set-cookie": clearViewerCookie(request) });
     }
-    if (action === "send-code") return await sendCode(g);
-    if (action === "verify-code") return await verifyCode(g);
+    if (action === "send-code") return await sendCode(gate);
+    if (action === "verify-code") return await verifyCode(gate);
     return err(404, "not_found", "No such endpoint");
   } catch (error) {
     if (error instanceof HttpError) return err(error.status, error.code, error.message);

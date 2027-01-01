@@ -1,8 +1,7 @@
 {
   "problems": {
     ".github/assets/banner.ts": {
-      "no-magic-numbers": 26,
-      "standard/short-names": 4
+      "no-magic-numbers": 26
     },
     "backend/crons/clerk-catch-up.ts": {
       "typescript/promise-function-async": 1
@@ -15,14 +14,12 @@
     },
     "backend/db/import-snapshot.ts": {
       "no-console": 1,
-      "standard/clear-names": 1,
       "typescript/strict-boolean-expressions": 1
     },
     "backend/db/migrate.ts": {
       "complexity planFrom": 1,
       "no-console": 2,
       "node/no-process-env": 2,
-      "standard/clear-names": 1,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 2,
       "typescript/explicit-function-return-type": 2
@@ -32,16 +29,6 @@
     },
     "backend/lib/agent/skill.ts": {
       "max-lines-per-function buildSkill": 28
-    },
-    "backend/lib/app.ts": {
-      "max-lines-per-function createApi": 76,
-      "standard/documented-exports": 1,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/prefer-nullish-coalescing": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-await-expression-member": 1,
-      "unicorn/no-useless-undefined": 1
     },
     "backend/lib/brand/brand.ts": {
       "max-params svg": 1,
@@ -53,12 +40,10 @@
       "complexity handleConsoleRequest": 16,
       "max-lines-per-function handleConsoleRequest": 24,
       "standard/documented-exports": 2,
-      "standard/one-main-export": 1,
-      "standard/short-names": 2
+      "standard/one-main-export": 1
     },
     "backend/lib/handle.ts": {
-      "complexity handleRequest": 8,
-      "standard/short-names": 1
+      "complexity handleRequest": 8
     },
     "backend/lib/hosting/ownership.ts": {
       "no-magic-numbers": 1,
@@ -86,11 +71,9 @@
     "backend/lib/hosting/router.ts": {
       "complexity serve": 11,
       "import/no-anonymous-default-export": 1,
-      "standard/clear-names": 2,
       "standard/documented-exports": 4,
       "standard/one-main-export": 3,
-      "standard/short-names": 2,
-      "typescript/explicit-function-return-type": 2,
+      "standard/short-names": 1,
       "typescript/no-unnecessary-condition": 1,
       "typescript/promise-function-async": 1
     },
@@ -326,7 +309,6 @@
       "no-magic-numbers": 2,
       "standard/documented-exports": 6,
       "standard/one-main-export": 9,
-      "typescript/no-non-null-assertion": 1,
       "unicorn/no-await-expression-member": 1
     },
     "backend/lib/serve/analytics.ts": {
@@ -341,11 +323,9 @@
     "backend/lib/serve/gate.ts": {
       "complexity handleGate": 2,
       "complexity verifyCode": 3,
-      "no-magic-numbers": 5,
+      "no-magic-numbers": 1,
       "standard/documented-exports": 1,
-      "standard/short-names": 1,
       "typescript/no-base-to-string": 3,
-      "typescript/no-non-null-assertion": 2,
       "typescript/promise-function-async": 1,
       "unicorn/prefer-response-static-json": 1
     },
@@ -431,8 +411,7 @@
     },
     "backend/lib/serve/templates.ts": {
       "standard/documented-exports": 4,
-      "standard/one-main-export": 5,
-      "standard/short-names": 2
+      "standard/one-main-export": 5
     },
     "backend/lib/serve/viewer-shell.ts": {
       "no-magic-numbers": 2,
@@ -445,9 +424,7 @@
     },
     "backend/lib/services/analytics.ts": {
       "max-params weeklyAnalytics": 1,
-      "standard/one-main-export": 3,
-      "standard/short-names": 5,
-      "typescript/no-non-null-assertion": 1
+      "standard/one-main-export": 3
     },
     "backend/lib/services/clerk-sync.ts": {
       "complexity catchUp": 9,
@@ -516,7 +493,6 @@
       "standard/documented-exports": 3,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 2,
-      "typescript/explicit-function-return-type": 2,
       "typescript/promise-function-async": 1,
       "unicorn/prefer-code-point": 1
     },
@@ -572,9 +548,7 @@
       "no-empty-function": 1,
       "standard/documented-exports": 3,
       "standard/one-main-export": 4,
-      "standard/short-names": 2,
       "typescript/method-signature-style": 3,
-      "typescript/no-non-null-assertion": 1,
       "typescript/require-await": 2,
       "unicorn/consistent-function-scoping": 1
     },
@@ -588,8 +562,7 @@
       "max-params siteView": 1,
       "standard/documented-exports": 3,
       "standard/one-main-export": 2,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 2
+      "typescript/explicit-function-return-type": 1
     },
     "backend/lib/services/subdomains.ts": {
       "complexity updateAddress": 21,
@@ -598,7 +571,6 @@
       "max-params updateAddress": 2,
       "standard/documented-exports": 1,
       "standard/one-main-export": 3,
-      "typescript/explicit-function-return-type": 1,
       "unicorn/no-nested-ternary": 2
     },
     "backend/lib/services/transfer.ts": {
@@ -618,9 +590,6 @@
       "complexity syncUser": 6,
       "standard/documented-exports": 1,
       "standard/one-main-export": 3,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/no-non-null-assertion": 2,
       "unicorn/no-await-expression-member": 2
     },
     "backend/lib/services/versions.ts": {
@@ -629,7 +598,6 @@
       "standard/documented-exports": 1,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 3,
-      "typescript/no-non-null-assertion": 1,
       "unicorn/no-nested-ternary": 1
     },
     "backend/lib/services/workspaces.ts": {
@@ -676,8 +644,6 @@
     },
     "backend/scripts/db-diagram/mermaid.ts": {
       "standard/one-main-export": 2,
-      "standard/short-names": 1,
-      "typescript/no-non-null-assertion": 1,
       "unicorn/no-array-callback-reference": 1,
       "unicorn/no-array-sort": 1
     },
@@ -699,10 +665,6 @@
       "typescript/explicit-function-return-type": 1,
       "typescript/promise-function-async": 1
     },
-    "docs/scripts/gen-cli-docs.ts": {
-      "standard/clear-names": 1,
-      "standard/short-names": 2
-    },
     "scripts/check-no-paid-ui.sh": {
       "shellcheck/SC2221": 1,
       "shellcheck/SC2222": 1
@@ -715,18 +677,15 @@
     "scripts/check-workflows.ts": {
       "complexity": 1,
       "complexity jobProblems": 4,
-      "standard/clear-names": 1,
       "standard/documented-exports": 2,
       "standard/one-main-export": 3,
       "typescript/explicit-function-return-type": 6,
-      "typescript/no-non-null-assertion": 2,
       "typescript/prefer-optional-chain": 1,
       "unicorn/no-array-sort": 1
     },
     "scripts/vhs/demo-server.ts": {
       "complexity": 1,
       "no-empty-function": 2,
-      "standard/short-names": 3,
       "typescript/no-misused-promises": 1,
       "typescript/strict-void-return": 1
     }

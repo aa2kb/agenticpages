@@ -127,7 +127,17 @@ export function workspaceViewerUrl(
 }
 
 /** Only promote DNS + certificate coverage verified by operations for this workspace and suffix. */
-export function workspaceAddress(env: Bindings, site: Site, workspace: Workspace | null) {
+export function workspaceAddress(
+  env: Bindings,
+  site: Site,
+  workspace: Workspace | null,
+): {
+  siteSubdomain: string;
+  workspaceSubdomain: string | null;
+  workspaceSiteUrl: string | null;
+  workspaceSiteReady: boolean;
+  subdomainChangeAllowedAt: string | null;
+} {
   const workspaceSubdomain = workspace?.workspaceSubdomain ?? null;
   const siteSubdomain = site.siteSubdomain ?? site.subdomain;
   if (env.WORKSPACE_VIEWER === "1") {

@@ -13,7 +13,8 @@ export function tablesOf(schema: Record<string, unknown>): PgTable[] {
 /** Key markers for one column: PK, FK, UK. */
 function keysOf(table: PgTable, column: string): string[] {
   const cfg = getTableConfig(table);
-  const col = cfg.columns.find((c) => c.name === column)!;
+  const col = cfg.columns.find((c) => c.name === column);
+  if (!col) throw new Error(`Unknown column ${column}`);
   const composite = cfg.primaryKeys.some((pk) => pk.columns.some((c) => c.name === column));
   const fk = cfg.foreignKeys.some((f) => f.reference().columns.some((c) => c.name === column));
   const unique =
@@ -46,8 +47,8 @@ function entity(table: PgTable): string {
 function relations(tables: PgTable[]): Relation[] {
   return tables.flatMap((t) => {
     const cfg = getTableConfig(t);
-    return cfg.foreignKeys.map((f) => {
-      const ref = f.reference();
+    return cfg.foreignKeys.map((foreignKey) => {
+      const ref = foreignKey.reference();
       const column = ref.columns[0];
       return {
         from: getTableName(ref.foreignTable),

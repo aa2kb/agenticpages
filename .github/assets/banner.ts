@@ -56,8 +56,8 @@ const palettes = {
 type Palette = (typeof palettes)["light"];
 type Icon = (x: number, y: number, c: Palette) => string;
 
-const W = 1120;
-const H = 330;
+const WIDTH = 1120;
+const HEIGHT = 330;
 const mono = "ui-monospace,SFMono-Regular,Menlo,monospace";
 
 // Three ways in (agent over MCP, CLI, REST API), one publish step in the middle, three live sites out.
@@ -85,11 +85,11 @@ function flows(c: Palette): string {
   return rows
     .map((y, i) => {
       const yOut = rows[(i + 1) % rows.length] ?? y;
-      const d = flowPath(y, yOut);
+      const curve = flowPath(y, yOut);
       const delay = (-(i * DUR) / 3).toFixed(2);
       return `
-  <path d="${d}" stroke="${c.line}" stroke-width="3" fill="none"/>
-  <path class="packet" d="${d}" pathLength="100" stroke="${c.packet}" stroke-width="7" stroke-linecap="round" stroke-dasharray="4 96" fill="none" style="animation-delay:${delay}s"/>`;
+  <path d="${curve}" stroke="${c.line}" stroke-width="3" fill="none"/>
+  <path class="packet" d="${curve}" pathLength="100" stroke="${c.packet}" stroke-width="7" stroke-linecap="round" stroke-dasharray="4 96" fill="none" style="animation-delay:${delay}s"/>`;
     })
     .join("");
 }
@@ -130,23 +130,23 @@ const boxArt = (c: Palette, rx: number): string =>
 // The publish step: the brand box (a page and the dot that is the agent), circled by an orbit with a travelling node.
 function hubArt(c: Palette): string {
   const { x, y } = hub;
-  const S = 112;
+  const ICON_SIZE = 112;
   return `
   <circle cx="${x}" cy="${y}" r="77" fill="${c.bg}" stroke="${c.ring}" stroke-width="2" opacity=".18"/>
   <g class="orbit"><circle cx="${x}" cy="${y}" r="77" fill="none" stroke="${c.ring}" stroke-width="2" stroke-dasharray="2 10" opacity=".4"/><circle cx="${x}" cy="${y - 77}" r="7" fill="${c.bg}" stroke="${c.dot}" stroke-width="3"/></g>
-  <svg x="${x - S / 2}" y="${y - S / 2}" width="${S}" height="${S}" viewBox="0 0 512 512">${boxArt(c, 116)}</svg>`;
+  <svg x="${x - ICON_SIZE / 2}" y="${y - ICON_SIZE / 2}" width="${ICON_SIZE}" height="${ICON_SIZE}" viewBox="0 0 512 512">${boxArt(c, 116)}</svg>`;
 }
 
 function svg(c: Palette): string {
   // Logo: box and name on one line, 88 high.
   const logoH = 88;
   const logoW = Math.round((2764 / 512) * logoH);
-  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${W} ${H}" width="${W}" height="${H}" role="img" aria-labelledby="title desc">
+  return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${WIDTH} ${HEIGHT}" width="${WIDTH}" height="${HEIGHT}" role="img" aria-labelledby="title desc">
 <title id="title">AgenticPages</title><desc id="desc">Agents, the CLI and the API publish files through AgenticPages, which turns each publish into a live site.</desc>
 <defs>
  <pattern id="mesh" width="32" height="32" patternUnits="userSpaceOnUse"><path d="M32 0H0V32" stroke="${c.mesh}" stroke-width="1.2" fill="none"/></pattern>
  <linearGradient id="wash"><stop stop-color="${c.bg}"/><stop offset="1" stop-color="${c.bg}" stop-opacity=".15"/></linearGradient>
- <clipPath id="frame"><path d="M40 0H${W}V${H - 40}L${W - 40} ${H}H0V40Z"/></clipPath>
+ <clipPath id="frame"><path d="M40 0H${WIDTH}V${HEIGHT - 40}L${WIDTH - 40} ${HEIGHT}H0V40Z"/></clipPath>
 </defs>
 <style>
 @keyframes flow{to{stroke-dashoffset:-100}}
@@ -169,7 +169,7 @@ function svg(c: Palette): string {
 }
 </style>
 <g clip-path="url(#frame)">
-<rect width="${W}" height="${H}" fill="${c.bg}"/><rect class="mesh" x="-64" y="-64" width="${W + 96}" height="${H + 96}" fill="url(#mesh)" opacity="${c.meshOpacity}"/><rect width="${W}" height="${H}" fill="url(#wash)"/>
+<rect width="${WIDTH}" height="${HEIGHT}" fill="${c.bg}"/><rect class="mesh" x="-64" y="-64" width="${WIDTH + 96}" height="${HEIGHT + 96}" fill="url(#mesh)" opacity="${c.meshOpacity}"/><rect width="${WIDTH}" height="${HEIGHT}" fill="url(#wash)"/>
 <g class="logo"><svg x="52" y="84" width="${logoW}" height="${logoH}" viewBox="0 0 2764 512">${boxArt(c, 116)}<path fill="${c.ink}" d="${WORDMARK_PATH}"/></svg></g>
 <text class="tag" x="58" y="250" font-family="${mono}" font-size="22" letter-spacing="3" fill="${c.tag}">PUBLISH / VERSION / SHARE</text>
 ${flows(c)}

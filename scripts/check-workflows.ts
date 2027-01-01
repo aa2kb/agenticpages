@@ -53,16 +53,18 @@ export function jobProblems(text: string): JobProblem[] {
   let job: { name: string; line: number; keyIndent: number; keys: Map<string, string> } | undefined;
   const finish = () => {
     if (!job || !job.keys.has("runs-on")) return;
-    const add = (reason: string) => problems.push({ job: job!.name, line: job!.line, reason });
+    const currentJob = job;
+    const reportProblem = (reason: string) =>
+      problems.push({ job: currentJob.name, line: currentJob.line, reason });
     const value = job.keys.get("timeout-minutes");
-    if (value === undefined) add("has no timeout-minutes");
+    if (value === undefined) reportProblem("has no timeout-minutes");
     else if (!/^\d+(\.\d+)?$/.test(value) || Number(value) <= 0 || Number(value) > MAX_MINUTES) {
-      add(`sets timeout-minutes: ${value} (must be a number from 1 to ${MAX_MINUTES})`);
+      reportProblem(`sets timeout-minutes: ${value} (must be a number from 1 to ${MAX_MINUTES})`);
     }
     const runner = job.keys.get("runs-on") ?? "";
     const other = nonGitHubLabels(runner);
     if (runner === "" || other.length > 0) {
-      add(
+      reportProblem(
         `runs on ${other.join(", ") || "no runner"}, not a GitHub-hosted runner (use ubuntu-latest)`,
       );
     }

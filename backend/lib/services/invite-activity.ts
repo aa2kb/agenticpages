@@ -18,7 +18,7 @@ export async function startMessage(
   shareId: string,
   hash: string,
   detailed: boolean,
-) {
+): Promise<{ pixel: string | null; accepted: () => Promise<void> }> {
   const id = await messageId(hash);
   const key = detailed ? randomSecret() : null;
   const pixelHash = key ? await sha256Hex(key) : null;
@@ -26,12 +26,13 @@ export async function startMessage(
   return {
     pixel: key ? new URL(`/api/reader/open.gif?key=${key}`, c.env.APP_URL).href : null,
     // The mail provider may fetch the image before acknowledging the send.
-    accepted: () =>
-      c
+    accepted: async () => {
+      await c
         .get("db")
         .update(inviteMessages)
         .set({ sentAt: Date.now() })
-        .where(eq(inviteMessages.id, id)),
+        .where(eq(inviteMessages.id, id));
+    },
   };
 }
 
@@ -47,7 +48,7 @@ export async function recordLink(c: Context<AppEnv>, hash: string, now: number):
 
 // The same transparent GIF for unknown, expired, revoked, blocked and already seen keys.
 // No cookie or identity lookup, redirect, login token, email address or client metadata.
-export async function invitationImage(c: Context<AppEnv>) {
+export async function invitationImage(c: Context<AppEnv>): Promise<Response> {
   const key = c.req.query("key");
   if (
     !paused(c.env) &&

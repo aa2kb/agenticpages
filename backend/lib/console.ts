@@ -48,7 +48,7 @@ async function asset(env: Bindings, path: string, method: string): Promise<Respo
 
 function withHeaders(res: Response, headers: Record<string, string>): Response {
   const out = new Response(res.body, res);
-  for (const [k, v] of Object.entries(headers)) out.headers.set(k, v);
+  for (const [key, value] of Object.entries(headers)) out.headers.set(key, value);
   return out;
 }
 

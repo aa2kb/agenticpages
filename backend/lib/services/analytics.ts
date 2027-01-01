@@ -22,9 +22,9 @@ const ROW_LIMIT = 100_000;
 
 /** Monday (UTC) of the week `time` is in, as YYYY-MM-DD. */
 export function weekStartOf(time: number | Date): string {
-  const d = new Date(typeof time === "number" ? time : time.getTime());
-  const day = (d.getUTCDay() + 6) % 7; // Monday = 0
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day))
+  const date = new Date(typeof time === "number" ? time : time.getTime());
+  const day = (date.getUTCDay() + 6) % 7; // Monday = 0
+  return new Date(Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate() - day))
     .toISOString()
     .slice(0, 10);
 }
@@ -42,9 +42,11 @@ export type WeekRollup = {
 /** Groups per-visitor-per-day rows into weekly numbers. A "session" is one visitor on one day; a bounce is a one-page session. */
 export function rollupWeeks(rows: VisitorDay[]): WeekRollup[] {
   const groups = new Map<string, VisitorDay[]>();
-  for (const r of rows) {
-    const key = `${r.siteId}|${weekStartOf(Date.parse(`${r.day}T00:00:00Z`))}`;
-    (groups.get(key) ?? groups.set(key, []).get(key)!).push(r);
+  for (const row of rows) {
+    const key = `${row.siteId}|${weekStartOf(Date.parse(`${row.day}T00:00:00Z`))}`;
+    const group = groups.get(key);
+    if (group) group.push(row);
+    else groups.set(key, [row]);
   }
   return [...groups].map(([key, list]) => {
     const [siteId = "", weekStart = ""] = key.split("|");
@@ -110,32 +112,32 @@ export async function syncAnalytics(
   const known = new Set<string>();
   const ids = [...new Set(rollups.map((r) => r.siteId))];
   for (let i = 0; i < ids.length; i += 50) {
-    for (const s of await db
+    for (const site of await db
       .select({ id: sites.id })
       .from(sites)
       .where(inArray(sites.id, ids.slice(i, i + 50)))) {
-      known.add(s.id);
+      known.add(site.id);
     }
   }
   const syncedAt = new Date(now);
   const touched = new Set<string>();
-  for (const r of rollups) {
-    if (!known.has(r.siteId)) continue;
+  for (const row of rollups) {
+    if (!known.has(row.siteId)) continue;
     await db
       .insert(analyticsWeekly)
-      .values({ ...r, syncedAt })
+      .values({ ...row, syncedAt })
       .onConflictDoUpdate({
         target: [analyticsWeekly.siteId, analyticsWeekly.weekStart],
         set: {
-          visitors: r.visitors,
-          pageviews: r.pageviews,
-          sessions: r.sessions,
-          avgSessionDuration: r.avgSessionDuration,
-          bounceRate: r.bounceRate,
+          visitors: row.visitors,
+          pageviews: row.pageviews,
+          sessions: row.sessions,
+          avgSessionDuration: row.avgSessionDuration,
+          bounceRate: row.bounceRate,
           syncedAt,
         },
       });
-    touched.add(r.siteId);
+    touched.add(row.siteId);
   }
   for (const siteId of touched) await refreshSiteTotals(db, siteId, syncedAt);
   return {
@@ -201,14 +203,14 @@ export async function weeklyAnalytics(
     .where(and(eq(analyticsWeekly.siteId, site.id), gte(analyticsWeekly.weekStart, from)))
     .orderBy(asc(analyticsWeekly.weekStart));
   return {
-    weeks: rows.map((r) => ({
-      weekStart: r.weekStart,
-      visitors: r.visitors,
-      pageviews: r.pageviews,
-      sessions: r.sessions,
-      avgSessionDuration: Number(r.avgSessionDuration),
-      bounceRate: Number(r.bounceRate),
-      syncedAt: r.syncedAt.toISOString(),
+    weeks: rows.map((row) => ({
+      weekStart: row.weekStart,
+      visitors: row.visitors,
+      pageviews: row.pageviews,
+      sessions: row.sessions,
+      avgSessionDuration: Number(row.avgSessionDuration),
+      bounceRate: Number(row.bounceRate),
+      syncedAt: row.syncedAt.toISOString(),
     })),
     summary: {
       visitors: site.analyticsVisitors,

@@ -5,8 +5,8 @@
 
 import { BRAND_ACCENT, BRAND_INK, MARK, markBody } from "../brand/brand";
 
-export const escapeHtml = (s: string): string =>
-  s
+export const escapeHtml = (text: string): string =>
+  text
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
     .replaceAll(">", "&gt;")
@@ -111,10 +111,10 @@ const ERRORS: Record<
 export const errorStatus = (kind: ErrorKind): number => ERRORS[kind].status;
 
 export function errorPage(kind: ErrorKind, baseUrl: string): string {
-  const e = ERRORS[kind];
+  const details = ERRORS[kind];
   return pageLayout({
-    title: e.title,
-    body: `<h1>${e.heading}</h1><p>${e.message}</p>${MADE_WITH(baseUrl)}`,
+    title: details.title,
+    body: `<h1>${details.heading}</h1><p>${details.message}</p>${MADE_WITH(baseUrl)}`,
   });
 }
 

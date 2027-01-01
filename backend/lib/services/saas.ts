@@ -67,10 +67,11 @@ const SIM_STEPS: SaasState[] = [
 ];
 
 function simulated(): SaasClient {
-  const at = (id: string, step: number): SaasState => ({
-    ...SIM_STEPS[Math.min(step, SIM_STEPS.length - 1)]!,
-    id,
-  });
+  const at = (id: string, step: number): SaasState => {
+    const state = SIM_STEPS[Math.min(step, SIM_STEPS.length - 1)];
+    if (!state) throw new Error("Missing simulated hostname state");
+    return { ...state, id };
+  };
   return {
     async create() {
       return at(`sim_${randomId(16)}`, 0);
@@ -83,23 +84,23 @@ function simulated(): SaasClient {
   };
 }
 
-function fromCloudflare(h: CustomHostname): SaasState {
+function fromCloudflare(hostnameRecord: CustomHostname): SaasState {
   const records: DnsRecord[] = [];
-  const own = h.ownership_verification;
+  const own = hostnameRecord.ownership_verification;
   if (own?.name && own.value) records.push({ type: "TXT", name: own.name, value: own.value });
-  for (const v of h.ssl?.validation_records ?? []) {
-    if (v.txt_name && v.txt_value) {
-      records.push({ type: "TXT", name: v.txt_name, value: v.txt_value });
+  for (const validation of hostnameRecord.ssl?.validation_records ?? []) {
+    if (validation.txt_name && validation.txt_value) {
+      records.push({ type: "TXT", name: validation.txt_name, value: validation.txt_value });
     }
   }
   const errors = [
-    ...(h.verification_errors ?? []),
-    ...(h.ssl?.validation_errors ?? []).map((e) => e.message ?? "").filter(Boolean),
+    ...(hostnameRecord.verification_errors ?? []),
+    ...(hostnameRecord.ssl?.validation_errors ?? []).map((e) => e.message ?? "").filter(Boolean),
   ];
   return {
-    id: h.id,
-    hostnameStatus: h.status ?? "pending",
-    sslStatus: h.ssl?.status ?? "initializing",
+    id: hostnameRecord.id,
+    hostnameStatus: hostnameRecord.status ?? "pending",
+    sslStatus: hostnameRecord.ssl?.status ?? "initializing",
     records,
     errors,
   };

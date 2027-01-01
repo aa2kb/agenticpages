@@ -40,7 +40,7 @@ async function countApplied(client: Client): Promise<number> {
   return rows.length;
 }
 
-async function apply(client: Client, snapshot?: string): Promise<number> {
+async function applyMigrations(client: Client, snapshot?: string): Promise<number> {
   await client.query("SET LOCAL lock_timeout = '10s'");
   await client.query("SET LOCAL statement_timeout = '60s'");
   await client.query("SELECT pg_advisory_xact_lock(hashtext('agenticpages.migrations'))");
@@ -64,7 +64,7 @@ async function apply(client: Client, snapshot?: string): Promise<number> {
 export async function migrate(client: Client, snapshot?: string): Promise<number> {
   await client.query("BEGIN");
   try {
-    const count = await apply(client, snapshot);
+    const count = await applyMigrations(client, snapshot);
     await client.query("COMMIT");
     return count;
   } catch (error) {

@@ -6,6 +6,7 @@ import type { Db } from "../helpers/db";
 import { conflict, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 import { detectDefaultPage } from "../helpers/paths";
+import { requireRow } from "../helpers/require-row";
 
 export async function getVersion(db: Db, siteId: string, version: number): Promise<Version> {
   const [row] = await db
@@ -83,5 +84,5 @@ export async function ensureDefaultPage(db: Db, version: Version): Promise<Versi
     .set({ defaultPage: detected })
     .where(eq(versions.id, version.id))
     .returning();
-  return updated!;
+  return requireRow(updated);
 }

@@ -4,6 +4,7 @@ import { users } from "../../db/schema";
 import type { User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { newId } from "../helpers/ids";
+import { requireRow } from "../helpers/require-row";
 import type { Bindings } from "../types";
 import { revokeCredentials } from "./account-access";
 import { onSignIn } from "./workspaces";
@@ -27,7 +28,11 @@ export const adminEmails = (env: Pick<Bindings, "ADMIN_EMAILS">): string[] =>
 
 /** Called in a transaction by sign-in, verified events and the daily catch-up.
  * Lock the same row for profile changes, credential issuance and revocation. */
-export async function syncUser(tx: Db, env: Pick<Bindings, "ADMIN_EMAILS">, who: Identity) {
+export async function syncUser(
+  tx: Db,
+  env: Pick<Bindings, "ADMIN_EMAILS">,
+  who: Identity,
+): Promise<{ user: User; changed: boolean }> {
   const email = who.email.toLowerCase();
   const fields = {
     email,
@@ -39,7 +44,7 @@ export async function syncUser(tx: Db, env: Pick<Bindings, "ADMIN_EMAILS">, who:
     clerkUpdatedAt: who.updatedAt ?? null,
     ...(adminEmails(env).includes(email) ? { isAdmin: true } : {}),
   };
-  const lock = async () =>
+  const lock = async (): Promise<User | undefined> =>
     (await tx.select().from(users).where(eq(users.clerkId, who.clerkId)).for("update"))[0];
   let existing = await lock();
   if (!existing) {
@@ -58,9 +63,14 @@ export async function syncUser(tx: Db, env: Pick<Bindings, "ADMIN_EMAILS">, who:
   ) {
     return { user: existing, changed: false };
   }
-  const [user] = await tx.update(users).set(fields).where(eq(users.id, existing.id)).returning();
-  if (user!.banned) await revokeCredentials(tx, existing.id);
-  return { user: user!, changed: true };
+  const [userResult] = await tx
+    .update(users)
+    .set(fields)
+    .where(eq(users.id, existing.id))
+    .returning();
+  const user = requireRow(userResult);
+  if (user.banned) await revokeCredentials(tx, existing.id);
+  return { user, changed: true };
 }
 
 /** Invitations and personal workspaces are provisioned only during sign-in. */
@@ -77,17 +87,28 @@ export async function upsertUser(
   });
 }
 
-const reload = async (db: Db, id: string) =>
+const reload = async (db: Db, id: string): Promise<User | undefined> =>
   (await db.select().from(users).where(eq(users.id, id)).limit(1))[0];
 
 /** Public shape of a user. */
-export const userView = (u: User) => ({
-  id: u.id,
-  email: u.email,
-  firstName: u.firstName,
-  lastName: u.lastName,
-  profileImageUrl: u.profileImageUrl,
-  isAdmin: u.isAdmin,
-  currentWorkspaceId: u.currentWorkspaceId,
-  createdAt: u.createdAt.toISOString(),
+export const userView = (
+  account: User,
+): {
+  id: string;
+  email: string;
+  firstName: string | null;
+  lastName: string | null;
+  profileImageUrl: string | null;
+  isAdmin: boolean;
+  currentWorkspaceId: string | null;
+  createdAt: string;
+} => ({
+  id: account.id,
+  email: account.email,
+  firstName: account.firstName,
+  lastName: account.lastName,
+  profileImageUrl: account.profileImageUrl,
+  isAdmin: account.isAdmin,
+  currentWorkspaceId: account.currentWorkspaceId,
+  createdAt: account.createdAt.toISOString(),
 });

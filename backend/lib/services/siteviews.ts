@@ -115,16 +115,29 @@ export const SiteSchema = z
   })
   .openapi("Site");
 
-export const versionView = (v: Version, activeVersion: number | null) => ({
-  id: v.id,
-  siteId: v.siteId,
-  version: v.version,
-  defaultPage: v.defaultPage,
-  fileCount: v.fileCount,
-  totalSize: v.totalSize,
-  active: v.version === activeVersion,
-  createdBy: v.createdBy,
-  createdAt: v.createdAt.toISOString(),
+export const versionView = (
+  version: Version,
+  activeVersion: number | null,
+): {
+  id: string;
+  siteId: string;
+  version: number;
+  defaultPage: string | null;
+  fileCount: number;
+  totalSize: number;
+  active: boolean;
+  createdBy: string;
+  createdAt: string;
+} => ({
+  id: version.id,
+  siteId: version.siteId,
+  version: version.version,
+  defaultPage: version.defaultPage,
+  fileCount: version.fileCount,
+  totalSize: version.totalSize,
+  active: version.version === activeVersion,
+  createdBy: version.createdBy,
+  createdAt: version.createdAt.toISOString(),
 });
 
 export function viewerUrl(

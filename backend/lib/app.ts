@@ -21,7 +21,7 @@ import { limitJsonBody } from "./middleware/limit-json-body";
 import { traceRequest } from "./middleware/trace-request";
 import { completeDocument } from "./openapi/complete-document";
 import { registerRoutes } from "./routes";
-import type { AppEnv } from "./types";
+import type { AppEnv, Variables } from "./types";
 
 /** The API's version (OpenAPI `info.version`). Breaking changes get a new major version and a new path. */
 export const API_VERSION = "1.0.0";
@@ -63,23 +63,8 @@ const healthOp = defineOp({
   },
 });
 
-export function createApi(): OpenAPIHono<AppEnv> {
-  const api = new OpenAPIHono<AppEnv>({
-    defaultHook: (result, c) => {
-      if (result.success) return undefined;
-      const details = result.error.issues
-        .slice(0, 50)
-        .map((i) => ({ path: i.path.map(String).join(".") || "request", message: i.message }));
-      const first = details[0];
-      return c.json(
-        apiError("invalid_request", `${first?.path ?? "request"}: ${first?.message ?? "invalid"}`, {
-          details,
-        }),
-        400,
-      );
-    },
-  });
-
+const MAX_ISSUES = 50;
+function installApiMiddleware(api: OpenAPIHono<AppEnv>): void {
   api.use("*", traceRequest);
   api.use("/api/*", apiCors);
   api.use("/api/*", async (c, next) => {
@@ -109,25 +94,31 @@ export function createApi(): OpenAPIHono<AppEnv> {
   api.use("/api/*", requireUser);
   // A generous limit per API key or console session, across every endpoint.
   api.use("/api/*", async (c: Context<AppEnv>, next) => {
-    const user = c.get("user");
+    // Public routes can reach this point without a session.
+    const requestVariables: Partial<Variables> = c.var;
+    const user = requestVariables.user;
     if (user && c.req.method !== "OPTIONS") {
-      const who = c.get("apiKey") ? `k:${c.get("apiKey")!.id}` : `u:${user.id}`;
+      const apiKey = c.get("apiKey");
+      const who = apiKey ? `k:${apiKey.id}` : `u:${user.id}`;
       await limitRequest(c, `api:${who}`, limits.api);
     }
     await next();
   });
   api.use("/api/*", idempotency);
-
+}
+function registerHealth(api: OpenAPIHono<AppEnv>): void {
   api.openapi(healthOp, async (c) => {
     c.header("X-AP-Read-Only", paused(c.env) ? "1" : "0");
     c.header("Cache-Control", "no-store");
     let database = false;
     try {
-      database = (await c.env.DB.query("SELECT 1 AS ok FROM users LIMIT 0")).rowCount === 0;
+      const result = await c.env.DB.query("SELECT 1 AS ok FROM users LIMIT 0");
+      database = result.rowCount === 0;
     } catch (error) {
       logFailure("health.database")(error);
     }
-    const version = c.env.GIT_SHA?.trim() || API_VERSION;
+    const revision = c.env.GIT_SHA?.trim() ?? "";
+    const version = revision.length > 0 ? revision : API_VERSION;
     return database
       ? c.json({ status: "ok" as const, database: true, version, apiVersion: API_VERSION }, 200)
       : c.json(
@@ -140,9 +131,8 @@ export function createApi(): OpenAPIHono<AppEnv> {
           503,
         );
   });
-
-  registerRoutes(api);
-
+}
+function registerApiDocs(api: OpenAPIHono<AppEnv>): void {
   api.get("/api/openapi.json", (c) => {
     const base = c.env.PUBLIC_URL.replace(/\/$/, "");
     const doc = api.getOpenAPI31Document({
@@ -178,7 +168,8 @@ export function createApi(): OpenAPIHono<AppEnv> {
     scheme: "bearer",
     description: "Service token for scheduled jobs.",
   });
-
+}
+function installApiErrors(api: OpenAPIHono<AppEnv>): void {
   api.notFound((c) => {
     if (!c.req.path.startsWith("/api/")) return c.body(null, 404, { [FALLTHROUGH_HEADER]: "1" });
     const allow = listAllowedMethods(listOperations(api), c.req.path);
@@ -195,5 +186,31 @@ export function createApi(): OpenAPIHono<AppEnv> {
     return c.json(apiError("not_found", "No such endpoint"), 404);
   });
   api.onError(errorResponse);
+}
+
+/** Build the API with request checks, route handlers and its public specification. */
+export function createApi(): OpenAPIHono<AppEnv> {
+  const api = new OpenAPIHono<AppEnv>({
+    defaultHook: (result, c) => {
+      if (result.success) return;
+      const details = result.error.issues
+        .slice(0, MAX_ISSUES)
+        .map((i) => ({ path: i.path.map(String).join(".") || "request", message: i.message }));
+      const first = details[0];
+      return c.json(
+        apiError("invalid_request", `${first?.path ?? "request"}: ${first?.message ?? "invalid"}`, {
+          details,
+        }),
+        400,
+      );
+    },
+  });
+
+  installApiMiddleware(api);
+  registerHealth(api);
+  registerRoutes(api);
+
+  registerApiDocs(api);
+  installApiErrors(api);
   return api;
 }

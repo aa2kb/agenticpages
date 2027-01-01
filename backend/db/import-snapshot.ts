@@ -36,7 +36,7 @@ function checksum(rows: readonly unknown[][]): string {
 }
 
 /** Replaces each cell of one column type, where it has a value. */
-function convert(
+function convertValue(
   rows: unknown[][],
   cells: { schema: Column[]; type: string; change: (cell: unknown) => unknown },
 ): void {
@@ -129,7 +129,7 @@ async function copyTable({ client, snapshot }: Source, source: Table): Promise<M
       values,
     );
   }
-  convert(rows, { schema, type: "jsonb", change: parsed });
+  convertValue(rows, { schema, type: "jsonb", change: parsed });
   return { ...source, count: rows.length, digest: checksum(rows) };
 }
 
@@ -154,7 +154,7 @@ async function verifyTable(client: Client, manifest: Manifest): Promise<void> {
     text: `SELECT ${fields} FROM public.${quoted(table)}`,
     rowMode: "array",
   });
-  convert(rows, { schema, type: "bigint", change: safeInteger });
+  convertValue(rows, { schema, type: "bigint", change: safeInteger });
   assert.equal(rows.length, count);
   assert.equal(checksum(rows), digest);
 }

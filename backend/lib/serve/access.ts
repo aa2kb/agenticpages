@@ -40,7 +40,8 @@ export async function viewerCookie(
   inviteSession?: string,
 ): Promise<string> {
   const https = isHttps(request);
-  const token = await signToken(env.TOKEN_ENCRYPTION_KEY!, {
+  if (!env.TOKEN_ENCRYPTION_KEY) throw new Error("Viewer signing is unavailable");
+  const token = await signToken(env.TOKEN_ENCRYPTION_KEY, {
     t: "viewer",
     challenge,
     inviteSession,

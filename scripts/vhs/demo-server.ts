@@ -20,12 +20,12 @@ if (!port || !keyFile) throw new Error("usage: demo-server <port> <key-file>");
 
 const local = `http://127.0.0.1:${port}`;
 // Site addresses print as <site>.agenticpages.dev; uploads go to this local server (presigned URLs use APP_URL).
-const h = makeHarness({
+const harness = makeHarness({
   BASE_DOMAIN: "agenticpages.dev",
   PUBLIC_URL: "https://agenticpages.dev",
   APP_URL: local,
 });
-const { key } = await h.user("demo@example.com");
+const { key } = await harness.user("demo@example.com");
 writeFileSync(keyFile, key, { mode: 0o600 });
 
 const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
@@ -36,7 +36,9 @@ createServer(async (req, res) => {
     const body =
       sent.length > 0 && req.method !== "GET" && req.method !== "HEAD" ? sent : undefined;
     const headers = new Headers();
-    for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
+    for (const [headerName, headerValue] of Object.entries(req.headers)) {
+      if (typeof headerValue === "string") headers.set(headerName, headerValue);
+    }
     headers.delete("host");
     // Every call is answered as the app host, exactly as production routes the API.
     const request = new Request(`https://app.agenticpages.dev${req.url ?? "/"}`, {
@@ -45,7 +47,8 @@ createServer(async (req, res) => {
       ...(body && { body }),
     });
     const out =
-      (await handleRequest(request, h.env, ctx)) ?? new Response("not found", { status: 404 });
+      (await handleRequest(request, harness.env, ctx)) ??
+      new Response("not found", { status: 404 });
     res.writeHead(out.status, Object.fromEntries(out.headers));
     res.end(new Uint8Array(await out.arrayBuffer()));
   } catch (error) {
