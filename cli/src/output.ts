@@ -55,7 +55,7 @@ export function makeOut(io: Io, opts: { json: boolean; color: boolean; quiet?: b
   };
 }
 
-// eslint-disable-next-line no-control-regex -- strips the colour codes this file adds
+// oxlint-disable-next-line no-control-regex -- strips the colour codes this file adds
 const ANSI = /\u001b\[[0-9;]*m/g;
 const width = (s: string) => s.replace(ANSI, "").length;
 

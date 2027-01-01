@@ -113,6 +113,7 @@ describe("error contract", () => {
     const { key } = await h.user();
     const r = await h.call("POST", "/api/sites", { key, body: '{"name": ', headers: { "content-type": "application/json" } });
     expectError(r, 400, "invalid_json");
+    expect((await h.call("GET", "/api/sites", { key })).data.sites).toEqual([]);
   });
 
   it("gives 413 payload_too_large above the body cap, by header or by stream", async () => {
@@ -305,6 +306,7 @@ describe("input limits", () => {
     }
     const site = (await h.call("POST", "/api/sites", { key, json: { name: "Fine" } })).data.site;
     for (const name of ["www", "taken-by-dns"]) expectError(await h.call("POST", `/api/sites/${site.id}/domains`, { key, json: { name } }), 400, "invalid_domain");
+    expect((await h.call("GET", "/api/sites", { key })).data.sites.map((s: { id: string }) => s.id)).toEqual([site.id]);
   });
 
   it("lowercases and checks share emails, and caps shares per site", async () => {
@@ -431,6 +433,7 @@ describe("idempotency", () => {
     const h = makeHarness();
     const { key } = await h.user();
     expectError(await h.call("POST", "/api/sites", { key, json: {}, headers: { "idempotency-key": "x".repeat(256) } }), 400, "invalid_idempotency_key");
+    expect((await h.call("GET", "/api/sites", { key })).data.sites).toEqual([]);
   });
 });
 

@@ -2,7 +2,7 @@ import { transaction } from "../helpers/db";
 import { publishBuild } from "../hosting/publish";
 import { and, desc, eq } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { files, sites, versions } from "../../db/schema";
+import { files, versions } from "../../db/schema";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { conflict, notFound } from "../helpers/errors";
 import { OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";

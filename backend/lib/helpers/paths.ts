@@ -14,7 +14,7 @@ export const MAX_SEGMENT_LENGTH = 255;
 export function normalizePath(input: string): string {
   let p = input.replaceAll("\\", "/").replace(/^\.\/+/, "").replace(/^\/+/, "");
   if (!p || p.length > MAX_PATH_LENGTH) throw badRequest("File path is empty or too long");
-  // eslint-disable-next-line no-control-regex
+  // oxlint-disable-next-line no-control-regex -- finds control characters in file paths on purpose
   if (/[\u0000-\u001f\u007f]/.test(p)) throw badRequest("File path has control characters");
   const parts = p.split("/");
   if (parts.some((s) => s === "" || s === "." || s === "..")) throw badRequest("File path can't contain empty, '.' or '..' parts");
