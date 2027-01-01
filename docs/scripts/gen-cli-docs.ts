@@ -26,7 +26,8 @@ const END = "<!-- cli-parity:end -->";
 const entry = `
   import { createApi } from "./lib/app";
   import { listOperations } from "./lib/helpers/list-operations";
-  import { renderReference, renderParityTable } from "../cli/src/reference";
+  import { renderReference } from "../cli/src/reference";
+  import { renderParityTable } from "../cli/src/reference/parity-table";
   export const pages = renderReference();
   export const table = renderParityTable(listOperations(createApi()));
 `;

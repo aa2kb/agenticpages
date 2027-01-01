@@ -1225,21 +1225,6 @@
       "typescript/strict-boolean-expressions": 2,
       "unicorn/no-nested-ternary": 1
     },
-    "cli/src/completion.ts": {
-      "complexity fish": 3,
-      "max-depth": 3,
-      "max-lines": 28,
-      "max-lines-per-function fish": 17,
-      "max-lines-per-function zsh": 16,
-      "no-magic-numbers": 2,
-      "standard/documented-exports": 1,
-      "standard/short-names": 7,
-      "typescript/explicit-function-return-type": 8,
-      "typescript/no-non-null-assertion": 2,
-      "unicorn/no-array-callback-reference": 2,
-      "unicorn/no-nested-ternary": 1,
-      "unicorn/prefer-spread": 3
-    },
     "cli/src/config.ts": {
       "max-params saveKey": 1,
       "no-magic-numbers": 1,
@@ -1314,17 +1299,6 @@
       "typescript/use-unknown-in-catch-callback-variable": 1,
       "unicorn/no-array-sort": 1,
       "unicorn/no-await-expression-member": 3,
-      "unicorn/no-nested-ternary": 1
-    },
-    "cli/src/reference.ts": {
-      "complexity pageOf": 1,
-      "max-lines": 70,
-      "max-lines-per-function indexPage": 16,
-      "standard/one-main-export": 3,
-      "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 1,
-      "unicorn/no-array-callback-reference": 1,
       "unicorn/no-nested-ternary": 1
     },
     "cli/src/run.ts": {

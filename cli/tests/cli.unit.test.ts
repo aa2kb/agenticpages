@@ -23,7 +23,8 @@ import {
   pool,
 } from "../src/files";
 import { bytes, details, makeStyle, table } from "../src/output";
-import { PAGES, pageOf } from "../src/reference";
+import { pageOf } from "../src/reference/page-of";
+import { PAGES } from "../src/reference/pages";
 import { UsageError } from "../src/types";
 import type { FlagSpec } from "../src/types";
 
