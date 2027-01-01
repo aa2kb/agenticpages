@@ -27,12 +27,6 @@
       "standard/one-main-export": 2,
       "typescript/explicit-function-return-type": 2
     },
-    "backend/db/schema.ts": {
-      "max-lines": 568,
-      "typescript/explicit-function-return-type": 3,
-      "typescript/no-unnecessary-type-conversion": 2,
-      "unicorn/prefer-native-coercion-functions": 1
-    },
     "backend/lib/agent/llms.ts": {
       "max-lines-per-function buildLlmsTxt": 2
     },

@@ -4,7 +4,7 @@
     "./.void/tsconfig.json",
     "../scripts/lint/tsconfig.strict.json"
   ],
-  "compilerOptions": { "types": ["void/env"], "jsx": "react-jsx" },
+  "compilerOptions": { "allowImportingTsExtensions":true, "types": ["void/env"], "jsx": "react-jsx" },
   "include": [
     "lib",
     "middleware",
