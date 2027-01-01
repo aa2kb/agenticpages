@@ -13,7 +13,7 @@ async function checkCollection({ h: harness, enable, send, view, click }: Setup)
   expect(html).toContain("measure.js");
   view.file = /data-file="([^"]+)"/.exec(html)?.[1];
   expect(view.file).toMatch(/.+/);
-  expect((await fetchHost(harness, host, "/", { headers: { dnt: "1" } })).text).not.toContain(
+  expect((await fetchHost(harness, host, { path: "/", headers: { dnt: "1" } })).text).not.toContain(
     "measure.js",
   );
   expect((await send(view, "", { headers: { "sec-gpc": "1" } })).status).toBe(403);

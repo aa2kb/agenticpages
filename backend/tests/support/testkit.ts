@@ -120,14 +120,15 @@ export async function seedSite(
 export async function addDomain(
   harness: ServeHarness | Harness,
   siteId: string,
-  hostname: string,
   settings: {
+    hostname: string;
     sslStatus?: "active" | "pending";
     dnsStatus?: "active" | "pending";
     approvalStatus?: "approved" | "pending_approval";
     deletedByUser?: boolean;
-  } = {},
+  },
 ): Promise<void> {
+  const { hostname } = settings;
   const parts = hostname.split(".");
   await harness.db.insert(domains).values({
     id: newId("dm"),
@@ -149,10 +150,9 @@ export type Fetched = { status: number; headers: Headers; text: string; res: Res
 export async function fetchHost(
   harness: ServeHarness | Harness,
   host: string,
-  path = "/",
-  init: RequestInit & { https?: boolean } = {},
+  init: RequestInit & { path?: string; https?: boolean } = {},
 ): Promise<Fetched> {
-  const { https = true, ...rest } = init;
+  const { path = "/", https = true, ...rest } = init;
   const waits: Promise<unknown>[] = [];
   const ctx = {
     waitUntil: (p: Promise<unknown>) => void waits.push(p),

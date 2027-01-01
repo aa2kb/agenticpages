@@ -50,7 +50,7 @@ it("shows what would change without changing anything", async () => {
     output.versions,
   );
   expect(versions.versions.map((v) => v.version)).toEqual([1, 0]);
-  expect((await fetchHost(server, "dry.agenticpages.test", "/")).text).toContain("1");
+  expect((await fetchHost(server, "dry.agenticpages.test", { path: "/" })).text).toContain("1");
 
   await checkOffline(cli, dir, key);
 });
@@ -77,7 +77,7 @@ it("leaves out what .agenticpagesignore lists", async () => {
   expect(paths).toHaveLength(3);
   expect(paths).toEqual(expect.arrayContaining(["docs/secret.txt", "index.html", "keep.log"]));
   expect(
-    (await fetchHost(server, "ignored.agenticpages.test", "/.agenticpagesignore")).status,
+    (await fetchHost(server, "ignored.agenticpages.test", { path: "/.agenticpagesignore" })).status,
   ).toBe(404);
 });
 

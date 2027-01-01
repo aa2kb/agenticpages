@@ -46,13 +46,17 @@ it.each(["domain", "workspace"] as const)(
     const allowed = await view(visitor.key);
     expect(allowed.field("access")).toBe("allow");
     const url = new URL(allowed.field("frameUrl"));
-    const grant = await fetchHost(harness, source, url.pathname + url.search, { headers: frame });
+    const grant = await fetchHost(harness, source, {
+      path: url.pathname + url.search,
+      headers: frame,
+    });
     expect(grant.status).toBe(303);
     const cookie = grant.headers.get("set-cookie")!.split(";")[0]!;
     const readResource = (): Promise<Fetched> =>
-      fetchHost(harness, source, "/nested/", { headers: { ...frame, cookie } });
+      fetchHost(harness, source, { path: "/nested/", headers: { ...frame, cookie } });
     const image = (): Promise<Fetched> =>
-      fetchHost(harness, source, "/img/photo.png", {
+      fetchHost(harness, source, {
+        path: "/img/photo.png",
         headers: {
           "sec-fetch-dest": "image",
           "sec-fetch-mode": "no-cors",
@@ -63,7 +67,7 @@ it.each(["domain", "workspace"] as const)(
     expect((await readResource()).text).toContain("inner");
     expect((await image()).text).toBe("bytes");
     expect(
-      (await fetchHost(harness, source, "/nested/", { headers: { ...top, cookie } })).status,
+      (await fetchHost(harness, source, { path: "/nested/", headers: { ...top, cookie } })).status,
     ).toBe(404);
     if (accessLevel === "workspace") {
       await harness.db.delete(workspaceMembers).where(eq(workspaceMembers.id, "test-member"));

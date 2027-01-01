@@ -13,7 +13,7 @@ it("keeps the platform address until the approved custom domain has active DNS a
     (await harness.get(`/api/sites/${site.id}`, { key: owner.key })).field("site");
   const base = "https://acme.agenticpages.test";
   expect(await readResource()).toMatchObject({ activeDomainUrl: base, hasHomePage: true });
-  await addDomain(harness, site.id, "docs.example.org", { sslStatus: "pending" });
+  await addDomain(harness, site.id, { hostname: "docs.example.org", sslStatus: "pending" });
   const updateSettings = async (change: Partial<typeof domains.$inferInsert>): Promise<void> => {
     await harness.db.update(domains).set(change).where(eq(domains.siteId, site.id));
   };

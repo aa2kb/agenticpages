@@ -9,7 +9,8 @@ export const postAction = (
   { action, extra = {} }: { action: string; extra?: Record<string, string> },
   json: unknown,
 ): Promise<Fetched> =>
-  fetchHost(harness, HOST, `/__ap/gate/${action}`, {
+  fetchHost(harness, HOST, {
+    path: `/__ap/gate/${action}`,
     method: "POST",
     body: JSON.stringify(json),
     headers: {

@@ -34,12 +34,12 @@ it("lets admins list and read other Personal Drives without granting writes", as
   const view = (await cli(["pages", "open", site.subdomain, "--json"], owner)).json(output.view);
   expect(view).toMatchObject({ access: "allow", role: "view" });
   const url = new URL(view.frameUrl);
-  const frame = await fetchHost(server, url.hostname, url.pathname + url.search);
+  const frame = await fetchHost(server, url.hostname, { path: url.pathname + url.search });
   expect(frame.status).toBe(302);
   const cookie = frame.headers.get("set-cookie")?.split(";")[0] ?? "";
-  expect((await fetchHost(server, url.hostname, "/", { headers: { cookie } })).text).toContain(
-    "Members only draft",
-  );
+  expect(
+    (await fetchHost(server, url.hostname, { path: "/", headers: { cookie } })).text,
+  ).toContain("Members only draft");
   for (const args of [
     ["folders", "rename", site.folderId, "New"],
     ["sites", "update", site.id, "--name", "New"],

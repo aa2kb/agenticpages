@@ -38,7 +38,8 @@ it("1. no user-host response carries Set-Cookie", async () => {
     [harness, "/"],
     [harness, "/__ap/gate/info"],
   ] as const) {
-    const response = await fetchHost(target, HOST, path, {
+    const response = await fetchHost(target, HOST, {
+      path,
       headers: { cookie: "__Host-ap_session=x", accept: "text/html" },
     });
     expect(response.headers.get("set-cookie"), path).toBeNull();
@@ -112,7 +113,7 @@ it("5. reserved names are never served as sites", async () => {
   const harness = makeServeHarness();
   await seedSite(harness, { subdomain: "app2" });
   for (const label of ["www2x", "login", "admin", "api", "mail", "docs"]) {
-    const response = await fetchHost(harness, `${label}.agenticpages.test`, "/");
+    const response = await fetchHost(harness, `${label}.agenticpages.test`, { path: "/" });
     expect(response.status, label).toBe(404);
   }
 });
@@ -140,7 +141,7 @@ it("6. the apex and the app host never return an R2 site body", async () => {
 it("an API path on a site host is the site's 404, not the API", async () => {
   const harness = makeServeHarness();
   await seedSite(harness);
-  const response = await fetchHost(harness, HOST, "/api/health");
+  const response = await fetchHost(harness, HOST, { path: "/api/health" });
   expect(response.status).toBe(404);
   expect(response.text).toContain("Page not found");
 });

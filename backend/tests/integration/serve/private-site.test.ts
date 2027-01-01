@@ -37,7 +37,7 @@ it("lets listed emails and the owner in; sends no mail to anyone else, with the 
     },
   );
   expect(
-    (await fetchHost(harness, HOST, "/", { headers: { cookie: cookieOf(ok) } })).text,
+    (await fetchHost(harness, HOST, { path: "/", headers: { cookie: cookieOf(ok) } })).text,
   ).toContain("hello");
   const owner = await signIn(harness, "owner@example.com");
   expect(owner.status).toBe(200);
@@ -57,10 +57,13 @@ it("refuses a stranger's code and shows 403 to a viewer removed from the list", 
   ).toBe(400);
 
   const cookie = cookieOf(await signIn(harness, "friend@example.com"));
-  expect((await fetchHost(harness, HOST, "/", { headers: { cookie } })).status).toBe(200);
+  expect((await fetchHost(harness, HOST, { path: "/", headers: { cookie } })).status).toBe(200);
   const { siteShares } = await import("../../../db/schema");
   await harness.db.delete(siteShares);
-  const gone = await fetchHost(harness, HOST, "/", { headers: { cookie, accept: "text/html" } });
+  const gone = await fetchHost(harness, HOST, {
+    path: "/",
+    headers: { cookie, accept: "text/html" },
+  });
   expect(gone.status).toBe(403);
   expect(gone.text).not.toContain("hello");
 });

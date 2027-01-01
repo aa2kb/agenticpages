@@ -46,7 +46,7 @@ export async function createWorkspaceViewerFixture(
   await harness.db
     .insert(workspaces)
     .values({ id: "other", ownerId: owner.id, name: "Other", workspaceSubdomain: "another" });
-  const shell = await fetchHost(harness, host, "/table/nested/?slide=2", { headers: top });
+  const shell = await fetchHost(harness, host, { path: "/table/nested/?slide=2", headers: top });
   expect(shell.status).toBe(200);
   expect(shell.text).toContain("/viewer/table");
   expect(shell.text).toContain('const prefix="/table"');

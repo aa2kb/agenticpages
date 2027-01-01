@@ -97,13 +97,13 @@ it("only promotes verified suffixes, preserves custom priority and isolates view
     workspaceSiteReady: true,
     activeDomainUrl: `https://${host}`,
   });
-  expect((await fetchHost(harness, host, "/path?a=1")).headers.get("location")).toBe(
+  expect((await fetchHost(harness, host, { path: "/path?a=1" })).headers.get("location")).toBe(
     "https://original.agenticpages.test/path?a=1",
   );
   expect((await fetchHost(harness, "unrelated.acme.agenticpages.test")).status).toBe(404);
-  expect((await fetchHost(harness, host, "/__ap/gate")).status).toBe(404);
-  expect((await fetchHost(harness, host, "/", { method: "POST" })).status).toBe(405);
-  await addDomain(harness, site.id, "guides.example.org", { sslStatus: "active" });
+  expect((await fetchHost(harness, host, { path: "/__ap/gate" })).status).toBe(404);
+  expect((await fetchHost(harness, host, { path: "/", method: "POST" })).status).toBe(405);
+  await addDomain(harness, site.id, { hostname: "guides.example.org", sslStatus: "active" });
   expect((await read()).activeDomainUrl).toBe("https://guides.example.org");
   await harness.delete(`/api/sites/${site.id}`, { key });
   expect((await fetchHost(harness, host)).status).toBe(404);

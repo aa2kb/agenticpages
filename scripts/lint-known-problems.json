@@ -900,30 +900,11 @@
       "unicorn/no-array-sort": 1,
       "unicorn/no-await-expression-member": 5
     },
-    "backend/tests/api-contract.test.ts": {
-      "complexity": 16,
-      "max-depth": 4,
-      "max-lines": 755,
-      "max-lines-per-function": 418,
-      "standard/short-names": 63,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 7,
-      "typescript/require-array-sort-compare": 1,
-      "typescript/strict-boolean-expressions": 3,
-      "unicorn/no-array-callback-reference": 1,
-      "unicorn/no-array-for-each": 1,
-      "unicorn/no-array-sort": 5,
-      "unicorn/no-nested-ternary": 1,
-      "vitest/prefer-expect-type-of": 1,
-      "vitest/prefer-strict-boolean-matchers": 8
-    },
     "backend/tests/support/env.ts": {
       "complexity put": 2
     },
     "backend/tests/support/testkit.ts": {
-      "complexity seedSite": 3,
-      "max-params addDomain": 1,
-      "max-params fetchHost": 1
+      "complexity seedSite": 3
     },
     "backend/vite.config.ts": {
       "typescript/explicit-function-return-type": 1,

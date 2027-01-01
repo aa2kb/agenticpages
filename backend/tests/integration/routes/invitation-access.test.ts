@@ -60,7 +60,8 @@ it.each([true, false])(
     const token = harness.sent[0]!.text.split("/invite#")[1]!.slice(0, 43);
     const session = await harness.post(path, { headers: app, json: { token } });
     const headers = { ...app, cookie: session.headers.get("set-cookie")!.split(";")[0]! };
-    const shell = await fetchHost(harness, "acme.agenticpages.test", "/", {
+    const shell = await fetchHost(harness, "acme.agenticpages.test", {
+      path: "/",
       headers: { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" },
     });
     const proof = source ? viewerProofIn(shell.text) : "";
@@ -73,12 +74,13 @@ it.each([true, false])(
       referer: `${app.origin}/`,
     };
     const url = new URL(view.field("frameUrl"));
-    const init = await fetchHost(harness, url.hostname, url.pathname + url.search, {
+    const init = await fetchHost(harness, url.hostname, {
+      path: url.pathname + url.search,
       headers: frame,
     });
     const cookie = init.headers.get("set-cookie")!.split(";")[0]!;
     const readResource = (): Promise<Fetched> =>
-      fetchHost(harness, url.hostname, "/index.html", { headers: { ...frame, cookie } });
+      fetchHost(harness, url.hostname, { path: "/index.html", headers: { ...frame, cookie } });
     expect((await readResource()).text).toContain("Sample content");
     await harness.post("/api/reader/logout", { headers });
     expect((await readResource()).text).not.toContain("Sample content");

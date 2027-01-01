@@ -22,7 +22,7 @@ it("drains the queue after an early failure and reuses the successful files on r
   expect(first.stderr).toContain("Uploading app.js failed");
   expect(first.stderr).toMatch(/--site st_/);
   expect(broken.uploads).toHaveLength(18);
-  expect((await fetchHost(server, "rerun.agenticpages.test", "/")).status).not.toBe(200);
+  expect((await fetchHost(server, "rerun.agenticpages.test", { path: "/" })).status).not.toBe(200);
 
   const again = await cli(["publish", dir, "--site", "rerun", "--json"], { key });
   expect(again.code).toBe(0);
@@ -33,7 +33,7 @@ it("drains the queue after an early failure and reuses the successful files on r
     reused: 17,
     activated: true,
   });
-  expect((await fetchHost(server, "rerun.agenticpages.test", "/app.js")).text).toBe(
+  expect((await fetchHost(server, "rerun.agenticpages.test", { path: "/app.js" })).text).toBe(
     "the one that fails",
   );
 });

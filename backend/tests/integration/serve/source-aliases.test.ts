@@ -2,8 +2,9 @@ import { expect, it } from "vitest";
 
 import { readers, sites, workspaceMembers, workspaces } from "../../../db/schema";
 import { frameEntry } from "../../../lib/serve/source";
+import type { TestResponse } from "../../support/harness";
 import { viewerProofIn } from "../../support/harness";
-import type { Fetched } from "../../support/testkit";
+import type { Fetched, ServeHarness } from "../../support/testkit";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../../support/testkit";
 
 const primary = "acme.agenticpages.test";
@@ -26,23 +27,12 @@ it("keeps approved aliases on the canonical viewer and isolates asset URLs", asy
     files: { "index.html": "site contents", "assets/logo.svg": "secret drawing" },
   });
   const custom = "example.org";
-  await addDomain(harness, site.id, custom);
-  const readResource = async (parent: string) => {
-    const shell = await fetchHost(harness, parent, "/assets/logo.svg?ap_raw=1", { headers: top });
-    expect(shell.text).toContain("/viewer/acme");
-    expect(shell.text).toContain('rel="icon" href="data:image/svg+xml,');
-    expect(shell.headers.get("content-security-policy")).toContain("img-src data:;");
-    expect(shell.text).not.toContain("secret drawing");
-    expect(shell.text).not.toContain(source);
-    const proof = viewerProofIn(shell.text);
-    return () =>
-      harness.get("/api/view/acme?path=/assets/logo.svg", {
-        headers: { "X-AP-Viewer-Proof": proof },
-      });
-  };
-  const primaryRequest = await readResource(primary);
+  await addDomain(harness, site.id, { hostname: custom });
+  const primaryRequest = await assertAlias(harness, primary);
   expect(
-    (await fetchHost(harness, custom, "/nested/?abc=1", { headers: top })).headers.get("location"),
+    (await fetchHost(harness, custom, { path: "/nested/?abc=1", headers: top })).headers.get(
+      "location",
+    ),
   ).toBe(`https://${primary}/nested/?abc=1`);
   expect((await primaryRequest()).status).toBe(200);
   const plain = await harness.get("/api/view/acme");
@@ -55,17 +45,20 @@ it("keeps approved aliases on the canonical viewer and isolates asset URLs", asy
   expect(embedded.body("viewer").page.viewerUrl).toBe(`https://${primary}`);
   const ticket = new URL(embedded.field("frameUrl"));
   expect(ticket.hostname).toBe(source);
-  const init = await fetchHost(harness, source, ticket.pathname + ticket.search, {
+  const init = await fetchHost(harness, source, {
+    path: ticket.pathname + ticket.search,
     headers: frame,
   });
   expect(init.status).toBe(303);
   expect(init.headers.get("location")).toBe("/assets/logo.svg");
   const cookie = init.headers.get("set-cookie")!.split(";")[0]!;
   expect(
-    (await fetchHost(harness, source, "/assets/logo.svg", { headers: { ...frame, cookie } })).text,
+    (await fetchHost(harness, source, { path: "/assets/logo.svg", headers: { ...frame, cookie } }))
+      .text,
   ).toBe("secret drawing");
   expect(
-    (await fetchHost(harness, source, "/assets/logo.svg", { headers: { ...top, cookie } })).status,
+    (await fetchHost(harness, source, { path: "/assets/logo.svg", headers: { ...top, cookie } }))
+      .status,
   ).toBe(404);
 });
 
@@ -93,7 +86,7 @@ it.each(["domain", "workspace"] as const)(
         status: "active",
       });
     }
-    const shell = await fetchHost(harness, primary, "/", { headers: top });
+    const shell = await fetchHost(harness, primary, { path: "/", headers: top });
     const endpoint = "/api/view/acme";
     const headers = { "X-AP-Viewer-Proof": viewerProofIn(shell.text) };
     expect((await harness.get(endpoint, { headers })).field("access")).toBe("sign_in");
@@ -102,10 +95,13 @@ it.each(["domain", "workspace"] as const)(
     const view = await harness.get(endpoint, { headers, key });
     expect(view.field("access")).toBe("allow");
     const url = new URL(view.field("frameUrl"));
-    const init = await fetchHost(harness, source, url.pathname + url.search, { headers: frame });
+    const init = await fetchHost(harness, source, {
+      path: url.pathname + url.search,
+      headers: frame,
+    });
     const cookie = init.headers.get("set-cookie")!.split(";")[0]!;
     const open = async (): Promise<Fetched> =>
-      fetchHost(harness, source, "/index.html", { headers: { ...frame, cookie } });
+      fetchHost(harness, source, { path: "/index.html", headers: { ...frame, cookie } });
     expect((await open()).status).toBe(200);
     if (access === "workspace") await harness.db.delete(workspaceMembers);
     else await harness.db.update(workspaces).set({ domainSharing: false });
@@ -126,23 +122,23 @@ it("checks reader expiry and sign-out on pending and redeemed tickets", async ()
     frameEntry(harness.db, harness.env, site, primary, email, "/", { readerEpoch: 1, expires });
   expect(await issue(Date.now() - 1000)).toBeNull();
   const redeem = (url: URL): Promise<Fetched> =>
-    fetchHost(harness, source, url.pathname + url.search, { headers: frame });
+    fetchHost(harness, source, { path: url.pathname + url.search, headers: frame });
   const first = await redeem(new URL((await issue(Date.now() + 60_000))!));
   const pending = new URL((await issue(Date.now() + 60_000))!);
   const cookie = first.headers.get("set-cookie")!.split(";")[0]!;
   await harness.db.update(readers).set({ epoch: 2 });
   expect((await redeem(pending)).status).toBe(404);
-  expect((await fetchHost(harness, source, "/", { headers: { ...frame, cookie } })).status).toBe(
-    404,
-  );
+  expect(
+    (await fetchHost(harness, source, { path: "/", headers: { ...frame, cookie } })).status,
+  ).toBe(404);
 });
 
 it("never redirects standalone sites to the app or serves an unconfigured source", async () => {
   const harness = makeServeHarness({ SOURCE_SITES: "another" });
   await seedSite(harness);
-  const old = await fetchHost(harness, primary, "/", { headers: top });
+  const old = await fetchHost(harness, primary, { path: "/", headers: top });
   expect(old.headers.has("location")).toBe(false);
-  expect((await fetchHost(harness, source, "/", { headers: frame })).status).toBe(404);
+  expect((await fetchHost(harness, source, { path: "/", headers: frame })).status).toBe(404);
 });
 
 it("does not serve files through old internal routes or direct source URLs", async () => {
@@ -150,10 +146,30 @@ it("does not serve files through old internal routes or direct source URLs", asy
   await seedSite(harness);
   for (const host of [primary, source]) {
     for (const path of ["/__ap/file", "/__ap/enter", "/__ap/start", "/__ap/frame.js"]) {
-      expect((await fetchHost(harness, host, path, { headers: top })).status).toBe(404);
+      expect((await fetchHost(harness, host, { path, headers: top })).status).toBe(404);
     }
   }
   for (const headers of [top, frame, asset, {}]) {
-    expect((await fetchHost(harness, source, "/index.html", { headers })).status).toBe(404);
+    expect((await fetchHost(harness, source, { path: "/index.html", headers })).status).toBe(404);
   }
 });
+
+async function assertAlias(
+  harness: ServeHarness,
+  parent: string,
+): Promise<() => Promise<TestResponse>> {
+  const shell = await fetchHost(harness, parent, {
+    path: "/assets/logo.svg?ap_raw=1",
+    headers: top,
+  });
+  expect(shell.text).toContain("/viewer/acme");
+  expect(shell.text).toContain('rel="icon" href="data:image/svg+xml,');
+  expect(shell.headers.get("content-security-policy")).toContain("img-src data:;");
+  expect(shell.text).not.toContain("secret drawing");
+  expect(shell.text).not.toContain(source);
+  const proof = viewerProofIn(shell.text);
+  return () =>
+    harness.get("/api/view/acme?path=/assets/logo.svg", {
+      headers: { "X-AP-Viewer-Proof": proof },
+    });
+}

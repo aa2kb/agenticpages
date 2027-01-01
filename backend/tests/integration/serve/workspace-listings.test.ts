@@ -43,7 +43,7 @@ it("uses the same address for site details, listings, new pages and directory ro
   expect((await createSite("sprinklr")).status).toBe(409);
   const second = await createSite("second");
   expect(second.field("site").viewerUrl).toBe(`https://${host}/second`);
-  expect((await fetchHost(harness, host, "/second")).status).toBe(200);
+  expect((await fetchHost(harness, host, { path: "/second" })).status).toBe(200);
   const other = await harness.user();
   const conflict = await harness.patch("/api/workspaces/current", {
     key: other.key,
@@ -61,21 +61,25 @@ it.each(["public", "private", "gated"] as const)(
     expect(ticket.search).toMatch(/^\?t=[A-Za-z0-9_-]+$/);
     const path = ticket.pathname + ticket.search;
     expect(
-      (await fetchHost(harness, source, path, { headers: { ...frame, "user-agent": "different" } }))
-        .status,
+      (
+        await fetchHost(harness, source, {
+          path,
+          headers: { ...frame, "user-agent": "different" },
+        })
+      ).status,
     ).toBe(404);
-    const result = await fetchHost(harness, source, path, { headers: frame });
+    const result = await fetchHost(harness, source, { path, headers: frame });
     expect(result.status).toBe(303);
     const cookie = result.headers.get("set-cookie")!.split(";")[0]!;
     expect(
-      (await fetchHost(harness, source, "/", { headers: { ...frame, cookie } })).text,
+      (await fetchHost(harness, source, { path: "/", headers: { ...frame, cookie } })).text,
     ).toContain("File contents");
-    expect((await fetchHost(harness, source, "/__ap/measure", { method: "POST" })).status).toBe(
-      503,
-    );
+    expect(
+      (await fetchHost(harness, source, { path: "/__ap/measure", method: "POST" })).status,
+    ).toBe(503);
     expect(harness.hits).toHaveLength(0);
     expect(await harness.db.select().from(frameTickets)).toHaveLength(0);
     harness.env.AP_READ_ONLY = "0";
-    expect((await fetchHost(harness, source, path, { headers: frame })).status).toBe(404);
+    expect((await fetchHost(harness, source, { path, headers: frame })).status).toBe(404);
   },
 );

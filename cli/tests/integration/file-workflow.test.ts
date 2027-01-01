@@ -63,10 +63,10 @@ it("runs the step-by-step flow and serves the result", async () => {
   const { server, cli } = await cliFixture();
   const { key } = await server.user();
   const siteId = await publishHandbook(cli, key);
-  const page = await fetchHost(server, "handbook.agenticpages.test", "/");
+  const page = await fetchHost(server, "handbook.agenticpages.test", { path: "/" });
   expect(page.status).toBe(200);
   expect(page.text).toContain("about");
-  await addDomain(server, siteId, "docs.example.org");
+  await addDomain(server, siteId, { hostname: "docs.example.org" });
   expect((await cli(["sites", "get", "handbook", "--quiet"], { key })).stdout.trim()).toBe(
     "https://docs.example.org",
   );
@@ -103,5 +103,7 @@ it("runs the step-by-step flow and serves the result", async () => {
     (await cli(["files", "delete", "handbook", "1", "index.html", "--yes"], { key })).code,
   ).toBe(0);
   expect((await cli(["sites", "access", "handbook", "private"], { key })).code).toBe(0);
-  expect((await fetchHost(server, "handbook.agenticpages.test", "/")).status).not.toBe(200);
+  expect((await fetchHost(server, "handbook.agenticpages.test", { path: "/" })).status).not.toBe(
+    200,
+  );
 });

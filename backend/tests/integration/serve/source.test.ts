@@ -47,7 +47,7 @@ it.each(["public", "private", "gated"] as const)(
   async (access) => {
     const { harness, site, path } = await issueTicket(access);
     const getResource = (requestPath: string, headers: Record<string, string>): Promise<Fetched> =>
-      fetchHost(harness, source, requestPath, { headers });
+      fetchHost(harness, source, { path: requestPath, headers });
     expect((await getResource(path, top)).status).toBe(404);
     expect(
       (await getResource(path, { ...frame, referer: "https://another.example.org/" })).status,
@@ -64,7 +64,8 @@ it.each(["public", "private", "gated"] as const)(
     expect(page.headers.get("cache-control")).toContain("no-store");
     expect((await getResource("/nested/a.css", { ...asset, cookie })).text).toBe("example");
     const measure = (origin: string, grant: string): Promise<Fetched> =>
-      fetchHost(harness, source, "/__ap/measure", {
+      fetchHost(harness, source, {
+        path: "/__ap/measure",
         method: "POST",
         body: "{}",
         headers: {
@@ -89,7 +90,7 @@ it.each(["public", "private", "gated"] as const)(
       await harness.db.delete(siteShares);
       expect((await getResource("/nested/a.css", { ...asset, cookie })).status).toBe(404);
     }
-    await addDomain(harness, site.id, "verified.example.org");
+    await addDomain(harness, site.id, { hostname: "verified.example.org" });
     await harness.db.update(sites).set({ viewerEpoch: site.viewerEpoch + 1 });
     expect((await getResource("/", { ...frame, cookie })).status).toBe(404);
   },
@@ -106,6 +107,6 @@ it("rejects expired tickets and uninvited readers", async () => {
   );
   await harness.db.update(frameTickets).set({ expiresAt: new Date(0) });
   expect(
-    (await fetchHost(harness, source, url.pathname + url.search, { headers: frame })).status,
+    (await fetchHost(harness, source, { path: url.pathname + url.search, headers: frame })).status,
   ).toBe(404);
 });

@@ -28,13 +28,12 @@ it("publishes a folder in one step, reuses unchanged files and rolls back", asyn
   });
   expect(r1.url).toContain("launch.agenticpages.test");
 
-  const site = await fetchHost(server, "launch.agenticpages.test", "/");
+  const host = "launch.agenticpages.test";
+  const site = await fetchHost(server, host);
   expect(site.status).toBe(200);
   expect(site.text).toContain("first");
-  expect((await fetchHost(server, "launch.agenticpages.test", "/assets/file-119.txt")).text).toBe(
-    "file 119",
-  );
-  expect((await fetchHost(server, "launch.agenticpages.test", "/.env")).status).toBe(404);
+  expect((await fetchHost(server, host, { path: "/assets/file-119.txt" })).text).toBe("file 119");
+  expect((await fetchHost(server, host, { path: "/.env" })).status).toBe(404);
 
   await writeFile(join(dir, "index.html"), "<html><head></head><body>second</body></html>");
   const second = await cli(["publish", dir, "--site", "launch", "--json"], { key });
@@ -45,11 +44,11 @@ it("publishes a folder in one step, reuses unchanged files and rolls back", asyn
     uploaded: 1,
     reused: 120,
   });
-  expect((await fetchHost(server, "launch.agenticpages.test", "/")).text).toContain("second");
+  expect((await fetchHost(server, host)).text).toContain("second");
 
   const back = await cli(["versions", "rollback", "launch", "--json"], { key });
   expect(back.code).toBe(0);
-  expect((await fetchHost(server, "launch.agenticpages.test", "/")).text).toContain("first");
+  expect((await fetchHost(server, host)).text).toContain("first");
 
   const versions = (await cli(["versions", "list", "launch", "--json"], { key })).json(
     output.versions,

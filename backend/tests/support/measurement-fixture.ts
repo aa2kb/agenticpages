@@ -47,7 +47,8 @@ function submitMeasurement(harness: ServeHarness): Measurement["send"] {
     { path = "measure", headers = {} }: MeasurementOptions = {},
   ): Promise<Fetched> => {
     const body = JSON.stringify(data);
-    return fetchHost(harness, host, `/__ap/${path}`, {
+    return fetchHost(harness, host, {
+      path: `/__ap/${path}`,
       method: "POST",
       body,
       headers: {

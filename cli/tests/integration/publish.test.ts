@@ -16,7 +16,7 @@ it("publishes without activating and stops another user from publishing to the s
     })
   ).json(output.publish);
   expect(response.activated).toBe(false);
-  expect((await fetchHost(server, "quiet.agenticpages.test", "/")).status).not.toBe(200);
+  expect((await fetchHost(server, "quiet.agenticpages.test", { path: "/" })).status).not.toBe(200);
   const denied = await cli(["publish", dir, "--site", response.site.id], { key: outsider.key });
   expect(denied.code).toBe(4);
   expect(denied.stderr).toMatch(/No such site/);

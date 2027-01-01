@@ -49,7 +49,8 @@ it("checks the request shape: JSON only, same origin, valid email and code", asy
       )
     ).status,
   ).toBe(403);
-  const form = await fetchHost(harness, HOST, "/__ap/gate/send-code", {
+  const form = await fetchHost(harness, HOST, {
+    path: "/__ap/gate/send-code",
     method: "POST",
     body: "email=a@example.com",
     headers: { "content-type": "application/x-www-form-urlencoded", origin: `https://${HOST}` },
@@ -60,7 +61,7 @@ it("checks the request shape: JSON only, same origin, valid email and code", asy
     (await postAction(harness, { action: "verify-code" }, { email: "a@example.com", code: "12" }))
       .status,
   ).toBe(400);
-  expect((await fetchHost(harness, HOST, "/__ap/gate/send-code")).status).toBe(405);
+  expect((await fetchHost(harness, HOST, { path: "/__ap/gate/send-code" })).status).toBe(405);
   expect(harness.sent).toHaveLength(0);
 });
 
@@ -68,10 +69,11 @@ it("signs a viewer out everywhere when viewerEpoch is bumped", async () => {
   const harness = makeServeHarness();
   const { site } = await seedSite(harness, { access: "gated" });
   const cookie = cookieOf(await signIn(harness, "a@example.com"));
-  expect((await fetchHost(harness, HOST, "/", { headers: { cookie } })).status).toBe(200);
+  expect((await fetchHost(harness, HOST, { path: "/", headers: { cookie } })).status).toBe(200);
   await harness.db.update(sites).set({ viewerEpoch: 2 }).where(eq(sites.id, site.id));
   expect(
-    (await fetchHost(harness, HOST, "/", { headers: { cookie, accept: "text/html" } })).status,
+    (await fetchHost(harness, HOST, { path: "/", headers: { cookie, accept: "text/html" } }))
+      .status,
   ).toBe(401);
 });
 
@@ -81,14 +83,17 @@ it("rejects a forged, expired or other-site cookie", async () => {
   await seedSite(harness, { access: "gated", subdomain: "other" });
   const real = cookieOf(await signIn(harness, "a@example.com"));
   const forged = `${real.slice(0, -2)}xx`;
-  expect((await fetchHost(harness, HOST, "/", { headers: { cookie: forged } })).status).toBe(401);
+  expect((await fetchHost(harness, HOST, { path: "/", headers: { cookie: forged } })).status).toBe(
+    401,
+  );
   expect(
-    (await fetchHost(harness, "other.agenticpages.test", "/", { headers: { cookie: real } }))
+    (await fetchHost(harness, "other.agenticpages.test", { path: "/", headers: { cookie: real } }))
       .status,
   ).toBe(401);
   expect(
     (
-      await fetchHost(harness, HOST, "/", {
+      await fetchHost(harness, HOST, {
+        path: "/",
         headers: { cookie: `ap_viewer=${real.split("=")[1]}` },
       })
     ).status,
@@ -114,7 +119,7 @@ it("does not turn on a gate for a public site", async () => {
 it("is unavailable, not open, when the signing key is missing", async () => {
   const harness = makeServeHarness({ TOKEN_ENCRYPTION_KEY: undefined });
   await seedSite(harness, { access: "gated" });
-  const response = await fetchHost(harness, HOST, "/", { headers: { accept: "text/html" } });
+  const response = await fetchHost(harness, HOST, { path: "/", headers: { accept: "text/html" } });
   expect(response.status).toBe(500);
   expect(response.text).not.toContain("hello");
 });

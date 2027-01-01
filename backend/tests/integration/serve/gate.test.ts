@@ -11,7 +11,7 @@ const HOST = "acme.agenticpages.test";
 it("shows the gate page to a browser and a JSON 401 to everything else", async () => {
   const harness = makeServeHarness();
   await seedSite(harness, { access: "gated" });
-  const page = await fetchHost(harness, HOST, "/", { headers: { accept: "text/html" } });
+  const page = await fetchHost(harness, HOST, { path: "/", headers: { accept: "text/html" } });
   expect(page.status).toBe(401);
   expect(page.text).toContain("Demo site");
   expect(page.text).toContain('viewBox="0 0 512 512"');
@@ -19,7 +19,10 @@ it("shows the gate page to a browser and a JSON 401 to everything else", async (
   expect(page.headers.get("content-security-policy")).toMatch(/script-src 'nonce-[^']+'/);
   expect(page.headers.get("cache-control")).toBe("no-store");
   expect(page.text).not.toContain("hello");
-  const api = await fetchHost(harness, HOST, "/", { headers: { accept: "application/json" } });
+  const api = await fetchHost(harness, HOST, {
+    path: "/",
+    headers: { accept: "application/json" },
+  });
   expect(api.status).toBe(401);
   expect(parseJson(api.text)).toMatchObject({ error: { code: "sign_in_required" } });
 });
@@ -46,14 +49,18 @@ it("completes the code flow, then serves the site with private caching", async (
     expect(setCookie).toContain(flag);
   }
   expect(setCookie).not.toMatch(/Domain=/i);
-  const page = await fetchHost(harness, HOST, "/", { headers: { cookie: cookieOf(verified) } });
+  const page = await fetchHost(harness, HOST, {
+    path: "/",
+    headers: { cookie: cookieOf(verified) },
+  });
   expect(page.status).toBe(200);
   expect(page.text).toContain("hello");
   expect(page.headers.get("cache-control")).toBe("private, no-cache");
   expect((await harness.db.select().from(viewerActivity)).map((r) => r.email)).toEqual([
     "viewer@example.com",
   ]);
-  const info = await fetchHost(harness, HOST, "/__ap/gate/info", {
+  const info = await fetchHost(harness, HOST, {
+    path: "/__ap/gate/info",
     headers: { cookie: cookieOf(verified) },
   });
   expect(JSON.parse(info.text)).toMatchObject({
@@ -66,14 +73,16 @@ it("completes the code flow, then serves the site with private caching", async (
 it("uses the plain cookie name and no Secure flag over http", async () => {
   const harness = makeServeHarness();
   await seedSite(harness, { access: "gated" });
-  const send = await fetchHost(harness, HOST, "/__ap/gate/send-code", {
+  const send = await fetchHost(harness, HOST, {
+    path: "/__ap/gate/send-code",
     https: false,
     method: "POST",
     body: JSON.stringify({ email: "a@example.com" }),
     headers: { "content-type": "application/json", origin: `http://${HOST}` },
   });
   expect(send.status).toBe(200);
-  const value = await fetchHost(harness, HOST, "/__ap/gate/verify-code", {
+  const value = await fetchHost(harness, HOST, {
+    path: "/__ap/gate/verify-code",
     https: false,
     method: "POST",
     body: JSON.stringify({ email: "a@example.com", code: lastCode(harness) }),
