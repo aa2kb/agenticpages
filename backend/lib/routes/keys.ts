@@ -22,12 +22,23 @@ export const ApiKeySchema = z
     prefix: z.string().openapi({ example: "ap_a1b2c3d4" }),
     kind: z.enum(["user", "app", "device"]),
     appName: z.string().nullable(),
-    lastUsedAt: z.string().datetime().nullable(),
-    createdAt: z.string().datetime(),
+    lastUsedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("ApiKey");
 
-export const keyView = (k: ApiKey, appName: string | null = null) => ({
+export const keyView = (
+  k: ApiKey,
+  appName: string | null = null,
+): {
+  id: string;
+  name: string;
+  prefix: string;
+  kind: "app" | "user" | "device";
+  appName: string | null;
+  lastUsedAt: string | null;
+  createdAt: string;
+} => ({
   id: k.id,
   name: k.name,
   prefix: k.keyPrefix,
@@ -125,7 +136,7 @@ const revoke = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
-export function registerKeys(api: OpenAPIHono<AppEnv>) {
+export function registerKeys(api: OpenAPIHono<AppEnv>): void {
   api.openapi(create, async (c) => {
     const { name } = c.req.valid("json");
     const { secret, row } = await issueKey(c.get("db"), c.get("user").id, name, "user");

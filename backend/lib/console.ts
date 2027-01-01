@@ -15,7 +15,7 @@ export const CONSOLE_BASE = "/_console/";
 const NOINDEX = "noindex, nofollow";
 /** Logo files written by scripts/brand-assets.ts into public/, shared with the apex host. */
 export const BRAND_FILES = ["/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"];
-const isBrandFile = (path: string) =>
+const isBrandFile = (path: string): boolean =>
   BRAND_FILES.includes(path) || /^\/brand\/[a-z-]+\.svg$/.test(path);
 
 /** Public runtime config for the SPA. Only publishable values belong here. */

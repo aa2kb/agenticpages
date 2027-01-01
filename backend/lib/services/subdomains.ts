@@ -11,11 +11,11 @@ import type { Bindings } from "../types";
 const SITE_COOLDOWN_MS = 300_000;
 const WORKSPACE_COOLDOWN_MS = 86_400_000;
 
-export function labelProblem(label: string, env: Bindings) {
+export function labelProblem(label: string, env: Bindings): string | null {
   return routingProblem(label, reservedExtra(env));
 }
 
-function cooldown(deadline: Date, now: number) {
+function cooldown(deadline: Date, now: number): HttpError {
   const seconds = Math.ceil((deadline.getTime() - now) / 1000);
   return new HttpError(
     429,
@@ -116,7 +116,7 @@ export function workspaceViewerUrl(
   env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
   label: string,
   workspace?: string | null,
-) {
+): string | null {
   if (
     env.WORKSPACE_VIEWER !== "1" ||
     !workspace ||

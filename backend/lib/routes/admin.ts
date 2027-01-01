@@ -25,8 +25,8 @@ const AppSchema = z
     id: z.string(),
     name: z.string(),
     appId: z.string(),
-    callbackUrl: z.string().url(),
-    createdAt: z.string().datetime(),
+    callbackUrl: z.url(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("RegisteredApp");
 const appView = (a: App) => ({
@@ -41,7 +41,7 @@ const appView = (a: App) => ({
 const callbackUrl = z
   .string()
   .max(2048)
-  .url()
+  .check(z.url())
   .refine((u) => {
     const url = new URL(u);
     return (
@@ -150,7 +150,7 @@ const setAdmin = defineOp({
   responses: { 200: jsonResponse(z.object({ user: UserSchema })) },
 });
 
-export function registerAdmin(api: OpenAPIHono<AppEnv>) {
+export function registerAdmin(api: OpenAPIHono<AppEnv>): void {
   api.use("/api/apps", requireAdmin);
   api.use("/api/apps/*", requireAdmin);
   api.use("/api/users", requireAdmin);

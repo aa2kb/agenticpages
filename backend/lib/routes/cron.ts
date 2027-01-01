@@ -47,7 +47,7 @@ const certsOp = defineOp({
   },
 });
 
-export function registerCron(api: OpenAPIHono<AppEnv>) {
+export function registerCron(api: OpenAPIHono<AppEnv>): void {
   api.use("/api/cron/*", requireService);
 
   api.openapi(syncOp, async (c) =>

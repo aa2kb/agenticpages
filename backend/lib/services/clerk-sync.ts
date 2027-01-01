@@ -23,7 +23,7 @@ const profile = z.object({
   banned: z.boolean(),
   locked: z.boolean(),
 });
-const unavailable = () =>
+const unavailable = (): HttpError =>
   new HttpError(503, "identity_unavailable", "Account verification unavailable");
 
 export function identityFrom(data: unknown): Identity {
@@ -46,7 +46,11 @@ export function identityFrom(data: unknown): Identity {
 
 // Only a specific individual lookup can confirm absence. Never pass a provider
 // response, a URL containing a subject, or an exception from fetch to the logs.
-async function read(secret: string, path: string, individual = false) {
+async function read(
+  secret: string,
+  path: string,
+  individual = false,
+): Promise<{ errors?: { code?: string }[] } | null> {
   try {
     const res = await fetch(`https://api.clerk.com/v1/${path}`, {
       headers: { authorization: `Bearer ${secret}` },
@@ -72,7 +76,7 @@ async function read(secret: string, path: string, individual = false) {
   throw unavailable();
 }
 
-export async function readClerkUser(secret: string, id: string) {
+export async function readClerkUser(secret: string, id: string): Promise<Identity | null> {
   const data = await read(secret, `users/${encodeURIComponent(id)}`, true);
   if (data === null) return null;
   const who = identityFrom(data);
@@ -82,7 +86,7 @@ export async function readClerkUser(secret: string, id: string) {
 
 // Serialise first sign-in, first delivery and deletion even before a local row
 // exists. The lock ends with this transaction, never with a pooled session.
-export async function lockSubject(tx: Db, id: string) {
+export async function lockSubject(tx: Db, id: string): Promise<void> {
   await tx.execute(sql`SELECT pg_advisory_xact_lock(hashtextextended(${id}, 0))`);
 }
 
@@ -92,7 +96,7 @@ export async function applyEvent(
   type: string,
   data: { id?: string },
   timestamp: number,
-) {
+): Promise<"deleted" | "ignored" | "absent" | "applied"> {
   if (!["user.created", "user.updated", "user.deleted"].includes(type)) return "ignored";
   if (
     typeof data?.id !== "string" ||
@@ -129,12 +133,12 @@ const countShape = z.object({ total_count: z.number().int().nonnegative() });
 
 // Build a complete snapshot before starting any writes. A missed create is
 // imported too. A concurrent sign-up, truncated page or failed lookup retries tomorrow.
-export async function catchUp(db: Db, env: Bindings) {
+export async function catchUp(db: Db, env: Bindings): Promise<"skipped" | "stopped" | "complete"> {
   const secret = env.CLERK_SECRET_KEY;
   if (!secret || !env.CLERK_INSTANCE_ID || paused(env)) return "skipped";
   const instance = instanceShape.safeParse(await read(secret, "instance"));
   if (instance.data?.id !== env.CLERK_INSTANCE_ID) throw unavailable();
-  const count = async () => {
+  const count = async (): Promise<number> => {
     const r = countShape.safeParse(await read(secret, "users/count"));
     if (!r.success) throw unavailable();
     return r.data.total_count;

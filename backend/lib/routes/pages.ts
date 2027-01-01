@@ -85,8 +85,8 @@ export const PageItemSchema = z
         description: "Fixed values for older clients. No image is generated.",
       }),
     subdomain: z.string(),
-    url: z.string().url(),
-    viewerUrl: z.string().url(),
+    url: z.url(),
+    viewerUrl: z.url(),
     kind: PageKindSchema,
     source: z.string().nullable(),
     folderId: z.string().nullable(),
@@ -100,9 +100,9 @@ export const PageItemSchema = z
     starred: z.boolean(),
     role: Role.openapi({ description: "What you can do with it." }),
     activeVersion: z.number().int().nullable(),
-    archivedAt: z.string().datetime().nullable(),
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
+    archivedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
   })
   .openapi("PageItem");
 
@@ -130,8 +130,8 @@ export const FolderSchema = z
     memberCount: z.number().int(),
     pageCount: z.number().int(),
     starred: z.boolean(),
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
   })
   .openapi("Folder");
 
@@ -143,7 +143,7 @@ const FolderMemberSchema = z
     name: z.string().nullable(),
     imageUrl: z.string().nullable(),
     role: z.enum(["editor", "viewer"]),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("FolderMember");
 
@@ -327,7 +327,7 @@ const getDashboard = defineOp({
           openComments: z.number().int(),
           starred: z.number().int(),
         }),
-        continue: z.array(PageItemSchema.extend({ lastOpenedAt: z.string().datetime() })),
+        continue: z.array(PageItemSchema.extend({ lastOpenedAt: z.iso.datetime() })),
         recentComments: z.array(
           z.object({
             id: z.string(),
@@ -336,7 +336,7 @@ const getDashboard = defineOp({
             authorEmail: z.string(),
             authorName: z.string().nullable(),
             body: z.string(),
-            createdAt: z.string().datetime(),
+            createdAt: z.iso.datetime(),
           }),
         ),
         shared: z.array(PageItemSchema),
@@ -529,7 +529,7 @@ function folderFlags(f: Folder, role: PageRole) {
   };
 }
 
-function requireShareable(f: Folder) {
+function requireShareable(f: Folder): void {
   if (f.personal) {
     throw conflict("Personal Drive and its folders cannot be shared", "personal_drive");
   }
@@ -689,7 +689,7 @@ async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
   }));
 }
 
-async function accessFor(c: Context<AppEnv>, ws: WsAccess) {
+async function accessFor(c: Context<AppEnv>, ws: WsAccess): Promise<AccessCtx> {
   const user = c.get("user");
   return loadAccess(c.get("db"), ws.workspace, { userId: user.id, email: user.email });
 }
@@ -857,7 +857,7 @@ const join = defineOp({
   request: { params: wsParam.extend({ id: idParam("id") }) },
   responses: { 200: jsonResponse(OkSchema) },
 });
-export function registerPages(api: OpenAPIHono<AppEnv>) {
+export function registerPages(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listPageRows, async (c) => {
     const { view, folder, page, limit } = c.req.valid("query");
     const ws = await resolveWorkspace(c, c.req.valid("param").ws);

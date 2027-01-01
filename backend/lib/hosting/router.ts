@@ -10,8 +10,8 @@ export type Route = {
   status: "active";
 };
 export type PublicEnv = { ROUTES: KVNamespace; SITES: R2Bucket };
-export const prefixOf = (r: Route) => [r.workspaceId, r.driveId, r.siteId, ""].join("/");
-const bytes = (s: string) => new TextEncoder().encode(s).length;
+export const prefixOf = (r: Route): string => [r.workspaceId, r.driveId, r.siteId, ""].join("/");
+const bytes = (s: string): number => new TextEncoder().encode(s).length;
 export function validRoute(r: Route | null): r is Route {
   return (
     r?.status === "active" &&
@@ -22,7 +22,7 @@ export function validRoute(r: Route | null): r is Route {
     )
   );
 }
-export function validPath(prefix: string, path: string) {
+export function validPath(prefix: string, path: string): boolean {
   return (
     bytes(prefix + path) <= 1024 &&
     path === path.normalize("NFC") &&
@@ -30,7 +30,7 @@ export function validPath(prefix: string, path: string) {
     !/^api(?:\/|$)/i.test(path)
   );
 }
-function resolve(prefix: string, pathname: string) {
+function resolve(prefix: string, pathname: string): string | null {
   try {
     const parts = pathname.slice(1).split("/");
     if (!parts.at(-1)) parts[parts.length - 1] = "index.html";
@@ -49,7 +49,7 @@ const fail = (status: number) =>
     status,
     headers: { "cache-control": "no-store", ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
   });
-export async function serve(request: Request, env: PublicEnv) {
+export async function serve(request: Request, env: PublicEnv): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return fail(405);
   const url = new URL(request.url);
   try {

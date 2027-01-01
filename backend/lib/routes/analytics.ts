@@ -15,7 +15,7 @@ const WeekSchema = z
     sessions: z.number().int(),
     avgSessionDuration: z.number().openapi({ description: "Seconds" }),
     bounceRate: z.number().openapi({ description: "0 to 1" }),
-    syncedAt: z.string().datetime(),
+    syncedAt: z.iso.datetime(),
   })
   .openapi("AnalyticsWeek");
 
@@ -26,8 +26,7 @@ const SummarySchema = z
     sessions: z.number().int().nullable(),
     avgSessionDuration: z.number().nullable(),
     bounceRate: z.number().nullable(),
-    syncedAt: z
-      .string()
+    syncedAt: z.iso
       .datetime()
       .nullable()
       .openapi({ description: "Null until the first nightly sync" }),
@@ -57,7 +56,7 @@ const weeklyOp = defineOp({
   },
 });
 
-export function registerAnalytics(api: OpenAPIHono<AppEnv>) {
+export function registerAnalytics(api: OpenAPIHono<AppEnv>): void {
   api.openapi(weeklyOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const data = await weeklyAnalytics(c.get("db"), site, c.req.valid("query").weeks);

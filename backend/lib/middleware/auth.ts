@@ -18,7 +18,7 @@ import type { AppEnv } from "../types";
 
 export const API_KEY_PREFIX = "ap_";
 
-export const sessionCookieName = (appUrl: string) =>
+export const sessionCookieName = (appUrl: string): "__Host-ap_session" | "ap_session" =>
   appUrl.startsWith("https:") ? "__Host-ap_session" : "ap_session";
 
 /** API paths that need no signed-in user. Everything else under /api is deny-by-default. */
@@ -53,7 +53,7 @@ const PUBLIC: [method: string, pattern: RegExp][] = [
 /** Service endpoints (cron triggers) check their own token. */
 const SERVICE = /^\/api\/cron\//;
 
-const isPublic = (method: string, path: string) =>
+const isPublic = (method: string, path: string): boolean =>
   PUBLIC.some(([m, re]) => m === method && re.test(path));
 
 async function userFromApiKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Promise<boolean> {
@@ -114,7 +114,7 @@ async function userFromSession(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Pro
 }
 
 /** Same-origin proof for cookie requests that change data: Origin (or Sec-Fetch-Site) plus a custom header. */
-export function assertSameOrigin(c: Context<AppEnv>) {
+export function assertSameOrigin(c: Context<AppEnv>): void {
   const origin = c.req.header("origin");
   const appOrigin = new URL(c.env.APP_URL).origin;
   const fetchSite = c.req.header("sec-fetch-site");

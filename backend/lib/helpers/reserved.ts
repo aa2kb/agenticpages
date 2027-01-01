@@ -150,7 +150,7 @@ const reserved: ReadonlySet<string> = new Set(RESERVED_LABELS);
 const PREFIXES = ["clkmail", "clk-", "clk.", "xn--"];
 
 /** Names taken at deploy time (`RESERVED_EXTRA`, comma separated): labels that already have DNS records. */
-export const reservedExtra = (env: object) =>
+export const reservedExtra = (env: object): string[] =>
   ((env as { RESERVED_EXTRA?: string }).RESERVED_EXTRA ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())

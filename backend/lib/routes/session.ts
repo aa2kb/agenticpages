@@ -70,7 +70,7 @@ const me = defineOp({
   },
 });
 
-export function registerSession(api: OpenAPIHono<AppEnv>) {
+export function registerSession(api: OpenAPIHono<AppEnv>): void {
   api.openapi(exchange, async (c) => {
     const { token } = c.req.valid("json");
     const db = c.get("db");

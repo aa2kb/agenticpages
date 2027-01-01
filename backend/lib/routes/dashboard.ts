@@ -9,7 +9,7 @@ import { requireWsAdmin, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
 const day = 86_400_000;
-const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+const date = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const query = z.object({
   group: z.enum(["day", "site", "threads"]).default("day"),
   days: z.enum(["7", "30", "90"]).default("30"),
@@ -58,7 +58,7 @@ const op = defineOp({
 });
 
 type Row = z.infer<typeof item>;
-export function registerDashboard(api: OpenAPIHono<AppEnv>) {
+export function registerDashboard(api: OpenAPIHono<AppEnv>): void {
   api.openapi(op, async (c) => {
     const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);
     const { cursor, limit, ...filters } = c.req.valid("query");
@@ -111,7 +111,7 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
     let total: z.infer<typeof counts> | null = null;
     let previous: z.infer<typeof counts> | null = null;
     let nextCursor: string | null = null;
-    const token = (rank: number, key: string) =>
+    const token = (rank: number, key: string): Promise<string> =>
       signToken(secret, { t: "dashboard", scope, at, rank, key, exp: at + 900_000 });
     if (byDay) {
       // Bound to at most 90 aggregate rows regardless of workspace size.
@@ -120,7 +120,7 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
         [...params],
       );
       const rows = new Map(results.map((r) => [r.k, r]));
-      const sum = (current: boolean) =>
+      const sum = (current: boolean): { views: number; matched: number; clicks: number | null } =>
         results.reduce(
           (acc, r) => {
             if (r.k >= date(start) === current) {

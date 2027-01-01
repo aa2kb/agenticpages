@@ -33,7 +33,7 @@ export const VersionSchema = z
     totalSize: z.number().int().openapi({ description: "Bytes" }),
     active: z.boolean().openapi({ description: "True when this is the version visitors see." }),
     createdBy: z.string(),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("Version");
 
@@ -46,16 +46,16 @@ export const SiteSchema = z
     subdomain: z.string().openapi({ example: "my-portfolio" }),
     siteSubdomain: z.string().optional(),
     workspaceSubdomain: z.string().nullable().optional(),
-    workspaceSiteUrl: z.string().url().nullable().optional().openapi({
+    workspaceSiteUrl: z.url().nullable().optional().openapi({
       description: "Workspace viewer address. Use activeDomainUrl to open a published page.",
     }),
     workspaceSiteReady: z
       .boolean()
       .optional()
       .openapi({ description: "Verified workspace HTTPS coverage." }),
-    subdomainChangeAllowedAt: z.string().datetime().nullable().optional(),
+    subdomainChangeAllowedAt: z.iso.datetime().nullable().optional(),
     host: z.string().openapi({ example: "acme.agenticpages.dev" }),
-    url: z.string().url().openapi({ example: "https://acme.agenticpages.dev/my-portfolio" }),
+    url: z.url().openapi({ example: "https://acme.agenticpages.dev/my-portfolio" }),
     status: z.enum(["active", "deleted"]),
     accessLevel: AccessLevelSchema,
     headerEnabled: z.boolean(),
@@ -79,7 +79,7 @@ export const SiteSchema = z
       example: "claude",
       description: "Where the page was made (claude, chatgpt, html, cli...).",
     }),
-    activeDomainUrl: z.string().url().nullable().optional().openapi({
+    activeDomainUrl: z.url().nullable().optional().openapi({
       description:
         "Browser address on GET /sites/{id}. The workspace viewer URL on hosted deployments. Null for empty or archived sites.",
     }),
@@ -87,11 +87,11 @@ export const SiteSchema = z
       description:
         "On GET /sites/{id}, the live version contains its selected default file or a root index.html.",
     }),
-    viewerUrl: z.string().url().openapi({
+    viewerUrl: z.url().openapi({
       example: "https://acme.agenticpages.dev/my-portfolio",
       description: "Opens the page in the viewer with comments.",
     }),
-    archivedAt: z.string().datetime().nullable(),
+    archivedAt: z.iso.datetime().nullable(),
     activeVersion: z.number().int().nullable(),
     analyticsEnabled: z.boolean(),
     sandbox: z
@@ -105,13 +105,13 @@ export const SiteSchema = z
       sessions: z.number().int().nullable(),
       avgSessionDuration: z.string().nullable(),
       bounceRate: z.string().nullable(),
-      syncedAt: z.string().datetime().nullable(),
+      syncedAt: z.iso.datetime().nullable(),
     }),
     currentVersion: VersionSchema.nullable()
       .optional()
       .openapi({ description: "The active version (only on single-site responses)." }),
-    createdAt: z.string().datetime(),
-    updatedAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
   })
   .openapi("Site");
 
@@ -131,7 +131,7 @@ export function viewerUrl(
   env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
   site: Pick<Site, "subdomain">,
   workspace?: string | null,
-) {
+): string {
   if (env.WORKSPACE_VIEWER !== "1") return siteUrl(env, site);
   const url = workspaceViewerUrl(env, site.subdomain, workspace);
   if (!url) throw notFound("No such page");

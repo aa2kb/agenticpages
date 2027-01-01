@@ -5,7 +5,7 @@ const maxEncoded = 4 * Math.ceil(maxBytes / 3) + 24;
 
 // Only inline raster images. The reader must never fetch an admin-supplied remote URL
 // or interpret a logo as markup. Check the file signature as well as the MIME label.
-function validLogo(value: string) {
+function validLogo(value: string): boolean {
   if (value.length > maxEncoded) return false;
   const parts = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
   if (!parts || parts[2]!.length % 4) return false;

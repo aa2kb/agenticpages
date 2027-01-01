@@ -94,7 +94,7 @@ const ActivitySchema = z
     targetType: z.string().nullable(),
     targetId: z.string().nullable(),
     targetName: z.string().nullable(),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("Activity");
 
@@ -379,7 +379,7 @@ async function sendInvite(
   to: string,
   wsName: string,
   from: string,
-) {
+): Promise<void> {
   try {
     await sendEmail(env, db, {
       to,
@@ -392,7 +392,7 @@ async function sendInvite(
   }
 }
 
-export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
+export function registerWorkspaces(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listWorkspaces, async (c) => {
     const db = c.get("db");
     const user = c.get("user");

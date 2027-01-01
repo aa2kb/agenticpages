@@ -3,7 +3,7 @@ import type { Bindings } from "../types";
 import { validRoute } from "./router";
 import type { Route } from "./router";
 
-export async function syncRoutes(env: Bindings, now = Date.now()) {
+export async function syncRoutes(env: Bindings, now = Date.now()): Promise<void> {
   const kv = env.ROUTES;
   const db = env.DB;
   if (!kv || !env.PUBLISHED_SITES) return;

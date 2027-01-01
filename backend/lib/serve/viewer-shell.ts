@@ -9,7 +9,7 @@ import type { Bindings } from "../types";
 export function usesSource(
   env: Pick<Bindings, "SOURCE_SITES" | "WORKSPACE_VIEWER">,
   label: string,
-) {
+): boolean {
   return env.WORKSPACE_VIEWER === "1" || Boolean(env.SOURCE_SITES?.split(",").includes(label));
 }
 
@@ -17,7 +17,7 @@ export function usesSource(
 const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
 
 /** A host may embed exactly one trusted viewer. Site HTML is never served from this origin. */
-export async function viewerShell(request: Request, env: Bindings, site: Site) {
+export async function viewerShell(request: Request, env: Bindings, site: Site): Promise<Response> {
   const url = new URL(request.url);
   if (!env.TOKEN_ENCRYPTION_KEY || url.protocol !== "https:") {
     return new Response(null, { status: 503 });
@@ -60,7 +60,11 @@ addEventListener('message',e=>{
   });
 }
 
-export async function viewerParent(env: Bindings, site: Site, proof: string) {
+export async function viewerParent(
+  env: Bindings,
+  site: Site,
+  proof: string,
+): Promise<string | null> {
   if (!env.TOKEN_ENCRYPTION_KEY) return null;
   const shell = await verifyToken(env.TOKEN_ENCRYPTION_KEY, proof, viewerShellClaims);
   return shell?.t === "viewer-shell" && shell.sid === site.id && shell.ep === site.viewerEpoch

@@ -8,7 +8,7 @@ import type { Bindings } from "../types";
 
 export type Mail = { to: string; subject: string; text: string; html?: string };
 
-const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
+const monthKey = (d = new Date()): string => d.toISOString().slice(0, 7);
 
 /**
  * Sends one email through Cloudflare Email Service. The paid plan includes 3,000 sends a month, so

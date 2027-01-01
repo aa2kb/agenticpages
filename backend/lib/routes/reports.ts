@@ -89,9 +89,9 @@ const report = defineOp({
 });
 
 type Summary = Omit<z.infer<typeof row>, "clickRate" | "signInRate"> & { rank: number };
-const rate = (n: number, d: number) => (d ? Math.round((1000 * n) / d) / 10 : null);
+const rate = (n: number, d: number): number | null => (d ? Math.round((1000 * n) / d) / 10 : null);
 
-export function registerReports(api: OpenAPIHono<AppEnv>) {
+export function registerReports(api: OpenAPIHono<AppEnv>): void {
   api.openapi(report, async (c) => {
     const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);
     const { cursor, limit, ...q } = c.req.valid("query");
@@ -123,7 +123,7 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
       "NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=s.folder_id AND f.personal=1 AND f.owner_id<>?)",
     ];
     params.push(c.get("user").id);
-    function add(column: string, value?: string) {
+    function add(column: string, value?: string): void {
       if (value) {
         where.push(`${column}=?`);
         params.push(value);

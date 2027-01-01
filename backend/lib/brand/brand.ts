@@ -31,12 +31,17 @@ export const WORDMARK: BrandShape = {
   d: WORDMARK_PATH,
 };
 
-function svg(width: number, height: number, body: string, viewBox = `0 0 ${width} ${height}`) {
+function svg(
+  width: number,
+  height: number,
+  body: string,
+  viewBox = `0 0 ${width} ${height}`,
+): string {
   return `<svg xmlns="http://www.w3.org/2000/svg" viewBox="${viewBox}" width="${width}" height="${height}"><title>AgenticPages</title>${body}</svg>\n`;
 }
 
 /** The boxed page and dot from the color and white-dot artwork. */
-export function markBody(fill = BRAND_INK) {
+export function markBody(fill = BRAND_INK): string {
   const symbol = fill === WHITE ? BRAND_INK : WHITE;
   return (
     `<rect width="512" height="512" rx="116" fill="${fill}"/>` +
@@ -46,16 +51,16 @@ export function markBody(fill = BRAND_INK) {
   );
 }
 
-export function markSvg(fill = BRAND_INK) {
+export function markSvg(fill = BRAND_INK): string {
   return svg(512, 512, markBody(fill));
 }
 
-export function faviconSvg() {
+export function faviconSvg(): string {
   const style = `<style>@media (prefers-color-scheme:dark){svg>rect{fill:${WHITE}}svg>g>g{fill:${BRAND_INK}}}</style>`;
   return svg(512, 512, style + markBody());
 }
 
-export function wordmarkSvg(fill = BRAND_INK) {
+export function wordmarkSvg(fill = BRAND_INK): string {
   return svg(
     WORDMARK.width,
     WORDMARK.height,
@@ -64,7 +69,7 @@ export function wordmarkSvg(fill = BRAND_INK) {
   );
 }
 
-export function logoSvg(fill = BRAND_INK) {
+export function logoSvg(fill = BRAND_INK): string {
   return svg(
     977,
     722,
@@ -72,6 +77,6 @@ export function logoSvg(fill = BRAND_INK) {
   );
 }
 
-export function logoHorizontalSvg(fill = BRAND_INK) {
+export function logoHorizontalSvg(fill = BRAND_INK): string {
   return svg(2764, 512, `${markBody(fill)}<path fill="${fill}" d="${WORDMARK.d}"/>`);
 }

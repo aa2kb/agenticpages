@@ -30,14 +30,14 @@ export const DomainSchema = z
     approvalStatus: z.enum(["pending_approval", "approved", "rejected"]),
     requestedBy: z.string().nullable(),
     approvedBy: z.string().nullable(),
-    approvedAt: z.string().datetime().nullable(),
+    approvedAt: z.iso.datetime().nullable(),
     deletedByUser: z.boolean(),
     sslStatus: z.string().nullable(),
     dnsRecords: z
       .array(DnsRecordSchema)
       .openapi({ description: "Records to add at the DNS provider (custom domains)" }),
     verificationErrors: z.array(z.string()),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("Domain");
 

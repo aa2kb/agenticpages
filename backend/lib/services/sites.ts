@@ -9,10 +9,15 @@ import { atLeast, isWorkspaceAdmin, loadAccess, policyColumns, roleFor } from ".
 import type { PageRole } from "./permissions";
 
 /** The site's address on the platform domain, e.g. `docs.agenticpages.dev`. */
-export const siteHost = (env: Pick<Bindings, "BASE_DOMAIN">, site: Pick<Site, "subdomain">) =>
-  `${site.subdomain}.${env.BASE_DOMAIN}`;
+export const siteHost = (
+  env: Pick<Bindings, "BASE_DOMAIN">,
+  site: Pick<Site, "subdomain">,
+): string => `${site.subdomain}.${env.BASE_DOMAIN}`;
 /** Local dev (`BASE_DOMAIN=localhost`) serves sites over plain http on the dev server's port. */
-export const siteUrl = (env: Pick<Bindings, "BASE_DOMAIN">, site: Pick<Site, "subdomain">) =>
+export const siteUrl = (
+  env: Pick<Bindings, "BASE_DOMAIN">,
+  site: Pick<Site, "subdomain">,
+): string =>
   env.BASE_DOMAIN === "localhost"
     ? `http://${siteHost(env, site)}:5199`
     : `https://${siteHost(env, site)}`;
@@ -79,4 +84,4 @@ export async function requirePage(
 }
 
 /** R2 key of a file's bytes. Content-addressed, shared by every version of the site that has the same file. */
-export const blobKey = (siteId: string, sha256: string) => `s/${siteId}/${sha256}`;
+export const blobKey = (siteId: string, sha256: string): string => `s/${siteId}/${sha256}`;

@@ -19,7 +19,7 @@ const cookieName = "__Host-ap_frame";
 const lifetime = 1800;
 type Credential = (typeof frameTickets.$inferSelect)["credential"];
 
-function cleanPath(target: string) {
+function cleanPath(target: string): string {
   if (
     !/^\/(?!\/)/.test(target) ||
     target.includes("\\") ||

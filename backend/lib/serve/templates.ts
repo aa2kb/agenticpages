@@ -5,7 +5,7 @@
 
 import { BRAND_ACCENT, BRAND_INK, MARK, markBody } from "../brand/brand";
 
-export const escapeHtml = (s: string) =>
+export const escapeHtml = (s: string): string =>
   s
     .replaceAll("&", "&amp;")
     .replaceAll("<", "&lt;")
@@ -46,7 +46,7 @@ export function pageLayout({ title, body, nonce, script }: PageOptions): string 
 <body><main>${LOGO}${body}</main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`;
 }
 
-const MADE_WITH = (baseUrl: string) =>
+const MADE_WITH = (baseUrl: string): string =>
   `<p class="foot">Hosted on <a href="${escapeHtml(baseUrl)}">AgenticPages</a></p>`;
 
 export type ErrorKind =
@@ -108,7 +108,7 @@ const ERRORS: Record<
   },
 };
 
-export const errorStatus = (kind: ErrorKind) => ERRORS[kind].status;
+export const errorStatus = (kind: ErrorKind): number => ERRORS[kind].status;
 
 export function errorPage(kind: ErrorKind, baseUrl: string): string {
   const e = ERRORS[kind];

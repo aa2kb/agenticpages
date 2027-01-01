@@ -32,7 +32,7 @@ export type Incoming = {
 };
 export type StoredFile = { path: string; size: number; contentType: string; hash: string };
 
-const tooLarge = (message: string, code: string) => new HttpError(413, code, message);
+const tooLarge = (message: string, code: string): HttpError => new HttpError(413, code, message);
 
 /** Content type from the file name; a client hint only fills in names we don't know. */
 export function contentTypeOf(path: string, hint?: string | null): string {
@@ -42,7 +42,7 @@ export function contentTypeOf(path: string, hint?: string | null): string {
   return h && /^[a-z0-9.+-]+\/[a-z0-9.+-]+$/.test(h) ? h : known;
 }
 
-export function assertFileSize(path: string, size: number) {
+export function assertFileSize(path: string, size: number): void {
   if (size > MAX_FILE_BYTES) {
     throw tooLarge(`${path} is larger than ${MAX_FILE_BYTES / 1024 / 1024} MB`, "file_too_large");
   }
@@ -127,7 +127,7 @@ async function checkSingleFile(db: Db, guard: ReturnType<typeof singleFileGuard>
   }
 }
 
-async function checkBatch(db: Db, versionId: string, incoming: Incoming[]) {
+async function checkBatch(db: Db, versionId: string, incoming: Incoming[]): Promise<void> {
   const existing = await db
     .select({ path: files.path })
     .from(files)

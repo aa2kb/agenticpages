@@ -15,10 +15,11 @@ import type { Bindings } from "../types";
 
 const VIEWER_DAYS = 30;
 
-export const isHttps = (request: Request) => new URL(request.url).protocol === "https:";
+export const isHttps = (request: Request): boolean => new URL(request.url).protocol === "https:";
 
 /** `__Host-` names can't be set or overwritten from a sibling host (docs/decisions/user-content-domain.md). */
-export const viewerCookieName = (https: boolean) => (https ? "__Host-ap_viewer" : "ap_viewer");
+export const viewerCookieName = (https: boolean): "__Host-ap_viewer" | "ap_viewer" =>
+  https ? "__Host-ap_viewer" : "ap_viewer";
 
 export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get("cookie");
@@ -51,7 +52,7 @@ export async function viewerCookie(
   return `${viewerCookieName(https)}=${token}; Path=/; Max-Age=${VIEWER_DAYS * 86_400}; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`;
 }
 
-export const clearViewerCookie = (request: Request) => {
+export const clearViewerCookie = (request: Request): string => {
   const https = isHttps(request);
   return `${viewerCookieName(https)}=; Path=/; Max-Age=0; HttpOnly; SameSite=Lax${https ? "; Secure" : ""}`;
 };
@@ -76,7 +77,7 @@ export async function viewerEmail(
   env: Pick<Bindings, "TOKEN_ENCRYPTION_KEY">,
   request: Request,
   site: Site,
-) {
+): Promise<string | null> {
   return (await viewerProof(env, request, site))?.em ?? null;
 }
 
@@ -86,7 +87,12 @@ export async function mayViewPrivate(db: Db, site: Site, email: string): Promise
 }
 
 /** A hand-off to either viewer host must not outlive the page invitation session. */
-export async function validInviteSession(db: Db, site: Site, email: string, digest: string) {
+export async function validInviteSession(
+  db: Db,
+  site: Site,
+  email: string,
+  digest: string,
+): Promise<boolean | undefined> {
   const [row] = await db
     .select({ role: siteShares.role })
     .from(pageInvites)

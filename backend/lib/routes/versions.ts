@@ -117,7 +117,7 @@ const defaultPage = defineOp({
   responses: { 200: jsonResponse(z.object({ version: VersionSchema })) },
 });
 
-export function registerVersions(api: OpenAPIHono<AppEnv>) {
+export function registerVersions(api: OpenAPIHono<AppEnv>): void {
   api.openapi(create, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const { empty, baseVersion } = c.req.valid("query");

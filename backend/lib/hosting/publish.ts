@@ -18,7 +18,7 @@ export async function publishBuild(
   version: Version,
   userId: string,
   expectedActive?: number,
-) {
+): Promise<boolean> {
   const bucket = env.PUBLISHED_SITES;
   if (!bucket || !env.ROUTES || site.accessLevel !== "public") return false;
   const db = createDb(env.DB);
@@ -103,7 +103,7 @@ export async function publishBuild(
         throw badRequest("Use content-hashed dependencies in assets/");
       }
     }
-    async function readSource(f: (typeof inventory)[number]) {
+    async function readSource(f: (typeof inventory)[number]): Promise<ArrayBuffer> {
       const src = await env.SITES.get(blobKey(site.id, f.hash));
       if (!src || src.size !== f.size) throw badRequest("Incomplete upload");
       const body = await src.arrayBuffer();

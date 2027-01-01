@@ -27,24 +27,24 @@ const ShareSchema = z
   .object({
     id: z.string().openapi({ example: "sh_a1b2c3d4e5f6g7h8" }),
     siteId: z.string(),
-    email: z.string().email().openapi({ example: "friend@example.com" }),
+    email: z.email().openapi({ example: "friend@example.com" }),
     role: z
       .enum(["view", "comment"])
       .openapi({ description: "view: can open the page. comment: can also comment." }),
     invitedBy: z.string().nullable(),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("Share");
 
 const ViewerSchema = z
   .object({
-    email: z.string().email(),
+    email: z.email(),
     siteCount: z
       .number()
       .int()
       .openapi({ description: "How many of your sites this email has opened." }),
     lastSite: z.object({ id: z.string(), name: z.string(), host: z.string() }),
-    lastVerifiedAt: z.string().datetime(),
+    lastVerifiedAt: z.iso.datetime(),
   })
   .openapi("Viewer");
 
@@ -272,7 +272,7 @@ async function invite(
   };
 }
 
-export function registerShares(api: OpenAPIHono<AppEnv>) {
+export function registerShares(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listShares, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
     const rows = await c

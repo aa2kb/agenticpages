@@ -36,11 +36,17 @@ export const ErrorBody = z
   })
   .openapi("Error");
 
-export const jsonBody = <T extends z.ZodType>(schema: T, required = true) => ({
+export const jsonBody = <T extends z.ZodType>(
+  schema: T,
+  required = true,
+): { content: { "application/json": { schema: T } }; required: boolean } => ({
   content: { "application/json": { schema } },
   required,
 });
-export const jsonResponse = <T extends z.ZodType>(schema: T, description = "OK") => ({
+export const jsonResponse = <T extends z.ZodType>(
+  schema: T,
+  description = "OK",
+): { content: { "application/json": { schema: T } }; description: string } => ({
   content: { "application/json": { schema } },
   description,
 });
@@ -111,7 +117,7 @@ export function defineOp<R extends RouteConfig>(
 }
 
 /** `{ id }` style params. */
-export const idParam = (name: string, example = "st_abc123") =>
+export const idParam = (name: string, example = "st_abc123"): z.ZodString =>
   z
     .string()
     .max(64)

@@ -11,7 +11,7 @@ import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 import { decide, viewerProof } from "./access";
 
-export function privateRequest(req: Request) {
+export function privateRequest(req: Request): boolean {
   return req.headers.get("sec-gpc") === "1" || req.headers.get("dnt") === "1";
 }
 
@@ -111,9 +111,9 @@ document.addEventListener('click',e=>{
 })();`;
 
 const ids = z.object({
-  view: z.string().uuid(),
-  session: z.string().uuid(),
-  browser: z.string().uuid(),
+  view: z.uuid(),
+  session: z.uuid(),
+  browser: z.uuid(),
   version: z.number().int(),
 });
 const body = z.discriminatedUnion("kind", [
@@ -131,7 +131,7 @@ const body = z.discriminatedUnion("kind", [
   ids
     .extend({
       kind: z.literal("click"),
-      id: z.string().uuid(),
+      id: z.uuid(),
       target: z.string().regex(/^(Link|Button) #[1-9]\d{0,4}$/),
     })
     .strict(),
@@ -224,7 +224,7 @@ export async function collect(
   return end(204);
 }
 
-export async function challenge(db: Db, site: Site, req: Request, id: string) {
+export async function challenge(db: Db, site: Site, req: Request, id: string): Promise<void> {
   if (!site.workspaceId || site.accessLevel === "public" || !(await policy(db, site, req)).detail) {
     return;
   }
@@ -239,7 +239,7 @@ export async function challenge(db: Db, site: Site, req: Request, id: string) {
   });
 }
 
-export async function verified(db: Db, req: Request, id: string, email: string) {
+export async function verified(db: Db, req: Request, id: string, email: string): Promise<void> {
   if (privateRequest(req)) return;
   await db
     .update(observations)

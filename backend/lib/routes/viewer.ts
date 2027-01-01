@@ -167,7 +167,7 @@ export async function workspaceOf(
 export const commentVisibilityFor = (site: Site, ws: Workspace | null) =>
   site.commentVisibility ?? ws?.commentVisibility ?? "all";
 
-const day = (d = new Date()) => d.toISOString().slice(0, 10);
+const day = (d = new Date()): string => d.toISOString().slice(0, 10);
 
 async function track(c: Context<AppEnv>, site: Site, ws: Workspace | null, who: Identity) {
   const db = c.get("db");
@@ -247,15 +247,15 @@ const ViewSchema = z
         name: z.string(),
         subdomain: z.string(),
         kind: PageKindSchema,
-        url: z.string().url(),
-        viewerUrl: z.string().url(),
+        url: z.url(),
+        viewerUrl: z.url(),
         owner: z.object({ name: z.string().nullable(), email: z.string() }),
-        updatedAt: z.string().datetime(),
+        updatedAt: z.iso.datetime(),
       })
       .nullable()
       .openapi({ description: "Only when access is `allow`." }),
     domainViewer: z.boolean().optional(),
-    frameUrl: z.string().url().nullable().openapi({
+    frameUrl: z.url().nullable().openapi({
       description:
         "What the viewer loads in its frame. Private pages get a short-lived sign-in link.",
     }),
@@ -369,7 +369,7 @@ const useInvite = defineOp({
       }),
     ),
   },
-  responses: { 200: jsonResponse(z.object({ viewerUrl: z.string().url() })) },
+  responses: { 200: jsonResponse(z.object({ viewerUrl: z.url() })) },
 });
 const readerSendCode = defineOp({
   method: "post",
@@ -434,7 +434,7 @@ const readerMe = defineOp({
 });
 
 /** Reader requests that change data come from the viewer itself. */
-function sameOrigin(c: Context<AppEnv>) {
+function sameOrigin(c: Context<AppEnv>): void {
   if (c.get("via") === "api_key") return;
   assertSameOrigin(c);
 }
@@ -561,7 +561,7 @@ export async function viewFor(
   } as const;
 }
 
-export function registerViewer(api: OpenAPIHono<AppEnv>) {
+export function registerViewer(api: OpenAPIHono<AppEnv>): void {
   api.openapi(emailImage, invitationImage);
   api.openapi(openInvite, (c) => c.html(invitationPage(c), 200));
   api.openapi(useInvite, async (c) => {
@@ -645,7 +645,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
       .where(eq(readerCodes.email, email))
       .orderBy(desc(readerCodes.createdAt))
       .limit(1);
-    const bad = () => badRequest("That code is wrong or has expired", "invalid_code");
+    const bad = (): HttpError => badRequest("That code is wrong or has expired", "invalid_code");
     if (!row || row.expiresAt.getTime() < Date.now()) throw bad();
     const [tried] = await db
       .update(readerCodes)

@@ -54,4 +54,4 @@ export function contentTypeFor(path: string): string {
   return TYPES[extensionOf(path)] ?? "application/octet-stream";
 }
 
-export const isHtml = (path: string) => ["html", "htm"].includes(extensionOf(path));
+export const isHtml = (path: string): boolean => ["html", "htm"].includes(extensionOf(path));

@@ -3,7 +3,7 @@ import type { ZodType } from "zod";
 import { fromBase64Url, toBase64Url } from "./ids";
 import { logUnlessMalformed } from "./log-unless-malformed";
 
-const hex = (buf: ArrayBuffer) =>
+const hex = (buf: ArrayBuffer): string =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 
 export async function sha256Hex(value: string | BufferSource): Promise<string> {

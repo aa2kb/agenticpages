@@ -147,9 +147,9 @@ const presign = defineOp({
         urls: z.array(
           z.object({
             path: z.string(),
-            url: z.string().url(),
+            url: z.url(),
             method: z.literal("PUT"),
-            expiresAt: z.string().datetime(),
+            expiresAt: z.iso.datetime(),
           }),
         ),
       }),
@@ -257,11 +257,11 @@ const listFiles = defineOp({
         version: VersionSchema,
         files: z.array(
           FileSchema.extend({
-            createdAt: z.string().datetime().openapi({
+            createdAt: z.iso.datetime().openapi({
               description:
                 "Created here in UTC. Clones and moves preserve this time. Older files use their recorded row creation time.",
             }),
-            modifiedAt: z.string().datetime().openapi({
+            modifiedAt: z.iso.datetime().openapi({
               description:
                 "Last content change in UTC, falling back to createdAt when no change was recorded.",
             }),
@@ -370,13 +370,13 @@ function pathFromUrl(c: Context<AppEnv>, siteId: string): string {
   }
 }
 
-const versionNumber = (raw: string | undefined) => {
+const versionNumber = (raw: string | undefined): number => {
   const n = Number(raw);
   if (!Number.isInteger(n) || n < 0) throw notFound("Version doesn't exist");
   return n;
 };
 
-export function registerFiles(api: OpenAPIHono<AppEnv>) {
+export function registerFiles(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listFiles, async (c) => {
     const { id, version } = c.req.valid("param");
     const site = await requireSiteAccess(c, id);

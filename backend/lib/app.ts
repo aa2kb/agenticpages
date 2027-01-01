@@ -63,7 +63,7 @@ const healthOp = defineOp({
   },
 });
 
-export function createApi() {
+export function createApi(): OpenAPIHono<AppEnv> {
   const api = new OpenAPIHono<AppEnv>({
     defaultHook: (result, c) => {
       if (result.success) return undefined;

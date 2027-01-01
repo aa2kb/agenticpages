@@ -1,4 +1,5 @@
 import type { SQL } from "drizzle-orm";
+import type { NodePgDatabase } from "drizzle-orm/node-postgres";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, types } from "pg";
 import type { PoolClient, QueryConfig, QueryResult } from "pg";
@@ -12,7 +13,7 @@ import type { WorkerSetting } from "./worker-settings";
 import { writeLog } from "./write-log";
 
 // Epoch milliseconds, counters and SUM(integer) must remain numbers on the wire.
-function safeInteger(value: string) {
+function safeInteger(value: string): number {
   const result = Number(value);
   if (!Number.isSafeInteger(result)) throw new RangeError("Unexpected PostgreSQL integer");
   return result;
@@ -20,7 +21,7 @@ function safeInteger(value: string) {
 types.setTypeParser(types.builtins.INT8, safeInteger);
 types.setTypeParser(types.builtins.NUMERIC, safeInteger);
 
-export function createDb(pool: Pool) {
+export function createDb(pool: Pool): NodePgDatabase<typeof schema> & { $client: Pool } {
   return drizzle(pool, { schema });
 }
 export type Db = Omit<ReturnType<typeof createDb>, "$client">;
@@ -30,7 +31,7 @@ export async function rows<T extends Record<string, unknown>>(db: Db, statement:
 }
 
 // Only for queries assembled from fixed SQL fragments. Values always travel separately.
-export function parameters(query: string) {
+export function parameters(query: string): string {
   let index = 0;
   return query.replaceAll("?", () => `$${++index}`);
 }
@@ -71,7 +72,7 @@ export async function withDatabase<T>(env: WorkerEnv, work: (bindings: Bindings)
     // Pin reads to a read-only transaction. Static docs, paused jobs and refused writes
     // do not need a connection. Do not expose a way to check out another client.
     let transaction: Promise<PoolClient> | undefined;
-    const start = async () => {
+    const start = async (): Promise<PoolClient> => {
       const client = await pool.connect();
       try {
         await client.query("BEGIN READ ONLY");

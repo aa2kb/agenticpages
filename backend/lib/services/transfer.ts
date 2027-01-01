@@ -11,7 +11,7 @@ import { contentTypeOf, MAX_FILES_PER_VERSION } from "./files";
 
 type Transfer = { action: "move" | "copy"; from: string; to: string };
 
-function validate(path: string) {
+function validate(path: string): void {
   if (normalizePath(path) !== path || isHiddenEntry(path)) {
     throw badRequest("Use a visible, site-relative path");
   }

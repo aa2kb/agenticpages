@@ -146,7 +146,7 @@ const Link = z
     ownerFirstName: z.string().nullable(),
     ownerLastName: z.string().nullable(),
     viewerCount: z.number().int(),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("SiteLink");
 
@@ -358,7 +358,7 @@ const cover = defineOp({
   },
 });
 
-export function registerSites(api: OpenAPIHono<AppEnv>) {
+export function registerSites(api: OpenAPIHono<AppEnv>): void {
   api.openapi(cover, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "edit");
     const object = await c.env.SITES.get(`covers/${site.id}.png`);

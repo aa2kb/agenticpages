@@ -12,7 +12,7 @@ export const siteActivity = z.object({
 });
 
 const day = 86_400_000;
-const date = (epoch: number) => new Date(epoch).toISOString().slice(0, 10);
+const date = (epoch: number): string => new Date(epoch).toISOString().slice(0, 10);
 
 /** Only receives authorized site IDs. Never return visitor IDs or event details. */
 export async function directoryActivity(

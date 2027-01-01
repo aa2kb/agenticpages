@@ -3,7 +3,7 @@ import { z } from "@hono/zod-openapi";
 export const UserSchema = z
   .object({
     id: z.string().openapi({ example: "us_a1b2c3d4e5f6g7h8" }),
-    email: z.string().email(),
+    email: z.email(),
     firstName: z.string().nullable(),
     lastName: z.string().nullable(),
     profileImageUrl: z.string().nullable(),
@@ -14,7 +14,7 @@ export const UserSchema = z
       .string()
       .nullable()
       .openapi({ description: "The workspace used when a request names `current`." }),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("User");
 
@@ -25,7 +25,11 @@ export const PageQuery = z.object({
   limit: z.coerce.number().int().min(1).max(100).default(20).openapi({ example: 20 }),
 });
 
-export const pageMeta = (total: number, page: number, limit: number) => ({
+export const pageMeta = (
+  total: number,
+  page: number,
+  limit: number,
+): { total: number; page: number; limit: number; pages: number } => ({
   total,
   page,
   limit,
@@ -53,7 +57,10 @@ export const OptionalPageQuery = z.object({
 /** The `page` and `limit` of a list request, as validated. */
 export type PageQuery = { page?: number | undefined; limit?: number | undefined };
 
-export function pageOf<T>(rows: T[], q: PageQuery) {
+export function pageOf<T>(
+  rows: T[],
+  q: PageQuery,
+): { items: T[]; page: ReturnType<typeof pageMeta> } {
   if (q.page === undefined && q.limit === undefined) {
     return { items: rows, page: pageMeta(rows.length, 1, Math.max(rows.length, 1)) };
   }

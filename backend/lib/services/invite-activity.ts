@@ -11,7 +11,7 @@ import type { AppEnv } from "../types";
 
 const DAY = 86_400_000;
 // Tie a redemption to exactly one send, even during a resend. Neither secret goes into the timeline.
-const messageId = (hash: string) => sha256Hex(`invite-message:${hash}`);
+const messageId = (hash: string): Promise<string> => sha256Hex(`invite-message:${hash}`);
 
 export async function startMessage(
   c: Context<AppEnv>,
@@ -35,7 +35,7 @@ export async function startMessage(
   };
 }
 
-export async function recordLink(c: Context<AppEnv>, hash: string, now: number) {
+export async function recordLink(c: Context<AppEnv>, hash: string, now: number): Promise<void> {
   if (privateRequest(c.req.raw)) return;
   await c.env.DB.query(
     `UPDATE invite_messages SET linked_at=$1, device=$2 WHERE id=$3 AND linked_at IS NULL

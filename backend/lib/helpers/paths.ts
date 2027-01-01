@@ -44,7 +44,7 @@ export function isHiddenEntry(path: string): boolean {
 /** index.html first, then the first html file, then the first pdf, then the first ppt/pptx (alphabetical). */
 export function detectDefaultPage(paths: string[]): string | null {
   const sorted = [...paths].sort();
-  const lower = (p: string) => p.toLowerCase();
+  const lower = (p: string): string => p.toLowerCase();
   const rootIndex = sorted.find((p) => lower(p) === "index.html");
   if (rootIndex) return rootIndex;
   const html = sorted.find((p) => /\.html?$/.test(lower(p)));

@@ -10,8 +10,8 @@ import { requireWsAdmin, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
 const day = 86_400_000;
-const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
-const since = (at: number, days: number) => (Math.floor(at / day) + 1 - days) * day;
+const date = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
+const since = (at: number, days: number): number => (Math.floor(at / day) + 1 - days) * day;
 const devices = ["Desktop", "Mobile", "Tablet", "Unknown"] as const;
 const period = z.enum(["7", "30", "90"]).default("30");
 const source = z.enum(["viewer", "measured"]);
@@ -142,7 +142,7 @@ async function requireVisitor(
   scope: Scope,
   workspace: string,
   visitor: string,
-) {
+): Promise<void> {
   const found = await db.query(
     parameters(`WITH chosen AS (${scope.sql})
     SELECT 1 FROM chosen s WHERE NOT EXISTS (
@@ -274,7 +274,7 @@ async function history(
   return results;
 }
 
-export function registerVisitorActivity(api: OpenAPIHono<AppEnv>) {
+export function registerVisitorActivity(api: OpenAPIHono<AppEnv>): void {
   api.openapi(siteDevices, async (c) => {
     const { site, workspace } = await requirePage(c, c.req.valid("param").id, "edit");
     const scope = { sql: "SELECT id FROM sites WHERE id=? AND status='active'", args: [site.id] };

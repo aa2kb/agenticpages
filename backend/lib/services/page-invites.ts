@@ -95,7 +95,7 @@ export async function sendPageLink(
   }
 }
 
-export function invitationPage(c: Context<AppEnv>) {
+export function invitationPage(c: Context<AppEnv>): string {
   if (new URL(c.req.url).origin !== new URL(c.env.APP_URL).origin) throw notFound();
   const nonce = randomSecret();
   c.header("cache-control", "private, no-store");
@@ -228,7 +228,7 @@ export async function invitedReader(c: Context<AppEnv>, site: Site) {
   } as const;
 }
 
-export async function clearInvites(c: Context<AppEnv>) {
+export async function clearInvites(c: Context<AppEnv>): Promise<void> {
   for (const [name, secret] of Object.entries(getCookie(c))) {
     if (!name.startsWith(prefix(c)) || !/^st_[a-z0-9]{16}$/.test(name.slice(prefix(c).length))) {
       continue;

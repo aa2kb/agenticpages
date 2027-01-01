@@ -39,8 +39,8 @@ const ReplySchema = z
     id: z.string(),
     author: AuthorSchema,
     body: z.string(),
-    createdAt: z.string().datetime(),
-    editedAt: z.string().datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    editedAt: z.iso.datetime().nullable(),
   })
   .openapi("CommentReply");
 
@@ -59,10 +59,10 @@ export const ThreadSchema = z
       .nullable(),
     internal: z.boolean().openapi({ description: "Only people who can edit the page see it." }),
     resolved: z.boolean(),
-    resolvedAt: z.string().datetime().nullable(),
+    resolvedAt: z.iso.datetime().nullable(),
     replies: z.array(ReplySchema),
-    createdAt: z.string().datetime(),
-    editedAt: z.string().datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    editedAt: z.iso.datetime().nullable(),
   })
   .openapi("CommentThread");
 
@@ -163,7 +163,7 @@ const InboxGroupSchema = z
       id: z.string(),
       name: z.string(),
       subdomain: z.string(),
-      viewerUrl: z.string().url(),
+      viewerUrl: z.url(),
     }),
     open: z.number().int(),
     total: z.number().int(),
@@ -335,7 +335,7 @@ async function openPage(c: Context<AppEnv>, ref: string) {
   return { site, ws, who, role, viewer: { who, role, teamIds, teamEmails } satisfies Viewer };
 }
 
-function writeCheck(c: Context<AppEnv>) {
+function writeCheck(c: Context<AppEnv>): void {
   if (c.get("via") !== "api_key") assertSameOrigin(c);
 }
 
@@ -371,7 +371,7 @@ async function threadOf(db: Db, v: Viewer, rootId: string) {
 
 // ---------------------------------------------------------------- routes
 
-export function registerComments(api: OpenAPIHono<AppEnv>) {
+export function registerComments(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listComments, async (c) => {
     const { id } = c.req.valid("param");
     const { status = "all" } = c.req.valid("query");

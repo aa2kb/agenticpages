@@ -16,7 +16,7 @@ export const pageMetric = z.enum([
 type Metric = z.infer<typeof pageMetric>;
 type Source = "off" | "viewer" | "measured";
 const day = 86_400_000;
-const date = (at: number) => new Date(at).toISOString().slice(0, 10);
+const date = (at: number): string => new Date(at).toISOString().slice(0, 10);
 
 // Caller supplies only authorized pages. Pass the batch of IDs as one JSON array.
 export async function pageCounts(
@@ -62,7 +62,7 @@ export async function pageCounts(
         return ids.map((id) => ({ id, openComments: 0, commentCount: 0 }));
       }
       // Apply the inbox visibility rule to both the root and the reply. No comment text leaves the database.
-      const visible = (alias: "c" | "root") => `(${alias}.author_user_id = s.owner_id OR
+      const visible = (alias: "c" | "root"): string => `(${alias}.author_user_id = s.owner_id OR
         lower(${alias}.author_email) = ? OR EXISTS (SELECT 1 FROM workspace_members m
         WHERE m.workspace_id = s.workspace_id AND m.status = 'active'
           AND (m.user_id = ${alias}.author_user_id OR lower(m.email) = lower(${alias}.author_email))))`;

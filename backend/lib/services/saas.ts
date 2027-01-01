@@ -52,9 +52,9 @@ export function dnsStatusFor(
   return "active";
 }
 
-export const saasError = (message: string) => new HttpError(502, "saas_error", message);
+export const saasError = (message: string): HttpError => new HttpError(502, "saas_error", message);
 
-export function isSimulated(env: Pick<Bindings, "SAAS_MODE">) {
+export function isSimulated(env: Pick<Bindings, "SAAS_MODE">): boolean {
   return env.SAAS_MODE === "simulate";
 }
 

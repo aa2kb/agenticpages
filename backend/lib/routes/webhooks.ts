@@ -23,7 +23,7 @@ const clerkWebhook = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
-export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
+export function registerWebhooks(api: OpenAPIHono<AppEnv>): void {
   api.use(
     "/api/webhooks/clerk",
     bodyLimit({

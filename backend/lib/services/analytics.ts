@@ -146,10 +146,10 @@ export async function syncAnalytics(
 }
 
 /** All-time totals on the site row, from its weekly rows. Averages are weighted by sessions. */
-async function refreshSiteTotals(db: Db, siteId: string, syncedAt: Date) {
+async function refreshSiteTotals(db: Db, siteId: string, syncedAt: Date): Promise<void> {
   const weeks = await db.select().from(analyticsWeekly).where(eq(analyticsWeekly.siteId, siteId));
   const sessions = weeks.reduce((n, w) => n + w.sessions, 0);
-  const weighted = (pick: (w: (typeof weeks)[number]) => string) =>
+  const weighted = (pick: (w: (typeof weeks)[number]) => string): number =>
     sessions ? weeks.reduce((n, w) => n + Number(pick(w)) * w.sessions, 0) / sessions : 0;
   await db
     .update(sites)

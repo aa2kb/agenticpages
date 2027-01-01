@@ -23,7 +23,7 @@ export const WorkspaceSchema = z
     id: z.string().openapi({ example: "ws_a1b2c3d4e5f6g7h8" }),
     name: z.string().openapi({ example: "Acme" }),
     workspaceSubdomain: z.string().nullable(),
-    subdomainChangeAllowedAt: z.string().datetime().nullable(),
+    subdomainChangeAllowedAt: z.iso.datetime().nullable(),
     personal: z.boolean(),
     role: z.enum(["owner", "admin", "member"]).openapi({ description: "Your role here." }),
     current: z.boolean(),
@@ -68,7 +68,7 @@ export const WorkspaceSchema = z
         .nullable()
         .openapi({ description: "Short notice in the viewer header (32 characters)." }),
     }),
-    createdAt: z.string().datetime(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("Workspace");
 
@@ -82,8 +82,8 @@ export const MemberSchema = z
     role: z.enum(["owner", "admin", "member"]),
     status: z.enum(["invited", "active"]),
     invitedBy: z.string().nullable(),
-    joinedAt: z.string().datetime().nullable(),
-    createdAt: z.string().datetime(),
+    joinedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
   })
   .openapi("Member");
 

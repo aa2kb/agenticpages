@@ -21,7 +21,7 @@ import { challenge, verified } from "./measure";
 const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 
-const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
+const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   new Response(JSON.stringify(data), {
     status,
     headers: {
@@ -30,7 +30,7 @@ const json = (data: unknown, status = 200, headers: Record<string, string> = {})
       ...headers,
     },
   });
-const err = (status: number, code: string, message: string) =>
+const err = (status: number, code: string, message: string): Response =>
   json({ error: { code, message } }, status);
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
@@ -44,7 +44,7 @@ function randomCode(): string {
   return String(buf[0]! % 1_000_000).padStart(6, "0");
 }
 
-const codeHash = (site: Site, email: string, code: string) =>
+const codeHash = (site: Site, email: string, code: string): Promise<string> =>
   sha256Hex(`${site.id}|${email}|${code}`);
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
@@ -154,7 +154,7 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
     .where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email)))
     .orderBy(desc(gateCodes.createdAt))
     .limit(1);
-  const bad = () => err(400, "invalid_code", "That code is wrong or has expired");
+  const bad = (): Response => err(400, "invalid_code", "That code is wrong or has expired");
   if (!row || row.expiresAt.getTime() < Date.now()) return bad();
   // Count the try first, in one statement, so parallel guesses can't beat the limit.
   const [tried] = await db

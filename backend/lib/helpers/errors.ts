@@ -43,14 +43,15 @@ export class HttpError extends Error {
   }
 }
 
-export const badRequest = (message: string, code = "invalid_request") =>
+export const badRequest = (message: string, code = "invalid_request"): HttpError =>
   new HttpError(400, code, message);
-export const unauthorized = (message = "Sign in or send an API key") =>
+export const unauthorized = (message = "Sign in or send an API key"): HttpError =>
   new HttpError(401, "unauthorized", message);
-export const forbidden = (message = "You don't have access to this") =>
+export const forbidden = (message = "You don't have access to this"): HttpError =>
   new HttpError(403, "forbidden", message);
-export const notFound = (what = "Not found") => new HttpError(404, "not_found", what);
-export const conflict = (message: string, code = "conflict") => new HttpError(409, code, message);
+export const notFound = (what = "Not found"): HttpError => new HttpError(404, "not_found", what);
+export const conflict = (message: string, code = "conflict"): HttpError =>
+  new HttpError(409, code, message);
 
 /** Default code for a bare HTTP status (Hono's own exceptions, body limits). */
 export const codeForStatus = (status: number): string =>

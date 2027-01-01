@@ -16,7 +16,7 @@ const CODE_MINUTES = 5;
 const DEVICE_MINUTES = 10;
 const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789";
 
-const userCode = () => {
+const userCode = (): string => {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
   const chars = Array.from(bytes, (b) => USER_CODE_ALPHABET[b % USER_CODE_ALPHABET.length]).join(
     "",
@@ -30,7 +30,7 @@ const normalizeUserCode = (v: string) =>
     .replace(/^(.{4})(.{4})$/, "$1-$2");
 
 const AppInfo = z
-  .object({ name: z.string(), appId: z.string(), callbackUrl: z.string().url() })
+  .object({ name: z.string(), appId: z.string(), callbackUrl: z.url() })
   .openapi("ConnectAppInfo");
 const err = (code: string, message: string, status: 400 | 401 | 404 | 410 = 400) =>
   new HttpError(status, code, message);
@@ -177,7 +177,7 @@ const deviceLookup = defineOp({
         clientName: z.string(),
         userCode: z.string(),
         status: z.string(),
-        expiresAt: z.string().datetime(),
+        expiresAt: z.iso.datetime(),
       }),
     ),
   },
@@ -235,7 +235,7 @@ async function findApp(db: AppEnv["Variables"]["db"], appId: string) {
   return app;
 }
 
-export function registerConnect(api: OpenAPIHono<AppEnv>) {
+export function registerConnect(api: OpenAPIHono<AppEnv>): void {
   api.openapi(appInfo, async (c) => {
     const app = await findApp(c.get("db"), c.req.valid("query").app_id);
     if (!app) throw notFound("Unknown app");

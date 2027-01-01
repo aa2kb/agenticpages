@@ -45,7 +45,7 @@ import { registerReports } from "./reports";
 import { registerVisitorActivity } from "./visitor-activity";
 
 const PageRef = z
-  .object({ id: z.string(), name: z.string(), subdomain: z.string(), viewerUrl: z.string().url() })
+  .object({ id: z.string(), name: z.string(), subdomain: z.string(), viewerUrl: z.url() })
   .openapi("PageRef");
 const Days = z.enum(["7", "30", "90"]);
 
@@ -69,8 +69,8 @@ const VisitorSchema = z
     pages: z.number().int().openapi({ description: "Pages opened." }),
     views: z.number().int(),
     comments: z.number().int(),
-    lastSeenAt: z.string().datetime().nullable(),
-    firstSeenAt: z.string().datetime().nullable(),
+    lastSeenAt: z.iso.datetime().nullable(),
+    firstSeenAt: z.iso.datetime().nullable(),
   })
   .openapi("Visitor");
 
@@ -133,12 +133,12 @@ const getVisitor = defineOp({
           z.object({
             page: PageRef,
             views: z.number().int(),
-            lastAt: z.string().datetime().nullable(),
+            lastAt: z.iso.datetime().nullable(),
             comments: z.number().int(),
             invitedAt: z.string().nullable(),
             invited: z.boolean(),
             role: z.enum(["view", "comment"]).nullable(),
-            firstAt: z.string().datetime().nullable(),
+            firstAt: z.iso.datetime().nullable(),
           }),
         ),
         recentComments: z.array(
@@ -146,7 +146,7 @@ const getVisitor = defineOp({
             id: z.string(),
             page: PageRef,
             body: z.string(),
-            createdAt: z.string().datetime(),
+            createdAt: z.iso.datetime(),
           }),
         ),
       }),
@@ -238,7 +238,7 @@ const Readers = z.array(
     name: z.string().nullable(),
     team: z.boolean(),
     views: z.number().int(),
-    lastAt: z.string().datetime(),
+    lastAt: z.iso.datetime(),
   }),
 );
 const getPageStats = defineOp({
@@ -286,8 +286,8 @@ const getPageStats = defineOp({
 
 // ---------------------------------------------------------------- helpers
 
-const dayOf = (d: Date) => d.toISOString().slice(0, 10);
-const since = (days: number) => dayOf(new Date(Date.now() - (days - 1) * 86_400_000));
+const dayOf = (d: Date): string => d.toISOString().slice(0, 10);
+const since = (days: number): string => dayOf(new Date(Date.now() - (days - 1) * 86_400_000));
 const pageRef = (env: AppEnv["Bindings"], s: Site, workspace: string | null) => ({
   id: s.id,
   name: s.name,
@@ -362,7 +362,7 @@ async function visitorRows(
     commented: boolean;
   };
   const acc = new Map<string, Acc>();
-  const get = (email: string) => {
+  const get = (email: string): Acc => {
     const e = email.toLowerCase();
     let a = acc.get(e);
     if (!a) {
@@ -483,7 +483,7 @@ async function visitorRows(
 
 // ---------------------------------------------------------------- routes
 
-export function registerInsights(api: OpenAPIHono<AppEnv>) {
+export function registerInsights(api: OpenAPIHono<AppEnv>): void {
   registerReports(api);
   registerVisitorActivity(api);
   registerDashboard(api);

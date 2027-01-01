@@ -19,7 +19,7 @@ export type Identity = {
   updatedAt?: Date;
 };
 
-export const adminEmails = (env: Pick<Bindings, "ADMIN_EMAILS">) =>
+export const adminEmails = (env: Pick<Bindings, "ADMIN_EMAILS">): string[] =>
   (env.ADMIN_EMAILS ?? "")
     .split(",")
     .map((s) => s.trim().toLowerCase())

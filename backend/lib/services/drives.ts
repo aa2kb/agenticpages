@@ -7,7 +7,7 @@ import { badRequest, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 
 // Identity comes from the database. A user-controlled name never grants privileges.
-export function checkDriveName(name: string) {
+export function checkDriveName(name: string): void {
   const normalized = name
     .normalize("NFKC")
     .replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "")
@@ -19,7 +19,7 @@ export function checkDriveName(name: string) {
 }
 
 // Caller has already resolved active workspace membership. Legacy grants are never promoted.
-export async function joinDrive(db: Db, ws: Workspace, user: User, id: string) {
+export async function joinDrive(db: Db, ws: Workspace, user: User, id: string): Promise<boolean> {
   const [drive] = await db
     .select()
     .from(folders)

@@ -73,7 +73,7 @@ export async function limitRequest(
 }
 
 /** The caller's IP as Cloudflare saw it. */
-export const clientIp = (c: Context) => c.req.header("cf-connecting-ip") ?? "unknown";
+export const clientIp = (c: Context): string => c.req.header("cf-connecting-ip") ?? "unknown";
 
 /** Requests per minute for one API key or console session, across every endpoint. */
 export const GLOBAL_LIMIT_PER_MINUTE = 600;
