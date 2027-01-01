@@ -900,13 +900,6 @@
       "unicorn/no-array-sort": 1,
       "unicorn/no-await-expression-member": 5
     },
-    "backend/tests/account-access.test.ts": {
-      "max-lines-per-function": 46,
-      "standard/short-names": 5,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 3,
-      "vitest/prefer-each": 1
-    },
     "backend/tests/agent/agent.test.ts": {
       "complexity": 4,
       "max-lines": 433,
@@ -948,33 +941,6 @@
       "typescript/restrict-template-expressions": 1,
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 1
-    },
-    "backend/tests/serve/measure.test.ts": {
-      "max-lines": 42,
-      "max-lines-per-function": 31,
-      "max-params": 1,
-      "standard/clear-names": 1,
-      "standard/short-names": 6,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 4,
-      "unicorn/no-array-callback-reference": 1,
-      "unicorn/no-array-sort": 1,
-      "vitest/prefer-strict-boolean-matchers": 3
-    },
-    "backend/tests/services/hosting.test.ts": {
-      "max-lines": 45,
-      "max-lines-per-function": 50,
-      "max-params": 1,
-      "standard/clear-names": 1,
-      "standard/no-boolean-flags": 1,
-      "standard/short-names": 5,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 8,
-      "typescript/no-base-to-string": 1,
-      "typescript/require-array-sort-compare": 1,
-      "typescript/return-await": 1,
-      "unicorn/error-message": 2,
-      "unicorn/no-array-sort": 1
     },
     "backend/tests/support/env.ts": {
       "complexity put": 2
