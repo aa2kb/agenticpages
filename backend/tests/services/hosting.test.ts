@@ -8,7 +8,7 @@ import type { Route } from "../../lib/hosting/router";
 import { syncRoutes } from "../../lib/hosting/sync";
 import { verifySiteDomains } from "../../lib/services/domains";
 import { FakeR2 } from "../support/env";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 
 function fixture() {
   const storage = new FakeR2();

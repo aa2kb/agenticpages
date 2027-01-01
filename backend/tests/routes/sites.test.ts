@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it, vi } from "vitest";
 
 import { domains, siteShares, sites, viewerActivity } from "../../db/schema";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { addDomain, seedSite } from "../support/testkit";
 
 async function setup() {

@@ -8,6 +8,19 @@ export type SentEmail = { to: string; subject: string; text: string; html?: stri
 /** Bindings to replace. `undefined` takes one away. */
 export type Overrides = { [K in keyof Bindings]?: Bindings[K] | undefined };
 
+async function readObjectBytes(
+  value: ArrayBuffer | Uint8Array | string | ReadableStream | Blob | null,
+): Promise<Uint8Array> {
+  let body: Uint8Array;
+  if (typeof value === "string") body = new TextEncoder().encode(value);
+  else if (value instanceof Uint8Array) body = value;
+  else if (value instanceof ArrayBuffer) body = new Uint8Array(value);
+  else if (value instanceof Blob) body = new Uint8Array(await value.arrayBuffer());
+  else if (value) body = new Uint8Array(await new Response(value).arrayBuffer());
+  else body = new Uint8Array();
+  return body;
+}
+type ObjectInfo = { key: string; size: number; etag: string };
 export class FakeR2 {
   objects = new Map<
     string,
@@ -22,14 +35,8 @@ export class FakeR2 {
     key: string,
     value: ArrayBuffer | Uint8Array | string | ReadableStream | Blob | null,
     options?: R2PutOptions,
-  ) {
-    let body: Uint8Array;
-    if (typeof value === "string") body = new TextEncoder().encode(value);
-    else if (value instanceof Uint8Array) body = value;
-    else if (value instanceof ArrayBuffer) body = new Uint8Array(value);
-    else if (value instanceof Blob) body = new Uint8Array(await value.arrayBuffer());
-    else if (value) body = new Uint8Array(await new Response(value).arrayBuffer());
-    else body = new Uint8Array();
+  ): Promise<ObjectInfo | null> {
+    const body = await readObjectBytes(value);
     const condition = options?.onlyIf;
     const prior = this.objects.get(key);
     if (condition && !(condition instanceof Headers)) {
@@ -50,40 +57,55 @@ export class FakeR2 {
     });
     return { key, etag, size: body.byteLength };
   }
-  async get(key: string) {
-    const o = this.objects.get(key);
-    if (!o) return null;
+  async get(key: string): Promise<R2ObjectBody | null> {
+    const objectRecord = this.objects.get(key);
+    if (!objectRecord) return null;
     return {
       key,
-      size: o.body.byteLength,
-      etag: o.etag,
-      customMetadata: o.customMetadata,
-      httpMetadata: o.httpMetadata,
-      body: new Response(o.body as unknown as BodyInit).body,
+      size: objectRecord.body.byteLength,
+      etag: objectRecord.etag,
+      customMetadata: objectRecord.customMetadata,
+      httpMetadata: objectRecord.httpMetadata,
+      body: new Response(objectRecord.body as unknown as BodyInit).body,
       arrayBuffer: async () =>
-        o.body.buffer.slice(o.body.byteOffset, o.body.byteOffset + o.body.byteLength),
-      text: async () => new TextDecoder().decode(o.body),
-      writeHttpMetadata: (h: Headers) => {
-        if (o.httpMetadata?.contentType) h.set("content-type", o.httpMetadata.contentType);
+        objectRecord.body.buffer.slice(
+          objectRecord.body.byteOffset,
+          objectRecord.body.byteOffset + objectRecord.body.byteLength,
+        ),
+      text: async () => new TextDecoder().decode(objectRecord.body),
+      writeHttpMetadata: (headers: Headers) => {
+        if (objectRecord.httpMetadata?.contentType) {
+          headers.set("content-type", objectRecord.httpMetadata.contentType);
+        }
       },
     } as unknown as R2ObjectBody;
   }
-  async head(key: string) {
-    const o = this.objects.get(key);
-    return o
+  async head(key: string): Promise<
+    | (ObjectInfo & {
+        customMetadata: Record<string, string> | undefined;
+        httpMetadata: R2HTTPMetadata | undefined;
+      })
+    | null
+  > {
+    const objectRecord = this.objects.get(key);
+    return objectRecord
       ? {
           key,
-          size: o.body.byteLength,
-          etag: o.etag,
-          customMetadata: o.customMetadata,
-          httpMetadata: o.httpMetadata,
+          size: objectRecord.body.byteLength,
+          etag: objectRecord.etag,
+          customMetadata: objectRecord.customMetadata,
+          httpMetadata: objectRecord.httpMetadata,
         }
       : null;
   }
-  async delete(keys: string | string[]) {
-    for (const k of Array.isArray(keys) ? keys : [keys]) this.objects.delete(k);
+  async delete(keys: string | string[]): Promise<void> {
+    for (const itemKey of Array.isArray(keys) ? keys : [keys]) this.objects.delete(itemKey);
   }
-  async list(options?: R2ListOptions) {
+  async list(options?: R2ListOptions): Promise<{
+    objects: { key: string; size: number }[];
+    truncated: boolean;
+    delimitedPrefixes: string[];
+  }> {
     const prefix = options?.prefix ?? "";
     const objects = [...this.objects.entries()]
       .filter(([k]) => k.startsWith(prefix))
@@ -92,7 +114,12 @@ export class FakeR2 {
   }
 }
 
-export function makeEnv(overrides: Overrides = {}) {
+export function makeEnv(overrides: Overrides = {}): {
+  env: Bindings;
+  sent: SentEmail[];
+  hits: unknown[];
+  r2: FakeR2;
+} {
   const sent: SentEmail[] = [];
   const hits: unknown[] = [];
   const r2 = new FakeR2();
@@ -101,8 +128,18 @@ export function makeEnv(overrides: Overrides = {}) {
     SITES: r2 as unknown as R2Bucket,
     ASSETS: { fetch: async () => new Response("asset", { status: 404 }) } as unknown as Fetcher,
     EMAIL: {
-      send: async (m: { to: string | string[]; subject: string; text?: string; html?: string }) =>
-        void sent.push({ to: String(m.to), subject: m.subject, text: m.text ?? "", html: m.html }),
+      send: async (message: {
+        to: string | string[];
+        subject: string;
+        text?: string;
+        html?: string;
+      }) =>
+        void sent.push({
+          to: String(message.to),
+          subject: message.subject,
+          text: message.text ?? "",
+          html: message.html,
+        }),
     } as unknown as SendEmail,
     HITS: {
       writeDataPoint: (p: unknown) => void hits.push(p),

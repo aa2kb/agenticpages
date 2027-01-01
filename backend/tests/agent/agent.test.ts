@@ -10,7 +10,7 @@ import { buildInstallScript } from "../../lib/agent/install";
 import { buildSkill } from "../../lib/agent/skill";
 import type { ApiRequest, ApiResult } from "../../lib/agent/tool-types";
 import { listOperations } from "../../lib/helpers/list-operations";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { required } from "../support/required";
 import { toolText, toolOutput } from "./tool-output";
 

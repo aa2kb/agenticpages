@@ -5,7 +5,7 @@ import { apiKeys, sessions, users, workspaces, workspaceMembers } from "../db/sc
 import { sha256Hex } from "../lib/helpers/hash";
 import { issueKey } from "../lib/routes/keys";
 import { applyEvent } from "../lib/services/clerk-sync";
-import { makeHarness } from "./support/helpers";
+import { makeHarness } from "./support/harness";
 
 const anyDate: unknown = expect.any(Date);
 

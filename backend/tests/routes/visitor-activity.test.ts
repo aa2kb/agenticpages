@@ -11,7 +11,7 @@ import {
   sites,
   viewerDeviceDays,
 } from "../../db/schema";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { required } from "../support/required";
 
 const email = "ana+demo@external.test";

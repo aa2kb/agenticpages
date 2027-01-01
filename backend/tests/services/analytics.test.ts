@@ -3,7 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { analyticsWeekly, sites } from "../../db/schema";
 import { rollupWeeks, syncAnalytics, weekStartOf } from "../../lib/services/analytics";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { seedSite } from "../support/test-seed";
 
 const anyString: unknown = expect.any(String);

@@ -2,8 +2,8 @@ import { describe, expect, it } from "vitest";
 
 import { sessions } from "../db/schema";
 import { sha256Hex } from "../lib/helpers/hash";
-import { makeHarness } from "./support/helpers";
-import type { Harness } from "./support/helpers";
+import { makeHarness } from "./support/harness";
+import type { Harness } from "./support/harness";
 
 const LANDING = "https://agenticpages.test";
 const PATH = "/api/session/status";

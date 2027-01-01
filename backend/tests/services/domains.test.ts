@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vitest";
 import { domains } from "../../db/schema";
 import { MAX_DOMAINS_PER_SITE, parseFqdn, resolveRequest } from "../../lib/services/domains";
 import { dnsStatusFor } from "../../lib/services/saas";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { required } from "../support/required";
 import { seedSite } from "../support/test-seed";
 

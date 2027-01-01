@@ -2,7 +2,7 @@ import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 
 import { frameTickets, sites, workspaceMembers, workspaces } from "../../db/schema";
-import { viewerProofIn } from "../support/helpers";
+import { viewerProofIn } from "../support/harness";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const app = "https://app.agenticpages.test";

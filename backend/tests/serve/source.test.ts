@@ -9,7 +9,7 @@ import {
   workspaces,
 } from "../../db/schema";
 import { frameEntry } from "../../lib/serve/source";
-import { viewerProofIn } from "../support/helpers";
+import { viewerProofIn } from "../support/harness";
 import { addDomain, fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const primary = "acme.agenticpages.test";

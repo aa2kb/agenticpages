@@ -12,7 +12,7 @@ import { buffer } from "node:stream/consumers";
 import { parseArgs } from "node:util";
 
 import { handleRequest } from "../../backend/lib/handle";
-import { makeHarness } from "../../backend/tests/support/helpers";
+import { makeHarness } from "../../backend/tests/support/harness";
 
 const [givenPort, keyFile] = parseArgs({ allowPositionals: true }).positionals;
 const port = Number(givenPort);

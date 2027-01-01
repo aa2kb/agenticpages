@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 
-import { makeHarness } from "./support/helpers";
+import { makeHarness } from "./support/harness";
 import { required } from "./support/required";
 
 const anyString: unknown = expect.any(String);

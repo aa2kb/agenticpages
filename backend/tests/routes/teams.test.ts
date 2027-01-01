@@ -6,7 +6,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { pageViewDays, pageVisits, readerCodes } from "../../db/schema";
 import { sha256Hex } from "../../lib/helpers/hash";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { required } from "../support/required";
 
 const anyString: unknown = expect.any(String);

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from "vitest";
 
 import { pageInvites, workspaces } from "../../db/schema";
-import { makeHarness, viewerProofIn } from "../support/helpers";
+import { makeHarness, viewerProofIn } from "../support/harness";
 import { readLogLine } from "../support/read-log-line";
 import { required } from "../support/required";
 import { fetchHost, makeServeHarness, seedSite } from "../support/testkit";

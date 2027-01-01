@@ -7,7 +7,7 @@ import { describe, expect, it } from "vitest";
 import { COMMANDS } from "../../cli/src/commands";
 import { createApi } from "../lib/app";
 import { listOperations } from "../lib/helpers/list-operations";
-import { makeHarness } from "./support/helpers";
+import { makeHarness } from "./support/harness";
 import { apiContract } from "./support/read-contract";
 
 const OPERATIONS = listOperations(createApi());

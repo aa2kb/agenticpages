@@ -6,7 +6,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { users, sessions, apiKeys, workspaceMembers, workspaces } from "../db/schema";
 import { issueKey } from "../lib/routes/keys";
 import { catchUp } from "../lib/services/clerk-sync";
-import { makeHarness } from "./support/helpers";
+import { makeHarness } from "./support/harness";
 
 const anyDate: unknown = expect.any(Date);
 

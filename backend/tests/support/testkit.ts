@@ -1,3 +1,4 @@
+import type { Site, User } from "../../db/schema";
 import { files, siteShares, sites, versions, domains } from "../../db/schema";
 import { handleRequest } from "../../lib/handle";
 import { sha256Hex } from "../../lib/helpers/hash";
@@ -5,31 +6,32 @@ import { sha256Hex } from "../../lib/helpers/hash";
 import { newId } from "../../lib/helpers/ids";
 import { contentTypeFor } from "../../lib/helpers/mime";
 import { FakeR2 } from "./env";
-import { makeHarness } from "./helpers";
-import type { Harness } from "./helpers";
+import { makeHarness } from "./harness";
+import type { Harness } from "./harness";
+import { required } from "./required";
 
 /** FakeR2 with byte ranges, like the real bucket. */
 export class RangeR2 extends FakeR2 {
-  override async get(key: string, options?: R2GetOptions) {
-    const full = (await super.get(key)) as unknown as { body: ReadableStream; size: number } | null;
+  override async get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null> {
+    const full = await super.get(key);
     const range = options?.range as { offset: number; length: number } | undefined;
-    if (!full || !range) return full as unknown as R2ObjectBody | null;
-    const o = this.objects.get(key)!;
-    const slice = o.body.slice(range.offset, range.offset + range.length);
+    if (!full || !range) return full;
+    const record = required(this.objects.get(key));
+    const slice = record.body.slice(range.offset, range.offset + range.length);
     return {
       ...full,
-      size: o.body.byteLength,
+      size: record.body.byteLength,
       body: new Response(slice).body,
     } as unknown as R2ObjectBody;
   }
 }
 
-export function makeServeHarness(overrides: Parameters<typeof makeHarness>[0] = {}) {
+export function makeServeHarness(overrides: Parameters<typeof makeHarness>[0] = {}): ServeHarness {
   const r2 = new RangeR2();
-  const h = makeHarness({ SITES: r2 as unknown as R2Bucket, ...overrides });
-  return Object.assign(h, { rangeR2: r2 });
+  const harness = makeHarness({ SITES: r2 as unknown as R2Bucket, ...overrides });
+  return Object.assign(harness, { rangeR2: r2 });
 }
-export type ServeHarness = ReturnType<typeof makeServeHarness>;
+export type ServeHarness = Harness & { rangeR2: RangeR2 };
 
 export type SeedOptions = {
   subdomain?: string;
@@ -46,11 +48,47 @@ export type SeedOptions = {
   status?: "active" | "deleted";
 };
 
-export async function seedSite(h: ServeHarness | Harness, opt: SeedOptions = {}) {
-  const { user } = await h.user(opt.ownerEmail);
+async function seedVersion(
+  harness: Harness,
+  opt: SeedOptions,
+  { ownerId, siteId }: { ownerId: string; siteId: string },
+): Promise<void> {
+  const versionId = newId("vr");
+  const entries = Object.entries(
+    opt.files ?? { "index.html": "<html><head></head><body>hello</body></html>" },
+  );
+  const fallback = entries.some(([path]) => path === "index.html") ? "index.html" : null;
+  await harness.db.insert(versions).values({
+    id: versionId,
+    siteId,
+    version: 1,
+    defaultPage: opt.defaultPage === undefined ? fallback : opt.defaultPage,
+    fileCount: entries.length,
+    totalSize: 0,
+    createdBy: ownerId,
+  });
+  for (const [path, content] of entries) {
+    const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
+    const hash = await sha256Hex(bytes);
+    await (harness.env.SITES as unknown as FakeR2).put(`s/${siteId}/${hash}`, bytes);
+    await harness.db.insert(files).values({
+      id: newId("fl"),
+      versionId,
+      path,
+      hash,
+      size: bytes.byteLength,
+      contentType: contentTypeFor(path),
+    });
+  }
+}
+export async function seedSite(
+  harness: ServeHarness | Harness,
+  opt: SeedOptions = {},
+): Promise<{ site: Site; owner: User }> {
+  const { user } = await harness.user(opt.ownerEmail);
   const siteId = newId("st");
   const subdomain = opt.subdomain ?? "acme";
-  const [site] = await h.db
+  const [site] = await harness.db
     .insert(sites)
     .values({
       id: siteId,
@@ -69,67 +107,39 @@ export async function seedSite(h: ServeHarness | Harness, opt: SeedOptions = {})
     })
     .returning();
   if (!opt.noVersion) {
-    const versionId = newId("vr");
-    const entries = Object.entries(
-      opt.files ?? { "index.html": "<html><head></head><body>hello</body></html>" },
-    );
-    await h.db.insert(versions).values({
-      id: versionId,
-      siteId,
-      version: 1,
-      defaultPage:
-        opt.defaultPage === undefined
-          ? entries.some(([p]) => p === "index.html")
-            ? "index.html"
-            : null
-          : opt.defaultPage,
-      fileCount: entries.length,
-      totalSize: 0,
-      createdBy: user.id,
-    });
-    for (const [path, content] of entries) {
-      const bytes = typeof content === "string" ? new TextEncoder().encode(content) : content;
-      const hash = await sha256Hex(bytes);
-      await (h.env.SITES as unknown as FakeR2).put(`s/${siteId}/${hash}`, bytes);
-      await h.db.insert(files).values({
-        id: newId("fl"),
-        versionId,
-        path,
-        hash,
-        size: bytes.byteLength,
-        contentType: contentTypeFor(path),
-      });
-    }
+    await seedVersion(harness, opt, { ownerId: user.id, siteId });
   }
   for (const email of opt.shares ?? []) {
-    await h.db.insert(siteShares).values({ id: newId("sh"), siteId, email: email.toLowerCase() });
+    await harness.db
+      .insert(siteShares)
+      .values({ id: newId("sh"), siteId, email: email.toLowerCase() });
   }
-  return { site: site!, owner: user };
+  return { site: required(site), owner: user };
 }
 
 export async function addDomain(
-  h: ServeHarness | Harness,
+  harness: ServeHarness | Harness,
   siteId: string,
   hostname: string,
-  o: {
+  settings: {
     sslStatus?: "active" | "pending";
     dnsStatus?: "active" | "pending";
     approvalStatus?: "approved" | "pending_approval";
     deletedByUser?: boolean;
   } = {},
-) {
+): Promise<void> {
   const parts = hostname.split(".");
-  await h.db.insert(domains).values({
+  await harness.db.insert(domains).values({
     id: newId("dm"),
     siteId,
-    subdomain: parts[0]!,
+    subdomain: required(parts[0]),
     domain: parts.slice(1).join("."),
     hostname,
     type: "custom",
-    sslStatus: o.sslStatus ?? "active",
-    dnsStatus: o.dnsStatus ?? "active",
-    approvalStatus: o.approvalStatus ?? "approved",
-    deletedByUser: o.deletedByUser ?? false,
+    sslStatus: settings.sslStatus ?? "active",
+    dnsStatus: settings.dnsStatus ?? "active",
+    approvalStatus: settings.approvalStatus ?? "approved",
+    deletedByUser: settings.deletedByUser ?? false,
   });
 }
 
@@ -137,7 +147,7 @@ export type Fetched = { status: number; headers: Headers; text: string; res: Res
 
 /** A request to a user host, through the same entry point the Worker uses. */
 export async function fetchHost(
-  h: ServeHarness | Harness,
+  harness: ServeHarness | Harness,
   host: string,
   path = "/",
   init: RequestInit & { https?: boolean } = {},
@@ -151,7 +161,7 @@ export async function fetchHost(
   };
   const res = await handleRequest(
     new Request(`${https ? "https" : "http"}://${host}${path}`, rest),
-    h.env,
+    harness.env,
     ctx,
   );
   if (!res) throw new Error(`handleRequest returned null for ${host}${path}`);

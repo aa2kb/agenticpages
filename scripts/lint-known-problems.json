@@ -1156,33 +1156,12 @@
       "typescript/explicit-function-return-type": 1
     },
     "backend/tests/support/env.ts": {
-      "complexity put": 7,
-      "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 6
-    },
-    "backend/tests/support/helpers.ts": {
-      "standard/clear-names": 1,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 3
-    },
-    "backend/tests/support/postgres.ts": {
-      "promise/always-return": 1,
-      "promise/prefer-await-to-then": 1,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-misused-promises": 1
-    },
-    "backend/tests/support/test-seed.ts": {
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 1
+      "complexity put": 2
     },
     "backend/tests/support/testkit.ts": {
-      "complexity seedSite": 8,
-      "max-lines-per-function seedSite": 10,
+      "complexity seedSite": 3,
       "max-params addDomain": 1,
-      "max-params fetchHost": 1,
-      "standard/short-names": 6,
-      "typescript/explicit-function-return-type": 4,
-      "unicorn/no-nested-ternary": 1
+      "max-params fetchHost": 1
     },
     "backend/vite.config.ts": {
       "typescript/explicit-function-return-type": 1,

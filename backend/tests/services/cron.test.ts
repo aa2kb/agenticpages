@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { domains } from "../../db/schema";
 import { processPendingCerts } from "../../lib/services/domains";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { seedSite } from "../support/test-seed";
 
 const service = { authorization: "Bearer service-token-for-tests" };

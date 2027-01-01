@@ -7,7 +7,7 @@ import * as database from "../../lib/helpers/db";
 import { sha256Hex, signToken } from "../../lib/helpers/hash";
 import { MAX_FILE_BYTES, MAX_FILES_PER_VERSION } from "../../lib/services/files";
 import { blobKey } from "../../lib/services/sites";
-import { makeHarness } from "../support/helpers";
+import { makeHarness } from "../support/harness";
 import { required } from "../support/required";
 
 async function setup() {

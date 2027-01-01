@@ -1,6 +1,6 @@
 import { expect, it, vi } from "vitest";
 
-import { makeHarness } from "../../tests/support/helpers";
+import { makeHarness } from "../../tests/support/harness";
 import { sendEmail } from "./email";
 
 it("records a local delivery without printing the recipient, subject or link", async () => {

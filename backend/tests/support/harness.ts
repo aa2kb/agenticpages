@@ -1,3 +1,4 @@
+import type { User } from "../../db/schema";
 import { createApi } from "../../lib/app";
 import { createDb } from "../../lib/helpers/db";
 import { parseJson } from "../../lib/helpers/parse-json";
@@ -7,7 +8,29 @@ import { makeEnv } from "./env";
 import type { Overrides } from "./env";
 import { readResponse } from "./read-response";
 
-export type Harness = ReturnType<typeof makeHarness>;
+type Options = {
+  key?: string | undefined;
+  json?: unknown;
+  body?: BodyInit | undefined;
+  headers?: Record<string, string>;
+  host?: string;
+};
+
+export type TestUser = { user: User; key: string };
+export type TestResponse = ReturnType<typeof readResponse> & {
+  status: number;
+  data: unknown;
+  headers: Headers;
+  res: Response;
+};
+type RequestMethod = (path: string, opt?: Options) => Promise<TestResponse>;
+export type Harness = ReturnType<typeof makeEnv> &
+  Record<"get" | "post" | "patch" | "put" | "delete", RequestMethod> & {
+    api: ReturnType<typeof createApi>;
+    db: ReturnType<typeof createDb>;
+    call: (method: string, path: string, opt?: Options) => Promise<TestResponse>;
+    user: (email?: string) => Promise<TestUser>;
+  };
 
 /** The proof that a viewer page hands to the API. */
 export function viewerProofIn(html: string): string {
@@ -16,28 +39,22 @@ export function viewerProofIn(html: string): string {
   return proof;
 }
 
-export function makeHarness(overrides: Overrides = {}) {
+/** Create a Worker with an isolated database and local bindings. */
+export function makeHarness(overrides: Overrides = {}): Harness {
   const api = createApi();
   const ctx = makeEnv(overrides);
   const db = createDb(ctx.env.DB);
   let counter = 0;
 
   /** A user plus an API key. `email` ending in admin@example.com becomes admin through ADMIN_EMAILS. */
-  async function user(email = `person${++counter}@example.com`) {
-    const u = await upsertUser(db, ctx.env, { clerkId: `clerk_${email}`, email });
-    const { secret } = await issueKey(db, u.id, "test key", "user");
-    return { user: u, key: secret };
+  async function user(email = `person${++counter}@example.com`): Promise<TestUser> {
+    const account = await upsertUser(db, ctx.env, { clerkId: `clerk_${email}`, email });
+    const { secret } = await issueKey(db, account.id, "test key", "user");
+    return { user: account, key: secret };
   }
 
-  type Options = {
-    key?: string | undefined;
-    json?: unknown;
-    body?: BodyInit | undefined;
-    headers?: Record<string, string>;
-    host?: string;
-  };
   /** Calls the API as if the request came in on `host` (default: the app host). */
-  async function call(method: string, path: string, opt: Options = {}) {
+  async function call(method: string, path: string, opt: Options = {}): Promise<TestResponse> {
     const headers = new Headers(opt.headers);
     if (opt.key) headers.set("authorization", `Bearer ${opt.key}`);
     if (opt.json !== undefined) headers.set("content-type", "application/json");
