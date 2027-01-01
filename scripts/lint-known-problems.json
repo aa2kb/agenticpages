@@ -196,20 +196,6 @@
       "max-params weeklyAnalytics": 1,
       "standard/one-main-export": 1
     },
-    "backend/lib/services/domains.ts": {
-      "complexity addDomain": 1,
-      "complexity parseFqdn": 2,
-      "max-lines": 104,
-      "max-lines-per-function addDomain": 9,
-      "max-params addDomain": 1,
-      "no-magic-numbers": 1,
-      "standard/one-main-export": 9,
-      "standard/short-names": 3,
-      "typescript/explicit-function-return-type": 11,
-      "typescript/no-non-null-assertion": 6,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/prefer-at": 2
-    },
     "backend/lib/services/drives.ts": {
       "max-params joinDrive": 1
     },

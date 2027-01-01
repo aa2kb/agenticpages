@@ -175,7 +175,10 @@ export function registerDomains(api: OpenAPIHono<AppEnv>): void {
 
   api.openapi(addOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
-    const row = await addDomain(domainContext(c), site, c.get("user"), c.req.valid("json"));
+    const row = await addDomain(domainContext(c), site, {
+      user: c.get("user"),
+      input: c.req.valid("json"),
+    });
     return c.json({ domain: domainView(c.env, row), cnameTarget: c.env.SAAS_CNAME_TARGET }, 201);
   });
 
