@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { pageInvites, workspaces } from "../../db/schema";
 import { fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 import { makeHarness } from "../support/helpers";
@@ -110,6 +110,35 @@ describe("personal email links", () => {
     h.env.EMAIL = mailbox;
     expect((await send()).data.results[0]).toMatchObject({ status: "sent", share: { id: batch.data.results[0].share.id } });
     expect((await h.call("GET", base + "/shares", { key })).data.shares).toHaveLength(2);
+  });
+
+  it("logs why an email was not sent, without the address, link or provider message", async () => {
+    const { h, send } = await setup();
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const notSent = (step: string, code: string) => {
+      expect(warn.mock.calls).toEqual([["Page invitation not sent", { share: expect.stringMatching(/^sh_[a-z0-9]{16}$/), step, code }]]);
+      warn.mockClear();
+    };
+    const mailbox = h.env.EMAIL;
+    try {
+      for (let i = 0; i < 5; i++) expect((await send()).data.results[0].status).toBe("sent");
+      expect(warn).not.toHaveBeenCalled();
+      expect((await send()).data.results[0].status).toBe("failed");
+      notSent("recipient_limit", "rate_limited");
+      for (const [error, code] of [
+        [Object.assign(new Error("Rejected " + email), { code: "E_FIXTURE" }), "E_FIXTURE"],
+        [Object.assign(new Error("Rejected"), { code: "to " + email }), "unknown"],
+        [new Error("Rejected " + email), "unknown"],
+      ] as const) {
+        h.env.EMAIL = { send: async () => { throw error; } } as unknown as typeof mailbox;
+        expect((await send(["second@example.org"])).data.results[0].status).toBe("failed");
+        notSent("send_email", code);
+      }
+      h.env.EMAIL = mailbox;
+      h.env.EMAIL_MONTHLY_CAP = "0";
+      expect((await send(["third@example.org"])).data.results[0].status).toBe("failed");
+      notSent("send_email", "email_limit_reached");
+    } finally { warn.mockRestore(); }
   });
 
   it("counts all visited pages, preserves role and limits workspace profiles to admins", async () => {

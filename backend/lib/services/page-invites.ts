@@ -2,7 +2,7 @@ import { and, eq, gt, isNull } from "drizzle-orm";
 import type { Context } from "hono";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 import { pageInvites, readers, siteShares, sites, workspaces, type Site } from "../../db/schema";
-import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
+import { badRequest, conflict, forbidden, HttpError, notFound } from "../helpers/errors";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { clientIp, rateLimit } from "../helpers/ratelimit";
@@ -18,6 +18,12 @@ const DAY = 86_400_000;
 const prefix = (c: Context<AppEnv>) => (c.env.APP_URL.startsWith("https:") ? "__Host-ap_inv_" : "ap_inv_");
 type Share = typeof siteShares.$inferSelect;
 
+/** Our own error code, or the database's or email provider's. Anything else is "unknown". */
+function failureCode(error: unknown) {
+  const code = error instanceof HttpError ? error.code : (error as { code?: unknown } | null)?.code;
+  return typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/.test(code) ? code : "unknown";
+}
+
 export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share, tracking: "off" | "basic" | "detailed") {
   const db = c.get("db");
   const sender = c.get("user");
@@ -27,10 +33,13 @@ export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share,
   link.hash = token;
   const now = new Date();
   const fields = { tokenHash, createdAt: now, expiresAt: new Date(now.getTime() + DAY), usedAt: null };
+  let step = "sender_limit";
   try {
     if (!c.env.TOKEN_ENCRYPTION_KEY || c.env.EMAIL_DELIVERY === "log") return false;
     await rateLimit(db, "share:user:" + sender.id, 100, 3600_000);
+    step = "recipient_limit";
     await rateLimit(db, "share:recipient:" + await sha256Hex(share.email), 5, 3600_000);
+    step = "save_link";
     // Replace the outstanding link, never change a role on resend. Existing sessions survive failed delivery.
     await db.insert(pageInvites).values({ shareId: share.id, ...fields })
       .onConflictDoUpdate({ target: pageInvites.shareId, set: fields });
@@ -41,6 +50,7 @@ export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share,
       : message ? "The workspace records use of your personal link." : "";
     const warning = "This personal link works once for 24 hours. Anyone with this link can use it. Please do not forward it.";
     const name = site.name.replace(/[\r\n]/g, " ");
+    step = "send_email";
     await sendEmail(c.env, db, {
       to: share.email,
       subject: "A page was shared with you on AgenticPages",
@@ -53,7 +63,9 @@ export async function sendPageLink(c: Context<AppEnv>, site: Site, share: Share,
     });
     if (message) await message.accepted().catch(() => {});
     return true;
-  } catch {
+  } catch (error) {
+    // Say why without the error's message: it can name the recipient, and the link is a secret.
+    console.warn("Page invitation not sent", { share: share.id, step, code: failureCode(error) });
     await db.update(pageInvites).set({ expiresAt: now }).where(eq(pageInvites.tokenHash, tokenHash)).catch(() => {});
     return false;
   }
