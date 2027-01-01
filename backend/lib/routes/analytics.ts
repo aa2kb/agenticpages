@@ -5,6 +5,7 @@ import { weeklyAnalytics } from "../services/analytics";
 import { requireSiteAccess } from "../services/sites";
 import type { AppEnv } from "../types";
 
+const MAX_WEEKS = 52;
 const WeekSchema = z
   .object({
     weekStart: z
@@ -45,7 +46,7 @@ const weeklyOp = defineOp({
   cliExample: "agenticpages analytics weekly st_xxx --weeks 12",
   request: {
     params: z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") }),
-    query: z.object({ weeks: z.coerce.number().int().min(1).max(52).default(12) }),
+    query: z.object({ weeks: z.coerce.number().int().min(1).max(MAX_WEEKS).default(12) }),
   },
   responses: {
     200: jsonResponse(

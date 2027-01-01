@@ -1,5 +1,6 @@
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 
 import { HttpError, badRequest } from "../helpers/errors";
@@ -23,6 +24,17 @@ const clerkWebhook = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
+function webhookConfig(c: Context<AppEnv>): { signingSecret: string; instance: string } {
+  const destination = new URL(c.req.url);
+  if (destination.protocol !== "https:" || destination.origin !== new URL(c.env.APP_URL).origin) {
+    throw badRequest("Invalid delivery address", "invalid_destination");
+  }
+  const { CLERK_WEBHOOK_SIGNING_SECRET: signingSecret, CLERK_INSTANCE_ID: instance } = c.env;
+  if (!signingSecret || !instance) {
+    throw new HttpError(503, "not_configured", "Account synchronization unavailable");
+  }
+  return { signingSecret, instance };
+}
 /** Register incoming webhook handlers. */
 export function registerWebhooks(api: OpenAPIHono<AppEnv>): void {
   api.use(
@@ -35,14 +47,7 @@ export function registerWebhooks(api: OpenAPIHono<AppEnv>): void {
     }),
   );
   api.openapi(clerkWebhook, async (c) => {
-    const destination = new URL(c.req.url);
-    if (destination.protocol !== "https:" || destination.origin !== new URL(c.env.APP_URL).origin) {
-      throw badRequest("Invalid delivery address", "invalid_destination");
-    }
-    const { CLERK_WEBHOOK_SIGNING_SECRET: signingSecret, CLERK_INSTANCE_ID: instance } = c.env;
-    if (!signingSecret || !instance) {
-      throw new HttpError(503, "not_configured", "Account synchronization unavailable");
-    }
+    const { signingSecret, instance } = webhookConfig(c);
     let event;
     try {
       event = await verifyWebhook(c.req.raw, { signingSecret });

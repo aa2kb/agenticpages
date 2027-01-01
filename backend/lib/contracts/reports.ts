@@ -86,3 +86,4 @@ export const report = defineOp({
     200: jsonResponse(reportResponse200),
   },
 });
+export type ReportFilters = Omit<z.infer<typeof query>, "cursor" | "limit">;

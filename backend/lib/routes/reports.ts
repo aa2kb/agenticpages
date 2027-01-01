@@ -1,155 +1,90 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 
-import type { row } from "../contracts/reports";
+import type { ReportFilters as Filters } from "../contracts/reports";
 import { report } from "../contracts/reports";
-import { parameters } from "../helpers/db";
 import { badRequest, HttpError } from "../helpers/errors";
-import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
-import type { z } from "../helpers/openapi";
-import { rankCursor } from "../helpers/token-claims";
+import { sha256Hex, signToken } from "../helpers/hash";
 import { requireWsAdmin } from "../services/workspaces";
 import type { AppEnv } from "../types";
+import { rankPosition } from "./rank-position";
+import { reportRows } from "./report-query";
 
-type Summary = Omit<z.infer<typeof row>, "clickRate" | "signInRate"> & { rank: number };
 const rate = (n: number, d: number): number | null => (d ? Math.round((1000 * n) / d) / 10 : null);
 
+const DAY = 86_400_000;
+const CURSOR_MS = 900_000;
+function reportRange(filters: Filters): { geo: boolean; days: number } {
+  const { group: groupBy, visitor, session } = filters;
+  const detail =
+    visitor !== undefined ||
+    session !== undefined ||
+    ["visitor", "timeline", "browserId", "session", "city", "region"].includes(groupBy);
+  const geo = ["city", "region"].includes(groupBy);
+  if ((geo || groupBy === "country") && (visitor || session)) {
+    throw badRequest("Location details are available for groups only");
+  }
+  const days = Math.min(Number(filters.days), detail ? 30 : 90);
+
+  return { geo, days };
+}
+async function nextReportCursor(
+  results: { rank: number; key: string }[],
+  limit: number,
+  { scope, at, secret }: { scope: string; at: number; secret: string },
+): Promise<string | null> {
+  const more = results.length > limit;
+  if (more) results.pop();
+  const last = results.at(-1);
+  return more && last
+    ? signToken(secret, {
+        t: "reports",
+        scope,
+        at,
+        rank: last.rank,
+        key: last.key,
+        exp: at + CURSOR_MS,
+      })
+    : null;
+}
 /** Register the workspace activity report. */
 export function registerReports(api: OpenAPIHono<AppEnv>): void {
   api.openapi(report, async (c) => {
-    const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);
-    const { cursor, limit, ...q } = c.req.valid("query");
-    const { group: g, site, folder, visitor, session } = q;
-    const detail =
-      visitor ||
-      session ||
-      ["visitor", "timeline", "browserId", "session", "city", "region"].includes(g);
-    const geo = ["city", "region"].includes(g);
-    if ((geo || g === "country") && (visitor || session)) {
-      throw badRequest("Location details are available for groups only");
-    }
-    const days = Math.min(Number(q.days), detail ? 30 : 90);
+    const { workspace } = await requireWsAdmin(c, c.req.valid("param").ws);
+    const { cursor, limit, ...filters } = c.req.valid("query");
+
+    const { geo, days } = reportRange(filters);
     const secret = c.env.TOKEN_ENCRYPTION_KEY;
     if (!secret) throw new HttpError(503, "not_configured", "Reporting is unavailable");
-    const scope = await sha256Hex(JSON.stringify([w.id, c.get("user").id, q]));
-    const resume = cursor ? await verifyToken(secret, cursor, rankCursor) : null;
-    if (cursor && (!resume || resume.t !== "reports" || resume.scope !== scope)) {
-      throw badRequest("Expired or mismatched report cursor");
-    }
+    const scope = await sha256Hex(JSON.stringify([workspace.id, c.get("user").id, filters]));
+    const resume = await rankPosition(secret, cursor, { operation: "reports", scope });
     const at = resume?.at ?? Date.now();
-    const start = (Math.floor(at / 86_400_000) + 1 - days) * 86_400_000;
-    const params: (number | string)[] = [at, at, at, at, at, w.id, start, at];
-    const where = [
-      "o.workspace_id=?",
-      "o.at>=?",
-      "o.at<=?",
-      "s.status='active'",
-      "NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=s.folder_id AND f.personal=1 AND f.owner_id<>?)",
-    ];
-    params.push(c.get("user").id);
-    function add(column: string, value?: string): void {
-      if (value) {
-        where.push(`${column}=?`);
-        params.push(value);
-      }
-    }
-    add("o.site_id", site);
-    add("s.folder_id", folder);
-    add("o.reader", visitor?.toLowerCase());
-    add("o.session", session);
-    if (g === "visitor") where.push("o.reader IS NOT NULL");
-    if (g === "visitor" || visitor) {
-      where.push("(o.kind!='auth' OR o.verified<=?)");
-      params.push(at);
-    }
-    if (g === "browserId" || g === "session") where.push("o.session IS NOT NULL");
-    if (g === "auth") where.push("o.kind='auth'");
-    if (g === "page") where.push("o.kind!='auth'");
-    if (g === "target") where.push("o.kind='click'");
-    const keys: Record<typeof g, string> = {
-      total: "'All sites'",
-      day: "to_char(to_timestamp(o.at/1000.0) AT TIME ZONE 'UTC','YYYY-MM-DD')",
-      hour: "to_char(to_timestamp(o.at/1000.0) AT TIME ZONE 'UTC','HH24')",
-      site: "o.site_id",
-      auth: "o.site_id",
-      page: "o.site_id||':'||coalesce(o.file_id,'Unknown')",
-      version: "o.site_id||':'||o.version",
-      target: "o.site_id||':'||o.version||':'||coalesce(o.file_id,'')||':'||o.target",
-      browser: "o.browser",
-      device: "o.device",
-      platform: "o.platform",
-      country: "o.country",
-      region: "o.country||' · '||o.region",
-      city: "o.country||' · '||o.city",
-      language: "o.language",
-      viewport: "o.viewport",
-      source: "o.source",
-      visitor: "o.reader",
-      browserId: "o.browser_id",
-      session: "o.session",
-      timeline: "o.id",
-    };
-    const path = "coalesce((SELECT f.path FROM files f WHERE f.id=o.file_id),'')";
-    const labels: Partial<typeof keys> = {
-      site: "s.name",
-      auth: "s.name",
-      page: `s.name||' · v'||o.version||' /'||${path}`,
-      version: "s.name||' · v'||o.version",
-      target: `s.name||' · v'||o.version||' /'||${path}||' · '||o.target`,
-      timeline: `s.name||CASE WHEN o.file_id IS NULL THEN '' ELSE ' /'||${
-        path
-      } END||' · '||CASE o.kind WHEN 'auth' THEN 'Sign-in attempt' WHEN 'click' THEN o.target ELSE 'View' END||' · '||o.browser`,
-      session: "s.name||' · '||o.browser||' · '||o.platform",
-      browserId: "s.name||' · '||o.device||' · '||o.browser||' · '||o.platform",
-    };
-    const rank =
-      g === "day" || g === "hour"
-        ? "0"
-        : ["visitor", "timeline", "session", "browserId"].includes(g)
-          ? '"lastAt"'
-          : g === "target"
-            ? "clicks"
-            : g === "auth"
-              ? "attempts"
-              : "views";
-    if (resume) params.push(resume.rank, resume.rank, resume.key);
-    params.push(limit + 1);
-    // SQL identifiers are fixed above. Filter values and cursor keys are always bound, never interpolated.
-    const statement = `WITH grouped AS (
-   SELECT coalesce(${keys[g]},'Unknown') AS key,coalesce(min(${labels[g] ?? keys[g]}),'Unknown') AS label,
-    count(*) FILTER (WHERE o.kind='view') views,count(*) FILTER (WHERE o.kind='view' AND o.known=1) "verifiedViews",count(DISTINCT o.session) sessions,
-    count(*) FILTER (WHERE o.kind='click') clicks,
-    sum(CASE WHEN o.kind='view' AND EXISTS(SELECT 1 FROM observations k WHERE k.view_id=o.id AND k.kind='click' AND k.at<=?) THEN 1 ELSE 0 END) "clickedViews",
-    count(*) FILTER (WHERE o.kind='auth') attempts,count(CASE WHEN o.verified<=? THEN 1 END) successes,
-    sum(CASE WHEN o.verified<=? AND NOT EXISTS(SELECT 1 FROM observations v WHERE v.challenge=o.id AND v.site_id=o.site_id AND v.at<=? AND v.at>=o.verified AND v.at<o.verified+1800000) THEN 1 ELSE 0 END) "withoutView",
-    min(o.at) "firstAt",max(o.at) "lastAt",min(CASE WHEN o.kind='view' THEN o.at END) "firstView",max(CASE WHEN o.verified<=? THEN o.verified END) "verifiedAt"
-   FROM observations o JOIN sites s ON s.id=o.site_id AND s.workspace_id=o.workspace_id
-   WHERE ${where.join(" AND ")} GROUP BY 1 ${geo ? "HAVING count(DISTINCT o.session)>=10" : ""}
-  ), ranked AS (SELECT *, ${rank} AS rank FROM grouped)
-  SELECT * FROM ranked ${resume ? "WHERE rank<? OR (rank=? AND key>?)" : ""} ORDER BY rank DESC,key LIMIT ?`;
-    const { rows: results } = await c.env.DB.query<Summary>(parameters(statement), [...params]);
-    const more = results.length > limit;
-    if (more) results.pop();
-    const last = results.at(-1);
-    const nextCursor =
-      more && last
-        ? await signToken(secret, {
-            t: "reports",
-            scope,
-            at,
-            rank: last.rank,
-            key: last.key,
-            exp: at + 900_000,
-          })
-        : null;
-    const items = results.map(({ rank: _rank, ...r }) => ({
-      ...r,
+    const start = (Math.floor(at / DAY) + 1 - days) * DAY;
+
+    const results = await reportRows(c.env.DB, filters, {
+      workspaceId: workspace.id,
+      userId: c.get("user").id,
+      at,
+      start,
+      limit,
+      resume,
+      geo,
+    });
+    const nextCursor = await nextReportCursor(results, limit, { scope, at, secret });
+    const items = results.map(({ rank: _rank, ...row }) => ({
+      ...row,
       ...(geo ? { firstAt: start, lastAt: at, firstView: null, verifiedAt: null } : {}),
-      clickRate: rate(r.clickedViews, r.views),
-      signInRate: rate(r.successes, r.attempts),
+      clickRate: rate(row.clickedViews, row.views),
+      signInRate: rate(row.successes, row.attempts),
     }));
     c.header("cache-control", "private, no-store");
     return c.json(
-      { enabled: w.analyticsEnabled && w.detailedAnalytics, days, asOf: at, items, nextCursor },
+      {
+        enabled: workspace.analyticsEnabled && workspace.detailedAnalytics,
+        days,
+        asOf: at,
+        items,
+        nextCursor,
+      },
       200,
     );
   });

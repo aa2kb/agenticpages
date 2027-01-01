@@ -56,3 +56,4 @@ export const op = defineOp({
     200: jsonResponse(opResponse200),
   },
 });
+export type DashboardFilters = Omit<z.infer<typeof query>, "cursor" | "limit">;

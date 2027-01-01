@@ -85,54 +85,6 @@
       "typescript/prefer-string-starts-ends-with": 1,
       "typescript/strict-boolean-expressions": 2
     },
-    "backend/lib/routes/analytics.ts": {
-      "no-magic-numbers": 1
-    },
-    "backend/lib/routes/dashboard.ts": {
-      "complexity": 31,
-      "max-lines-per-function": 61,
-      "max-lines-per-function registerDashboard": 63,
-      "no-magic-numbers": 1,
-      "no-shadow": 2,
-      "standard/short-names": 4,
-      "typescript/no-non-null-assertion": 2,
-      "typescript/prefer-optional-chain": 1,
-      "typescript/promise-function-async": 1,
-      "unicorn/no-array-reduce": 1,
-      "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 1
-    },
-    "backend/lib/routes/reports.ts": {
-      "complexity": 28,
-      "max-lines-per-function": 87,
-      "max-lines-per-function registerReports": 89,
-      "no-magic-numbers": 3,
-      "standard/clear-names": 1,
-      "standard/short-names": 4,
-      "typescript/prefer-nullish-coalescing": 2,
-      "typescript/prefer-optional-chain": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-nested-ternary": 1
-    },
-    "backend/lib/routes/visitor-activity.ts": {
-      "complexity": 6,
-      "max-lines": 49,
-      "max-lines-per-function history": 7,
-      "max-lines-per-function registerVisitorActivity": 42,
-      "max-params breakdown": 3,
-      "max-params history": 5,
-      "max-params requireVisitor": 1,
-      "max-params workspaceScope": 1,
-      "no-magic-numbers": 2,
-      "standard/no-boolean-flags": 1,
-      "standard/short-names": 4,
-      "typescript/consistent-type-imports": 3,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/prefer-optional-chain": 1
-    },
-    "backend/lib/routes/webhooks.ts": {
-      "complexity": 3
-    },
     "backend/lib/serve/access.ts": {
       "max-params decide": 1,
       "max-params validInviteSession": 1,
