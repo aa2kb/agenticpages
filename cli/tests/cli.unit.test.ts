@@ -11,7 +11,8 @@ import {
   MAX_REQUEST_BYTES as S_REQUEST,
 } from "../../backend/lib/services/files";
 import { GLOBAL_FLAGS, bindArgs, parseArgv, splitCommand } from "../src/args";
-import { COMMANDS, batchUploads } from "../src/commands";
+import { COMMANDS } from "../src/commands";
+import { batchUploads } from "../src/commands/batch-uploads";
 import {
   MAX_FILES_PER_REQUEST,
   MAX_FILES_PER_VERSION,

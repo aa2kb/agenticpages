@@ -1226,21 +1226,7 @@
       "unicorn/no-nested-ternary": 1
     },
     "cli/src/commands.ts": {
-      "complexity": 3,
-      "complexity run": 1,
-      "max-lines": 1842,
-      "max-lines-per-function run": 22,
-      "max-params": 2,
-      "no-magic-numbers": 3,
-      "standard/short-names": 16,
-      "typescript/explicit-function-return-type": 9,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/promise-function-async": 1,
-      "typescript/require-await": 1,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/no-array-sort": 1,
-      "unicorn/no-nested-ternary": 3
+      "typescript/promise-function-async": 1
     },
     "cli/src/completion.ts": {
       "complexity fish": 3,
