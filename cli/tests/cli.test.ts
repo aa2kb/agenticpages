@@ -6,6 +6,7 @@ import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { beforeEach, describe, expect, it, vi } from "vitest";
+import { applyEvent } from "../../backend/lib/services/clerk-sync";
 import { handleRequest } from "../../backend/lib/handle";
 import { addDomain, fetchHost, makeServeHarness, type ServeHarness } from "../../backend/tests/support/testkit";
 import { runCli } from "../src/run";
@@ -265,10 +266,17 @@ describe("account", () => {
     expect((await cli(["whoami", "--json"])).json().user.email).toBe(user.email);
     expect((await cli(["connect", "list", "--json"], { key })).json().connections.length).toBe(1);
     h.env.CLERK_SECRET_KEY = "fixture";
-    const clerk = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ id: user.clerkId, banned: true }));
+    const clerk = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Clerk offline"));
     try {
+      expect((await cli(["whoami"])).code).toBe(0);
+      const ban = {
+        id: user.clerkId, updated_at: Date.now(), primary_email_address_id: "main",
+        email_addresses: [{ id: "main", email_address: user.email }], first_name: null, last_name: null,
+        image_url: null, banned: true, locked: false,
+      };
+      expect(await applyEvent(h.db, h.env, "user.updated", ban, ban.updated_at)).toBe("applied");
       expect((await cli(["whoami"])).code).toBe(3);
-      expect(clerk).toHaveBeenCalledTimes(1);
+      expect(clerk).not.toHaveBeenCalled();
     } finally {
       clerk.mockRestore();
     }
