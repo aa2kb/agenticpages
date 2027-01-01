@@ -33,9 +33,16 @@ export async function loadRepository(folder: string): Promise<Repository> {
     program: "git",
   });
   if (exitCode !== 0) throw new Error(errors);
-  const files = output
+  const everything = output
     .split("\0")
-    .filter((file) => file !== "" && !ignored.some((pattern) => matchesGlob(file, pattern)))
-    .filter((file) => existsSync(join(root, file)));
-  return { files, ignored, name: basename(root), root };
+    .filter((file) => file !== "" && existsSync(join(root, file)));
+  const isSkipped = (file: string): boolean =>
+    ignored.some((pattern) => matchesGlob(file, pattern));
+  return {
+    files: everything.filter((file) => !isSkipped(file)),
+    ignored,
+    name: basename(root),
+    root,
+    skipped: everything.filter((file) => isSkipped(file)),
+  };
 }

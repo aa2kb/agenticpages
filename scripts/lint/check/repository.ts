@@ -6,4 +6,6 @@ export type Repository = {
   readonly ignored: readonly string[];
   readonly name: string;
   readonly root: string;
+  /** The files that the ignored patterns leave out. */
+  readonly skipped: readonly string[];
 };

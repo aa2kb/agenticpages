@@ -5,6 +5,7 @@ import { findLintProblems } from "./find-lint-problems.ts";
 import { findLongScripts } from "./find-long-scripts.ts";
 import { findLooseProjects } from "./find-loose-projects.ts";
 import { findScriptProblems } from "./find-script-problems.ts";
+import { findSkippedOwnFiles } from "./find-skipped-own-files.ts";
 import { findTypeProblems } from "./find-type-problems.ts";
 import { findUntypedFiles } from "./find-untyped-files.ts";
 import type { Problem } from "./problem.ts";
@@ -22,6 +23,7 @@ export async function findProblems(repository: Repository): Promise<readonly Pro
   return [
     ...found.flat(),
     ...findLongScripts(repository),
+    ...findSkippedOwnFiles(repository),
     ...findUntypedFiles(repository),
     ...findConfigProblems(repository),
     ...findExceptionProblems(repository),
