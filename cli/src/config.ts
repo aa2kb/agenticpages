@@ -1,6 +1,7 @@
 import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { isRecord } from "../../backend/lib/helpers/is-record";
 import { parseJson } from "../../backend/lib/helpers/parse-json";
 import { readTextFile } from "./read-text-file";
 import { CliError } from "./types";
@@ -8,9 +9,9 @@ import type { Config, Io } from "./types";
 
 export const DEFAULT_API_URL = "https://agenticpages.dev";
 
-type Profile = { apiKey: string; email?: string; savedAt: string };
-type Credentials = { version: 1; profiles: Record<string, Profile> };
+type Credentials = { version: 1; profiles: Record<string, unknown> };
 
+/** Path of the user’s per-origin CLI profiles. */
 export function credentialsPath(io: Pick<Io, "env" | "home">): string {
   const base =
     io.env.XDG_CONFIG_HOME && io.env.XDG_CONFIG_HOME.startsWith("/")
@@ -19,6 +20,7 @@ export function credentialsPath(io: Pick<Io, "env" | "home">): string {
   return join(base, "agenticpages", "credentials.json");
 }
 
+/** Require an HTTP origin before reading its profile. */
 export function normalizeApiUrl(input: string): string {
   let u: URL;
   try {
@@ -40,9 +42,10 @@ export function normalizeApiUrl(input: string): string {
 
 async function read(io: Pick<Io, "env" | "home">): Promise<Credentials> {
   const text = await readTextFile(credentialsPath(io));
-  const parsed = (text === null ? null : parseJson(text)) as Credentials | null | undefined;
-  if (parsed && parsed.version === 1 && parsed.profiles && typeof parsed.profiles === "object") {
-    return parsed;
+  const parsed = text === null ? null : parseJson(text);
+  if (isRecord(parsed) && parsed.version === 1 && isRecord(parsed.profiles)) {
+    // Keep other profiles intact even when this CLI cannot read their fields.
+    return { ...parsed, version: 1, profiles: parsed.profiles };
   }
   // No file yet, or unreadable: start fresh.
   return { version: 1, profiles: {} };
@@ -57,6 +60,7 @@ async function write(io: Pick<Io, "env" | "home">, creds: Credentials): Promise<
   await rename(tmp, file);
 }
 
+/** Write a profile for this origin and keep the others. */
 export async function saveKey(
   io: Pick<Io, "env" | "home">,
   apiUrl: string,
@@ -85,7 +89,7 @@ export async function forgetKey(io: Pick<Io, "env" | "home">, apiUrl: string): P
 
 /** Flag first, then environment, then the saved file. The saved key only ever goes to the address it was saved for. */
 export async function resolveConfig(
-  io: Io,
+  io: Pick<Io, "env" | "home">,
   flags: { "api-url"?: string | undefined; key?: string | undefined },
 ): Promise<Config> {
   const apiUrl = normalizeApiUrl(
@@ -96,7 +100,7 @@ export async function resolveConfig(
     return { apiUrl, key: io.env.AGENTICPAGES_API_KEY, keySource: "env" };
   }
   const saved = (await read(io)).profiles[apiUrl];
-  return saved
+  return isRecord(saved) && typeof saved.apiKey === "string"
     ? { apiUrl, key: saved.apiKey, keySource: "file" }
     : { apiUrl, key: null, keySource: null };
 }

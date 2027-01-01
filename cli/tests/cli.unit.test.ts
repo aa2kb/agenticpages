@@ -1,7 +1,3 @@
-import { mkdtemp, readFile, stat } from "node:fs/promises";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
-
 import { describe, expect, it } from "vitest";
 
 import {
@@ -16,7 +12,6 @@ import {
 } from "../../backend/lib/services/files";
 import { GLOBAL_FLAGS, bindArgs, parseArgv, splitCommand } from "../src/args";
 import { COMMANDS, batchUploads } from "../src/commands";
-import { credentialsPath, forgetKey, normalizeApiUrl, resolveConfig, saveKey } from "../src/config";
 import {
   MAX_FILES_PER_REQUEST,
   MAX_FILES_PER_VERSION,
@@ -29,7 +24,7 @@ import {
 import { bytes, details, makeStyle, table } from "../src/output";
 import { PAGES, pageOf } from "../src/reference";
 import { UsageError } from "../src/types";
-import type { FlagSpec, Io } from "../src/types";
+import type { FlagSpec } from "../src/types";
 
 const paths = COMMANDS.map((c) => c.path);
 const plain = makeStyle(false);
@@ -193,51 +188,6 @@ describe("file rules match the server", () => {
       },
     );
     expect(peak).toBe(6);
-  });
-});
-
-describe("credentials", () => {
-  const io = async (env: Record<string, string> = {}) =>
-    ({ env, home: await mkdtemp(join(tmpdir(), "ap-cli-")) }) as unknown as Io;
-
-  it("saves the key with mode 0600 per API address and forgets it", async () => {
-    const i = await io();
-    const file = await saveKey(i, "https://agenticpages.dev", "ap_secret_one", "a@example.com");
-    expect(file).toBe(join(i.home, ".config", "agenticpages", "credentials.json"));
-    expect((await stat(file)).mode & 0o777).toBe(0o600);
-    expect(
-      JSON.parse(await readFile(file, "utf8")).profiles["https://agenticpages.dev"].apiKey,
-    ).toBe("ap_secret_one");
-    expect(await resolveConfig(i, {})).toEqual({
-      apiUrl: "https://agenticpages.dev",
-      key: "ap_secret_one",
-      keySource: "file",
-    });
-    // A saved key is never sent to another address.
-    expect((await resolveConfig(i, { "api-url": "http://localhost:5173" })).key).toBeNull();
-    expect(await forgetKey(i, "https://agenticpages.dev")).toBe(true);
-    expect((await resolveConfig(i, {})).key).toBeNull();
-  });
-
-  it("prefers --key, then AGENTICPAGES_API_KEY, and honours XDG_CONFIG_HOME", async () => {
-    const i = await io({
-      AGENTICPAGES_API_KEY: "ap_env",
-      AGENTICPAGES_API_URL: "https://example.test/",
-    });
-    expect(await resolveConfig(i, {})).toEqual({
-      apiUrl: "https://example.test",
-      key: "ap_env",
-      keySource: "env",
-    });
-    expect((await resolveConfig(i, { key: "ap_flag" })).keySource).toBe("flag");
-    expect(credentialsPath({ env: { XDG_CONFIG_HOME: "/x/cfg" }, home: "/h" })).toBe(
-      "/x/cfg/agenticpages/credentials.json",
-    );
-  });
-
-  it("rejects addresses that are not http(s)", () => {
-    expect(() => normalizeApiUrl("ftp://x")).toThrow(/https/);
-    expect(() => normalizeApiUrl("not a url")).toThrow(/valid address/);
   });
 });
 

@@ -9,6 +9,8 @@ import { join, relative, resolve } from "node:path";
 
 import { build } from "esbuild";
 
+import { isRecord } from "../../backend/lib/helpers/is-record.ts";
+
 const docsDir = join(import.meta.dirname, ".."); // core/docs
 const coreDir = join(docsDir, ".."); // the open-source repo root
 const backendDir = join(coreDir, "backend"); // the Worker project: its tsconfig and node_modules build the entry
@@ -42,9 +44,19 @@ const built = await build({
   },
   external: ["cloudflare:*"],
 });
-const { pages, table } = (await import(
-  `data:text/javascript;base64,${Buffer.from(built.outputFiles[0]!.text).toString("base64")}`
-)) as { pages: Record<string, string>; table: string };
+const output = built.outputFiles[0];
+if (!output) throw new Error("No CLI reference bundle produced");
+const reference: unknown = await import(
+  `data:text/javascript;base64,${Buffer.from(output.text).toString("base64")}`
+);
+if (!isRecord(reference) || !isRecord(reference.pages) || typeof reference.table !== "string") {
+  throw new TypeError("Invalid CLI reference bundle");
+}
+const { pages, table } = reference;
+const contents = Object.entries(pages).map(([name, content]) => {
+  if (typeof content !== "string") throw new TypeError(`Invalid CLI page ${name}`);
+  return { name, content };
+});
 
 /** Writes a file that is out of date, or only names it with --check. */
 function put(file: string, content: string): readonly string[] {
@@ -56,9 +68,7 @@ function put(file: string, content: string): readonly string[] {
 }
 
 if (!check) mkdirSync(mdxDir, { recursive: true });
-const stalePages = Object.entries(pages).flatMap(([name, content]) =>
-  put(join(mdxDir, name), content),
-);
+const stalePages = contents.flatMap(({ name, content }) => put(join(mdxDir, name), content));
 
 // The endpoint table goes between the markers of the feature doc, when the doc and its markers exist.
 const doc = existsSync(featureDoc) ? readFileSync(featureDoc, "utf8") : "";
