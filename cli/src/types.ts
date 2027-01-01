@@ -63,7 +63,7 @@ export type Config = {
 export type Api = {
   readonly apiUrl: string;
   readonly hasKey: boolean;
-  request: <T = any>(method: string, path: string, opts?: RequestOptions) => Promise<T>;
+  request: <T = unknown>(method: string, path: string, opts?: RequestOptions) => Promise<T>;
   /** Plain request to any URL without the API key (presigned uploads, skill text). */
   external: (url: string, init: RequestInit) => Promise<Response>;
 };

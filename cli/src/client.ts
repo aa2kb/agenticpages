@@ -1,6 +1,7 @@
 import { randomUUID } from "node:crypto";
 
-import { readJson } from "./read-json";
+import { networkDetail } from "./network-detail";
+import { readErrorBody } from "./read-error-body";
 import { readText } from "./read-text";
 import { CliError } from "./types";
 import type { Api, Io, RequestOptions } from "./types";
@@ -44,8 +45,6 @@ export function retryable(method: string, idempotent: boolean, status: number | 
   return safe && (status === null || status >= 500);
 }
 
-type ErrorBody = { error?: { code?: unknown; message?: unknown } };
-
 const HINTS: Record<number, string> = {
   401: "Sign in with `agenticpages login`, or set AGENTICPAGES_API_KEY.",
 };
@@ -54,10 +53,10 @@ const HINTS: Record<number, string> = {
 export async function errorFromResponse(res: Response): Promise<CliError> {
   let code = `http_${res.status}`;
   let message = `The server answered ${res.status} ${res.statusText}`.trim();
-  const body = (await readJson(res)) as ErrorBody | null;
+  const body = await readErrorBody(res);
   if (body !== null) {
-    if (typeof body.error?.message === "string") message = body.error.message;
-    if (typeof body.error?.code === "string") code = body.error.code;
+    if (typeof body.message === "string") message = body.message;
+    if (typeof body.code === "string") code = body.code;
   } else if (!res.headers.get("content-type")?.includes("json")) {
     message = `Unexpected answer (${res.status}). Check --api-url`;
   }
@@ -77,24 +76,13 @@ export async function errorFromResponse(res: Response): Promise<CliError> {
 
 export type ApiOptions = { onRetry?: (text: string) => void; random?: () => number };
 
+/** Create the CLI transport with authorization on API calls and safe retries. */
 export function createApi(
   io: Pick<Io, "fetch" | "sleep" | "now">,
   apiUrl: string,
   key: string | null,
   apiOpts: ApiOptions = {},
 ): Api {
-  const once = async (url: string, init: RequestInit): Promise<Response> => {
-    try {
-      return await io.fetch(url, init);
-    } catch (error) {
-      const cause = (error as { cause?: { code?: string; message?: string } }).cause;
-      throw new CliError(
-        `Can't reach ${new URL(url).origin}: ${cause?.code ?? cause?.message ?? (error as Error).message}`,
-        { code: "network_error", hint: "Check your connection and --api-url." },
-      );
-    }
-  };
-
   /** One request with retries on 429, 5xx and network errors (see `retryable`), honouring Retry-After. */
   const send = async (url: string, init: RequestInit, idempotent = false): Promise<Response> => {
     const method = (init.method ?? "GET").toUpperCase();
@@ -102,16 +90,19 @@ export function createApi(
       let res: Response | null = null;
       let failure: CliError | null = null;
       try {
-        res = await once(url, init);
+        res = await io.fetch(url, init);
       } catch (error) {
-        failure = error as CliError;
+        failure = new CliError(`Can't reach ${new URL(url).origin}: ${networkDetail(error)}`, {
+          code: "network_error",
+          hint: "Check your connection and --api-url.",
+        });
       }
       const status = res ? res.status : null;
       if (res && (res.ok || !retryable(method, idempotent, status))) return res;
       // Do not replay a change after the maintenance window without the user's knowledge.
       if (res?.status === 503 && res.headers.get("content-type")?.includes("application/json")) {
-        const body = (await readJson(res.clone())) as ErrorBody | null;
-        if (body?.error?.code === "read_only") return res;
+        const body = await readErrorBody(res.clone());
+        if (body?.code === "read_only") return res;
       }
       if (!res && !retryable(method, idempotent, null)) throw failure!;
       if (attempt >= MAX_RETRIES) {
@@ -134,7 +125,11 @@ export function createApi(
     apiUrl,
     hasKey: key !== null,
     external,
-    async request<T = any>(method: string, path: string, opts: RequestOptions = {}): Promise<T> {
+    async request<T = unknown>(
+      method: string,
+      path: string,
+      opts: RequestOptions = {},
+    ): Promise<T> {
       const url = new URL(path, `${apiUrl}/`);
       for (const [k, v] of Object.entries(opts.query ?? {})) {
         if (v !== undefined) url.searchParams.set(k, String(v));

@@ -1282,13 +1282,6 @@
       "typescript/explicit-function-return-type": 1,
       "typescript/promise-function-async": 1
     },
-    "cli/scripts/build-cli.ts": {
-      "no-magic-numbers": 2,
-      "typescript/consistent-type-imports": 1,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/no-unsafe-type-assertion": 1
-    },
     "cli/src/account.ts": {
       "complexity login": 2,
       "max-lines-per-function login": 21,
@@ -1309,22 +1302,20 @@
       "typescript/prefer-optional-chain": 1
     },
     "cli/src/client.ts": {
-      "complexity": 18,
-      "complexity errorFromResponse": 3,
+      "complexity": 17,
+      "complexity errorFromResponse": 1,
       "complexity request": 9,
-      "max-lines-per-function createApi": 49,
+      "max-lines-per-function createApi": 45,
       "max-params createApi": 1,
       "no-magic-numbers": 2,
       "standard/clear-names": 1,
-      "standard/documented-exports": 1,
       "standard/no-boolean-flags": 2,
       "standard/one-main-export": 5,
       "standard/short-names": 4,
       "typescript/explicit-function-return-type": 2,
-      "typescript/no-explicit-any": 1,
       "typescript/no-non-null-assertion": 5,
       "typescript/no-unnecessary-condition": 1,
-      "typescript/no-unsafe-type-assertion": 8,
+      "typescript/no-unsafe-type-assertion": 3,
       "typescript/promise-function-async": 1,
       "typescript/strict-boolean-expressions": 2,
       "unicorn/no-nested-ternary": 1
@@ -1340,7 +1331,6 @@
       "typescript/explicit-function-return-type": 10,
       "typescript/no-non-null-assertion": 1,
       "typescript/no-unnecessary-condition": 1,
-      "typescript/no-unsafe-assignment": 7,
       "typescript/no-unsafe-type-assertion": 1,
       "typescript/prefer-nullish-coalescing": 1,
       "typescript/promise-function-async": 1,
@@ -1480,7 +1470,6 @@
       "typescript/explicit-function-return-type": 14,
       "typescript/no-base-to-string": 1,
       "typescript/no-non-null-assertion": 1,
-      "typescript/no-unsafe-assignment": 9,
       "typescript/no-unsafe-type-assertion": 1,
       "typescript/strict-boolean-expressions": 1,
       "unicorn/consistent-function-scoping": 1,
@@ -1491,7 +1480,6 @@
       "max-classes-per-file": 1,
       "standard/documented-exports": 1,
       "standard/one-main-export": 2,
-      "typescript/no-explicit-any": 1,
       "unicorn/no-nested-ternary": 1
     },
     "cli/tests/cli.test.ts": {
@@ -1531,7 +1519,6 @@
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 6,
       "typescript/no-base-to-string": 1,
-      "typescript/no-unsafe-assignment": 1,
       "typescript/strict-void-return": 1,
       "typescript/use-unknown-in-catch-callback-variable": 1,
       "unicorn/no-array-callback-reference": 1,
