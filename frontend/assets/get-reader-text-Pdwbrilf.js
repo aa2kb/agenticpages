@@ -1,0 +1,1 @@
+function e({result:e}){return typeof e==`string`?e:``}export{e as t};
