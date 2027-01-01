@@ -37,17 +37,7 @@ export class FakeR2 {
     options?: R2PutOptions,
   ): Promise<ObjectInfo | null> {
     const body = await readObjectBytes(value);
-    const condition = options?.onlyIf;
-    const prior = this.objects.get(key);
-    if (condition && !(condition instanceof Headers)) {
-      if (condition.etagMatches && condition.etagMatches !== prior?.etag) return null;
-      if (
-        prior &&
-        (condition.etagDoesNotMatch === "*" || condition.etagDoesNotMatch === prior.etag)
-      ) {
-        return null;
-      }
-    }
+    if (!this.canWrite(key, options)) return null;
     const etag = crypto.randomUUID();
     this.objects.set(key, {
       body,
@@ -56,6 +46,20 @@ export class FakeR2 {
       httpMetadata: options?.httpMetadata as R2HTTPMetadata | undefined,
     });
     return { key, etag, size: body.byteLength };
+  }
+  private canWrite(key: string, options?: R2PutOptions): boolean {
+    const condition = options?.onlyIf;
+    const prior = this.objects.get(key);
+    if (condition && !(condition instanceof Headers)) {
+      if (condition.etagMatches && condition.etagMatches !== prior?.etag) return false;
+      if (
+        prior &&
+        (condition.etagDoesNotMatch === "*" || condition.etagDoesNotMatch === prior.etag)
+      ) {
+        return false;
+      }
+    }
+    return true;
   }
   async get(key: string): Promise<R2ObjectBody | null> {
     const objectRecord = this.objects.get(key);

@@ -9,7 +9,7 @@ import { syncAnalytics } from "../lib/services/analytics";
 /** Nightly at 21:00 UTC (01:00 in Dubai): refreshes the weekly visitor numbers from Cloudflare. */
 export const cron = "0 21 * * *";
 
-export default defineScheduled((_controller, env) =>
+export default defineScheduled(async (_controller, env) =>
   withDatabase(env, async (bindings) => {
     if (paused(bindings)) return;
     const day = 86_400_000;

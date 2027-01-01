@@ -10,8 +10,20 @@ import { Client } from "pg";
 
 import { migrationConfig, releaseConfig, migrate, migrations } from "../db/migrate.ts";
 
+const SCHEMA_TABLES = 34;
+function assertInvalidTls(base: string, target: string): void {
+  for (const suffix of [
+    "",
+    "?sslmode=disable",
+    "?sslmode=require",
+    "?sslmode=verify-full&host=localhost",
+    "?sslmode=verify-full&sslmode=disable",
+  ]) {
+    assert.throws(() => migrationConfig(base + target + suffix, target));
+  }
+}
 const bin =
-  process.env.PGBIN || execFileSync("pg_config", ["--bindir"], { encoding: "utf8" }).trim();
+  process.env.PGBIN ?? execFileSync("pg_config", ["--bindir"], { encoding: "utf8" }).trim();
 const port = 5485;
 const root = mkdtempSync(join(tmpdir(), "ap-pg-"));
 const data = join(root, "data");
@@ -53,7 +65,7 @@ try {
     const sql = join(import.meta.dirname, "../db/migrations");
     for (const entry of readdirSync(sql)
       .filter((s) => s.endsWith(".sql"))
-      .sort()) {
+      .toSorted()) {
       db.exec(readFileSync(join(sql, entry), "utf8"));
     }
     db.exec(
@@ -67,36 +79,30 @@ try {
         VALUES ('sample','s',1,'demo','{"z":1,"a":2}','/',1700000000124);
       CREATE TABLE unexpected (id integer);
     `);
-    await assert.rejects(() => migrate(client, file));
-    assert.equal(
-      (await client.query<{ ns: string | null }>("SELECT to_regnamespace('drizzle') AS ns")).rows[0]
-        ?.ns,
-      null,
-    );
+    await assert.rejects(async () => migrate(client, file));
+    const ns = await client.query<{ ns: string | null }>("SELECT to_regnamespace('drizzle') AS ns");
+    assert.equal(ns.rows[0]?.ns, null);
     db.exec("DROP TABLE unexpected");
     db.close();
     assert.equal(await migrate(client, file), migrations.length);
-    assert.equal(
-      (await client.query<{ created_at: string }>("SELECT created_at FROM users WHERE id='old'"))
-        .rows[0]?.created_at,
-      "1800000000000",
+    const createdAt = await client.query<{ created_at: string }>(
+      "SELECT created_at FROM users WHERE id='old'",
     );
-    assert.equal(
-      (await client.query<{ n: string }>("SELECT nextval('analytics_weekly_id_seq') AS n")).rows[0]
-        ?.n,
-      "701",
+    assert.equal(createdAt.rows[0]?.created_at, "1800000000000");
+    const sequence = await client.query<{ n: string }>(
+      "SELECT nextval('analytics_weekly_id_seq') AS n",
     );
-    assert.deepEqual(
-      (await client.query<{ credential: unknown }>("SELECT credential FROM frame_tickets")).rows[0]
-        ?.credential,
-      { a: 2, z: 1 },
+    assert.equal(sequence.rows[0]?.n, "701");
+    const credential = await client.query<{ credential: unknown }>(
+      "SELECT credential FROM frame_tickets",
     );
-    await assert.rejects(() => migrate(client, file), /empty database/);
+    assert.deepEqual(credential.rows[0]?.credential, { a: 2, z: 1 });
+    await assert.rejects(async () => migrate(client, file), /empty database/);
     assert.equal(await migrate(client), 0);
     const { rows } = await client.query<{ count: string }>(
       "SELECT count(*) FROM pg_tables WHERE schemaname='public'",
     );
-    assert.equal(Number(rows[0]?.count), 34);
+    assert.equal(Number(rows[0]?.count), SCHEMA_TABLES);
     const base = "postgresql://test:fixture@db.horizon.psdb.cloud:5432/";
     for (const target of ["dev", "prod"]) {
       const env = {
@@ -112,24 +118,16 @@ try {
       assert.throws(() =>
         releaseConfig({ ...env, POSTGRES_MIGRATION_URL: `${base + other}?sslmode=verify-full` }),
       );
-      for (const suffix of [
-        "",
-        "?sslmode=disable",
-        "?sslmode=require",
-        "?sslmode=verify-full&host=localhost",
-        "?sslmode=verify-full&sslmode=disable",
-      ]) {
-        assert.throws(() => migrationConfig(base + target + suffix, target));
-      }
+      assertInvalidTls(base, target);
     }
     const custom = "postgresql://test:fixture@db.example.test:5432/pages?sslmode=verify-full";
-    assert.equal(migrationConfig(custom, "pages", true).database, "pages");
+    assert.equal(migrationConfig(custom, "pages", "self-hosted").database, "pages");
     assert.throws(() => migrationConfig(custom, "pages"));
-    assert.throws(() => migrationConfig(custom.replace("5432", "6432"), "pages", true));
+    assert.throws(() => migrationConfig(custom.replace("5432", "6432"), "pages", "self-hosted"));
+    const serverVersion = await client.query<{ server_version: string }>("SHOW server_version");
     console.log(
       "PostgreSQL",
-      (await client.query<{ server_version: string }>("SHOW server_version")).rows[0]
-        ?.server_version,
+      serverVersion.rows[0]?.server_version,
       "34 tables, migrations and repeat run verified",
     );
   } finally {
@@ -143,7 +141,7 @@ try {
       env: {
         ...process.env,
         PG_TEST_URL: url,
-        VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS || "4",
+        VITEST_MAX_WORKERS: process.env.VITEST_MAX_WORKERS ?? "4",
       },
     },
   );

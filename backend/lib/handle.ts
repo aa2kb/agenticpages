@@ -73,11 +73,7 @@ export async function handleRequest(
     (p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p),
   );
   if ((host.kind === "apex" || host.kind === "app") && owned) {
-    // Two type packages declare clone(); this picks the Workers one.
-    const source: { clone: () => Request } = request;
-    const hasBody = request.method !== "GET" && request.method !== "HEAD";
-    const res = await api.fetch(hasBody ? source.clone() : request, bindings, ctx);
-    return res.headers.has(FALLTHROUGH_HEADER) ? null : res;
+    return fetchApi(request, bindings, ctx);
   }
   // Every other host is a user host (<site>.<base domain> or a custom domain): the site server always answers.
   if (host.kind === "site" || host.kind === "custom") {
@@ -88,4 +84,16 @@ export async function handleRequest(
     return handleConsoleRequest(request, bindings);
   }
   return null;
+}
+
+async function fetchApi(
+  request: globalThis.Request,
+  bindings: Bindings,
+  ctx: ExecutionContext,
+): Promise<Response | null> {
+  // Two type packages declare clone(); this picks the Workers one.
+  const source: { clone: () => Request } = request;
+  const hasBody = request.method !== "GET" && request.method !== "HEAD";
+  const res = await api.fetch(hasBody ? source.clone() : request, bindings, ctx);
+  return res.headers.has(FALLTHROUGH_HEADER) ? null : res;
 }

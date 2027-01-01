@@ -81,6 +81,16 @@ async function seedVersion(
     });
   }
 }
+function injectedContent(
+  opt: SeedOptions,
+): Pick<Site, "headEnabled" | "bodyEnabled" | "headContent" | "bodyContent"> {
+  return {
+    headEnabled: Boolean(opt.head),
+    bodyEnabled: Boolean(opt.body),
+    headContent: opt.head ?? "",
+    bodyContent: opt.body ?? "",
+  };
+}
 export async function seedSite(
   harness: ServeHarness | Harness,
   opt: SeedOptions = {},
@@ -98,12 +108,9 @@ export async function seedSite(
       status: opt.status ?? "active",
       accessLevel: opt.access ?? "public",
       activeVersion: opt.noVersion ? null : 1,
-      analyticsEnabled: opt.analytics ?? false,
-      headEnabled: Boolean(opt.head),
-      bodyEnabled: Boolean(opt.body),
-      headContent: opt.head ?? "",
-      bodyContent: opt.body ?? "",
-      sandbox: opt.sandbox ?? false,
+      analyticsEnabled: Boolean(opt.analytics),
+      ...injectedContent(opt),
+      sandbox: Boolean(opt.sandbox),
     })
     .returning();
   if (!opt.noVersion) {

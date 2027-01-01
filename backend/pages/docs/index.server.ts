@@ -7,6 +7,6 @@ export const prerender = true;
 
 export type Props = InferProps<typeof loader>;
 
-export const loader = defineHandler((c) => loadDoc(c, []));
+export const loader = defineHandler(async (c) => loadDoc(c, []));
 
 export const head = defineHead(() => docHead([]));

@@ -8,10 +8,9 @@ import { handleRequest } from "../lib/handle";
 import { withDatabase } from "../lib/helpers/db";
 
 export default defineMiddleware(async (c, next) => {
-  const response = await withDatabase(c.env, (env) =>
+  const response = await withDatabase(c.env, async (env) =>
     handleRequest(c.req.raw, env, c.executionCtx),
   );
-  if (response) return response;
-  await next();
-  return undefined;
+  if (!response) await next();
+  return response ?? undefined;
 });

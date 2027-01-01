@@ -8,13 +8,13 @@ export const prerender = true;
 
 export type Props = InferProps<typeof loader>;
 
-const slugOf = (c: { req: { param(): Record<string, string> } }) =>
+const slugOf = (c: { req: { param: () => Record<string, string> } }): string[] =>
   (c.req.param().slug ?? "").split("/").filter(Boolean);
 
-export const loader = defineHandler((c) => loadDoc(c, slugOf(c)));
+export const loader = defineHandler(async (c) => loadDoc(c, slugOf(c)));
 
 /** List documentation paths for static rendering. */
-export async function getPrerenderPaths(): Promise<PageParams<"/docs/[...slug]">[]> {
+export function getPrerenderPaths(): PageParams<"/docs/[...slug]">[] {
   return allDocUrls()
     .filter((u) => u !== "/docs")
     .map((u) => ({ slug: u.replace(/^\/docs\//, "") }));

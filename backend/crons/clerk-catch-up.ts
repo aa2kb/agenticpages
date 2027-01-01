@@ -5,7 +5,7 @@ import { catchUp } from "../lib/services/clerk-sync";
 
 export const cron = "17 2 * * *";
 
-export default defineScheduled((_controller, env) =>
+export default defineScheduled(async (_controller, env) =>
   withDatabase(env, async (bindings) => {
     try {
       await catchUp(createDb(bindings.DB), bindings);

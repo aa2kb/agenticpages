@@ -9,7 +9,7 @@ import { processPendingCerts } from "../lib/services/domains";
 /** Every minute: moves custom domains that wait for DNS or a certificate one step forward. */
 export const cron = "* * * * *";
 
-export default defineScheduled((_controller, env) =>
+export default defineScheduled(async (_controller, env) =>
   withDatabase(env, async (bindings) => {
     if (paused(bindings)) return;
     await syncRoutes(bindings);

@@ -7,7 +7,9 @@ import type { Bindings } from "../types";
 
 // Embed our tab icon without fetching anything from the page owner's files.
 
-const PROOF_LIFETIME = 30 * 60_000;
+const MINUTE = 60_000;
+const PROOF_MINUTES = 30;
+const PROOF_LIFETIME = PROOF_MINUTES * MINUTE;
 const NONCE_BYTES = 20;
 const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
 

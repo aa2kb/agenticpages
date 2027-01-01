@@ -22,7 +22,7 @@ function quoted(value: string): string {
 
 function sorted(value: unknown): unknown {
   if (Array.isArray(value)) return value.map((item) => sorted(item));
-  if (!value || typeof value !== "object") return value;
+  if (value === null || typeof value !== "object") return value;
   return Object.fromEntries(
     Object.entries(value)
       .toSorted(([first], [second]) => (first < second ? -1 : 1))
@@ -173,7 +173,7 @@ export async function importSnapshot(client: Client, file: string): Promise<void
     await client.query("SET CONSTRAINTS ALL IMMEDIATE");
     for (const manifest of manifests) await verifyTable(client, manifest);
     const total = manifests.reduce((sum, manifest) => sum + manifest.count, 0);
-    console.log("Verified snapshot tables", manifests.length, "rows", total);
+    process.stdout.write(`Verified snapshot tables ${manifests.length} rows ${total}\n`);
   } finally {
     snapshot.close();
   }

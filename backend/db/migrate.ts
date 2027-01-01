@@ -4,6 +4,12 @@ import { pathToFileURL } from "node:url";
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Client } from "pg";
 
+import { migrationConfig } from "./migration-config.ts";
+import { releaseConfig } from "./release-config.ts";
+
+export { migrationConfig } from "./migration-config.ts";
+export { releaseConfig } from "./release-config.ts";
+
 /** The application's PostgreSQL migrations, in order. */
 export const migrations = readMigrationFiles({
   migrationsFolder: resolve(import.meta.dirname, "postgres"),
@@ -73,102 +79,38 @@ export async function migrate(client: Client, snapshot?: string): Promise<number
   }
 }
 
-const ALLOWED_OPTIONS: ReadonlySet<string> = new Set(["sslmode", "sslrootcert", "sslnegotiation"]);
-
-/** TLS with a verified certificate, each option given once and nothing else. */
-function isVerifiedTls(options: URLSearchParams): boolean {
-  const names = [...options.keys()];
-  return (
-    names.every((name) => ALLOWED_OPTIONS.has(name) && options.getAll(name).length === 1) &&
-    ["system", null].includes(options.get("sslrootcert")) &&
-    ["direct", "postgres", null].includes(options.get("sslnegotiation")) &&
-    options.get("sslmode") === "verify-full"
-  );
-}
-
-/** A direct PostgreSQL address with a login, on the usual port, for exactly this database. */
-function isDirectAddress(url: URL, database: string): boolean {
-  return (
-    ["postgres:", "postgresql:"].includes(url.protocol) &&
-    url.pathname === `/${database}` &&
-    (!url.port || url.port === "5432") &&
-    Boolean(url.username && url.password) &&
-    !url.hash
-  );
-}
-
-function isHosted(url: URL, database: string): boolean {
-  return ["dev", "prod"].includes(database) && url.hostname.endsWith(".psdb.cloud");
-}
-
-/** Connection settings from a migration URL. Only the release process gets a direct URL; the Worker uses Hyperdrive. */
-export function migrationConfig(
-  value: string | undefined,
-  database: string | undefined,
-  selfHosted = false,
-) {
-  const url = new URL(value ?? "");
-  if (
-    !database ||
-    !/^[A-Za-z0-9_-]+$/.test(database) ||
-    !(selfHosted || isHosted(url, database)) ||
-    !isDirectAddress(url, database) ||
-    !isVerifiedTls(url.searchParams)
-  ) {
-    throw new Error("Expected a verified direct database endpoint");
-  }
-  return {
-    host: url.hostname,
-    port: 5432,
-    database,
-    user: decodeURIComponent(url.username),
-    password: decodeURIComponent(url.password),
-    ssl: { rejectUnauthorized: true },
-    connectionTimeoutMillis: 10_000,
-  };
-}
-
-/** The connection settings of a release, only on the branch of its own environment. */
-export function releaseConfig(env: Environment) {
-  const target = env.AGENTICPAGES_ENV;
-  if (
-    !target ||
-    !["dev", "prod"].includes(target) ||
-    env.GITHUB_REF !== `refs/heads/release-${target}`
-  ) {
-    throw new Error("Wrong release target");
-  }
-  return migrationConfig(env.POSTGRES_MIGRATION_URL, target);
-}
-
 type Plan = { config: ReturnType<typeof migrationConfig>; label: string; snapshot?: string };
 
+function selfHostedSnapshot(args: string[]): string | undefined {
+  const [mode, option, snapshot] = args;
+  const isImport = args.length === 3 && option === "--from-sqlite" && Boolean(snapshot);
+  if (mode !== "--self-hosted" || !(args.length === 1 || isImport)) {
+    throw new Error("Unknown arguments");
+  }
+  return snapshot;
+}
 /** `--self-hosted [--from-sqlite <file>]`, or no arguments in a release. */
 function planFrom(args: string[], env: Environment): Plan {
   if (args.length === 0) {
     const config = releaseConfig(env);
     return { config, label: config.database === "dev" ? "Dev" : "Prod" };
   }
-  const [mode, option, snapshot] = args;
-  const isImport = args.length === 3 && option === "--from-sqlite" && Boolean(snapshot);
-  if (mode !== "--self-hosted" || !(args.length === 1 || isImport)) {
-    throw new Error("Unknown arguments");
-  }
+  const snapshot = selfHostedSnapshot(args);
   if (env.AGENTICPAGES_ENV || env.GITHUB_ACTIONS) throw new Error("Not a self-hosted environment");
-  const config = migrationConfig(env.POSTGRES_MIGRATION_URL, env.POSTGRES_DATABASE, true);
+  const config = migrationConfig(env.POSTGRES_MIGRATION_URL, env.POSTGRES_DATABASE, "self-hosted");
   return { config, label: "Self-hosted", ...(snapshot && { snapshot }) };
 }
 
 async function main(): Promise<void> {
-  const { config, label, snapshot } = planFrom(process.argv.slice(2), process.env);
-  delete process.env.POSTGRES_MIGRATION_URL;
+  const { migrationEnvironment } = await import("../scripts/migration-environment.ts");
+  const { config, label, snapshot } = planFrom(process.argv.slice(2), migrationEnvironment());
   const client = new Client(config);
   try {
     await client.connect();
     const { rows } = await client.query<{ name: string }>("SELECT current_database() AS name");
     if (rows[0]?.name !== config.database) throw new Error("Connected to another database");
     const count = await migrate(client, snapshot);
-    console.log(`${label} PostgreSQL migrations applied`, count);
+    process.stdout.write(`${label} PostgreSQL migrations applied ${count}\n`);
   } finally {
     await client.end();
   }
@@ -186,7 +128,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1]
   try {
     await main();
   } catch (error) {
-    console.error("PostgreSQL migration failed", reasonFor(error));
+    process.stderr.write(`PostgreSQL migration failed ${reasonFor(error)}\n`);
     process.exitCode = 1;
   }
 }

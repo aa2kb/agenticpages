@@ -14,13 +14,13 @@ const landing = path.resolve(import.meta.dirname, "../../landing");
  * folders relative to the build root, as string literals the macro requires ("../core/docs/content/..."). The landing
  * Worker builds them from landing/ (its sitemap lists the docs), so this Worker reads them from the same root.
  */
-function docsMdx() {
+function docsMdx(): ReturnType<typeof fumadocsMdx> {
   return fumadocsMdx().map((plugin) => {
     const config = plugin.config;
     if (typeof config !== "function") return plugin;
     return {
       ...plugin,
-      config(this: ConfigPluginContext, cfg: UserConfig, env: ConfigEnv) {
+      async config(this: ConfigPluginContext, cfg: UserConfig, env: ConfigEnv) {
         return config.call(this, { ...cfg, root: landing }, env);
       },
     };
