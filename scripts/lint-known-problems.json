@@ -42,40 +42,6 @@
     "backend/lib/handle.ts": {
       "complexity handleRequest": 8
     },
-    "backend/lib/hosting/ownership.ts": {
-      "no-magic-numbers": 1,
-      "standard/clear-names": 1,
-      "standard/one-main-export": 1,
-      "standard/short-names": 3,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-unnecessary-type-assertion": 1,
-      "typescript/strict-boolean-expressions": 1
-    },
-    "backend/lib/hosting/publish.ts": {
-      "complexity publishBuild": 34,
-      "max-depth": 3,
-      "max-lines-per-function publishBuild": 100,
-      "max-params publishBuild": 2,
-      "no-inner-declarations": 1,
-      "no-magic-numbers": 1,
-      "no-shadow": 1,
-      "standard/short-names": 4,
-      "typescript/prefer-optional-chain": 1,
-      "typescript/strict-boolean-expressions": 2
-    },
-    "backend/lib/hosting/router.ts": {
-      "complexity serve": 11,
-      "import/no-anonymous-default-export": 1,
-      "standard/one-main-export": 2,
-      "standard/short-names": 1,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/promise-function-async": 1
-    },
-    "backend/lib/hosting/sync.ts": {
-      "complexity syncRoutes": 1,
-      "no-magic-numbers": 1,
-      "typescript/strict-boolean-expressions": 1
-    },
     "backend/lib/middleware/auth.ts": {
       "complexity userFromApiKey": 2,
       "no-magic-numbers": 1,

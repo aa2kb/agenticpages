@@ -1,38 +1,11 @@
 import { logFailure } from "../helpers/log-failure";
 import { contentTypeFor } from "../helpers/mime";
 import { prefixOf } from "./prefix-of";
+import { validPath } from "./valid-path";
+import { validRoute } from "./valid-route";
 
-export type Route = {
-  workspaceId: string;
-  driveId: string;
-  siteId: string;
-  mode: "spa" | "static";
-  visibility: "public";
-  status: "active";
-};
 export type PublicEnv = { ROUTES: KVNamespace; SITES: R2Bucket };
 
-const bytes = (s: string): number => new TextEncoder().encode(s).length;
-/** Validate the identifiers in a public hosting route. */
-export function validRoute(route: Route | null): route is Route {
-  return (
-    route?.status === "active" &&
-    route.visibility === "public" &&
-    ["spa", "static"].includes(route.mode) &&
-    [route.workspaceId, route.driveId, route.siteId].every(
-      (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v),
-    )
-  );
-}
-/** Check a public asset path against its storage prefix. */
-export function validPath(prefix: string, path: string): boolean {
-  return (
-    bytes(prefix + path) <= 1024 &&
-    path === path.normalize("NFC") &&
-    path.split("/").every((p) => p.length > 0 && !p.startsWith(".") && !/[\\%?#\p{Cc}]/u.test(p)) &&
-    !/^api(?:\/|$)/i.test(path)
-  );
-}
 function resolve(prefix: string, pathname: string): string | null {
   try {
     const parts = pathname.slice(1).split("/");
@@ -52,54 +25,68 @@ const fail = (status: number): Response =>
     status,
     headers: { "cache-control": "no-store", ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
   });
+
+function navigation(request: Request, path: string, url: URL): boolean {
+  const html =
+    request.headers.get("sec-fetch-mode") === "navigate" ||
+    /(?:^|,)[ ]*text\/html(?:[ ;,]|$)/i.test(request.headers.get("accept") ?? "");
+
+  return (
+    html &&
+    !url.pathname.includes(".") &&
+    !path.replace(/\/index\.html$/, "").includes(".") &&
+    !/^assets(?:\/|$)/i.test(path) &&
+    path !== "index.html"
+  );
+}
+function assetResponse(storedObject: R2Object, path: string): Response {
+  const immutable =
+    path.startsWith("assets/") &&
+    storedObject.customMetadata?.immutable === "1" &&
+    !/\.html?$/i.test(path);
+  return new Response(hasBody(storedObject) ? storedObject.body : null, {
+    headers: {
+      "content-length": String(storedObject.size),
+      "content-type": contentTypeFor(path),
+      "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-store",
+      "x-content-type-options": "nosniff",
+      "referrer-policy": "no-referrer",
+    },
+  });
+}
 /** Resolve the public hostname and serve its published files. */
 export async function serve(request: Request, env: PublicEnv): Promise<Response> {
   if (request.method !== "GET" && request.method !== "HEAD") return fail(405);
   const url = new URL(request.url);
   try {
-    const route = await env.ROUTES.get<Route>(`host:${url.hostname}`, { type: "json" });
+    const route = await env.ROUTES.get(`host:${url.hostname}`, { type: "json" });
     if (!validRoute(route)) return fail(404);
     const prefix = prefixOf(route);
     let path = resolve(prefix, url.pathname);
     if (!path) return fail(404);
     const head = request.method === "HEAD";
-    const readAsset = (p: string): Promise<R2Object | null> =>
-      head ? env.SITES.head(prefix + p) : env.SITES.get(prefix + p);
+
+    const readAsset = async (assetPath: string): Promise<R2Object | null> =>
+      head ? env.SITES.head(prefix + assetPath) : env.SITES.get(prefix + assetPath);
+
     let storedObject = await readAsset(path);
-    const html =
-      request.headers.get("sec-fetch-mode") === "navigate" ||
-      /(?:^|,)[ ]*text\/html(?:[ ;,]|$)/i.test(request.headers.get("accept") ?? "");
-    if (
-      !storedObject &&
-      html &&
-      route.mode === "spa" &&
-      !url.pathname.includes(".") &&
-      !path.replace(/\/index\.html$/, "").includes(".") &&
-      !/^assets(?:\/|$)/i.test(path) &&
-      path !== "index.html"
-    ) {
+
+    if (!storedObject && route.mode === "spa" && navigation(request, path, url)) {
       path = "index.html";
       storedObject = await readAsset(path);
     }
     if (!storedObject) return fail(404);
-    const immutable =
-      path.startsWith("assets/") &&
-      storedObject.customMetadata?.immutable === "1" &&
-      !/\.html?$/i.test(path);
-    return new Response(hasBody(storedObject) ? storedObject.body : null, {
-      headers: {
-        "content-length": String(storedObject.size),
-        "content-type": contentTypeFor(path),
-        "cache-control": immutable ? "public, max-age=31536000, immutable" : "no-store",
-        "x-content-type-options": "nosniff",
-        "referrer-policy": "no-referrer",
-      },
-    });
+
+    return assetResponse(storedObject, path);
   } catch (error) {
     logFailure("hosting.serve_file")(error);
     return fail(503);
   }
 }
-export default { fetch: serve };
 
+const router = { fetch: serve };
+export default router;
 export { prefixOf } from "./prefix-of";
+
+export { validPath } from "./valid-path";
+export { validRoute, type Route } from "./valid-route";

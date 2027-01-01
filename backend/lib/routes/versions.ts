@@ -126,7 +126,12 @@ function registerActivation(api: OpenAPIHono<AppEnv>): void {
       throw conflict("Site changed. Refresh before publishing.");
     }
     const build = await getVersion(c.get("db"), site.id, version);
-    const published = await publishBuild(c.env, site, build, c.get("user").id, expectedActive);
+    const published = await publishBuild(c.env, {
+      site,
+      version: build,
+      userId: c.get("user").id,
+      expectedActive,
+    });
     if (!published) {
       await transaction(c.env.DB, async (client) => {
         const result = await client.query(
