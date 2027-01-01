@@ -3,7 +3,7 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 /**
  * A throwaway AgenticPages server for recording the README terminal demo. It runs the real API and site server
  * in-process with the test bindings (local PostgreSQL, R2 in a Map, email recorded, never sent), so the demo shows real
- * output without touching any live deployment. Started by render.sh; never deployed.
+ * output without touching any live deployment. Started by render.ts; never deployed.
  *
  * Usage: node demo-server.mjs <port> <key-file>
  * Writes a fresh API key for demo@example.com to <key-file> (mode 0600), then serves until killed.

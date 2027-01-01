@@ -42,7 +42,7 @@ function withHeaders(res: Response, headers: Record<string, string>): Response {
   return out;
 }
 
-/** The local dev server (scripts/dev.sh): plain http on *.localhost. Never true in production. */
+/** The local dev server (scripts/dev.ts): plain http on *.localhost. Never true in production. */
 function isLocalDev(url: URL): boolean {
   return (
     url.protocol === "http:" &&

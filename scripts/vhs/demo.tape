@@ -1,4 +1,4 @@
-# AgenticPages CLI demo for the README. Render with core/.github/vhs/render.sh (it sets up the CLI, a local demo
+# AgenticPages CLI demo for the README. Render with core/scripts/vhs/render.ts (it sets up the CLI, a local demo
 # server and the environment this tape expects) and writes .github/assets/demo.gif.
 
 Require agenticpages

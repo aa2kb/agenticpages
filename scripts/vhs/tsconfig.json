@@ -3,5 +3,5 @@
   "compilerOptions": {
     "types": ["node", "../../backend/node_modules/void/dist/runtime/env/public.d.mts"]
   },
-  "include": ["."]
+  "include": ["demo-server.ts"]
 }

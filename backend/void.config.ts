@@ -1,6 +1,6 @@
 /**
  * Void project config (https://void.cloud/guide/). One Worker "agenticpages", deployed by `void deploy` from GitHub Actions.
- * The config below is production. Local dev (ops/scripts/dev.sh sets AGENTICPAGES_LOCAL=1) swaps in local vars and names.
+ * The config below is production. Local dev (ops/scripts/dev.ts sets AGENTICPAGES_LOCAL=1) swaps in local vars and names.
  * Resource ids are recorded in void.lock.json. Secrets are never stored here (docs/deploy.md).
  * Auth is Clerk only (docs/decisions/auth-session.md): never enable Void's built-in auth.
  * Hosts: app.agenticpages.dev (API, MCP, readiness), workspace and source hosts plus verified customer domains, and the API,
@@ -12,7 +12,7 @@ import { defineConfig } from "void/config";
 import { z } from "zod";
 
 const setting = z.string().optional();
-/** The build settings that the release job and ops/scripts/dev.sh export. */
+/** The build settings that the release job and ops/scripts/dev.ts export. */
 const { env } = z
   .object({
     env: z.object({
@@ -28,7 +28,7 @@ const { env } = z
 
 const local = env.AGENTICPAGES_LOCAL === "1";
 
-// The console reads Clerk's publishable key (public, pk_…) from /config.json at runtime. CI and ops/scripts/dev.sh export it.
+// The console reads Clerk's publishable key (public, pk_…) from /config.json at runtime. CI and ops/scripts/dev.ts export it.
 const clerkPublishableKey = env.CLERK_PUBLISHABLE_KEY ?? env.VITE_CLERK_PUBLISHABLE_KEY;
 const consoleVars = clerkPublishableKey ? { CLERK_PUBLISHABLE_KEY: clerkPublishableKey } : {};
 // The commit being deployed (CI sets GITHUB_SHA); shown as `version` by /api/health.
