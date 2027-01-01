@@ -1282,25 +1282,6 @@
       "typescript/no-non-null-assertion": 1,
       "unicorn/no-array-callback-reference": 1
     },
-    "cli/src/publish.ts": {
-      "complexity collect": 2,
-      "complexity dryRun": 4,
-      "complexity findSite": 8,
-      "complexity publish": 6,
-      "max-depth": 2,
-      "max-lines": 177,
-      "max-lines-per-function collect": 15,
-      "max-lines-per-function dryRun": 9,
-      "max-lines-per-function publish": 86,
-      "standard/one-main-export": 1,
-      "standard/short-names": 3,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "typescript/use-unknown-in-catch-callback-variable": 1,
-      "unicorn/no-array-sort": 1,
-      "unicorn/no-await-expression-member": 3,
-      "unicorn/no-nested-ternary": 1
-    },
     "cli/src/types.ts": {
       "max-classes-per-file": 1,
       "standard/documented-exports": 1,

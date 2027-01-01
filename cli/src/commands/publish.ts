@@ -1,7 +1,8 @@
 import { IGNORE_FILE } from "../files";
 import { bytes, table } from "../output";
-import { dryRun, publish } from "../publish";
-import type { DryRunResult } from "../publish";
+import { publish } from "../publish";
+import { dryRun } from "../publishing/dry-run";
+import type { DryRunResult } from "../publishing/dry-run";
 import type { Command, Ctx } from "../types";
 import { plural } from "./plural";
 import { kindFlag } from "./site-options";
