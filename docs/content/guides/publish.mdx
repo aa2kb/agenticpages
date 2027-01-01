@@ -25,7 +25,7 @@ Use `agenticpages pages list --json` to list your sites. Workspace admins can us
 agenticpages publish ./dist --site my-site --activate
 ```
 
-- Each publish creates a new numbered version. `--activate` makes it live straight away.
+- Each publish creates a new numbered version and makes it live by default. Use `agenticpages publish ./dist --site my-site --no-activate` to [review a draft before going live](/docs/versions#publish-first-go-live-later).
 - Files that did not change since the last version are not uploaded again.
 - The CLI uploads up to six files at once. It retries temporary server and connection errors up to four times per file. A failure leaves the other uploads running.
 - If any file still fails, the CLI keeps the draft unpublished. Run the command again with the site ID from the error to send just the missing files.

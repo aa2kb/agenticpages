@@ -42,4 +42,23 @@ This goes back to the previous version. It is the same as activating that versio
 
 ## Publish first, go live later
 
-Run `agenticpages publish` without `--activate` to create a version without making it live. Check it, then run `agenticpages versions activate`.
+`agenticpages publish` makes the new version live by default. To review a draft while visitors still see the current version, use `--no-activate`.
+
+```sh
+agenticpages publish ./dist --site my-site --no-activate
+agenticpages versions list my-site
+```
+
+Find the version number printed by `publish` and check which row says **yes** under **LIVE**. In this example, the draft is version 3 and version 2 is live. Substitute your own numbers.
+
+```sh
+agenticpages files list my-site 3
+```
+
+Review the files in the console or [preview a file](#preview-a-file-before-publishing). When you're ready, activate the version you reviewed.
+
+```sh
+agenticpages versions activate my-site 3 --expected-active 2
+```
+
+If someone changed the live version during your review, `--expected-active` stops the switch. List the versions again and check what changed before retrying.
