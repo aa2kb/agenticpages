@@ -39,13 +39,13 @@ async function mayRead(db: Db, env: Bindings, site: Site, email: string | null, 
       .from(sessions)
       .innerJoin(users, eq(users.id, sessions.userId))
       .where(eq(sessions.id, credential.session));
-    if (!session || session.expires.getTime() <= Date.now() || !(await hasAccountAccess(db, env, session.user))) return false;
+    if (!session || session.expires.getTime() <= Date.now() || !hasAccountAccess(session.user)) return false;
   } else if (credential && "apiKey" in credential) {
     const [key] = await db.select({ revoked: apiKeys.revokedAt, user: users })
       .from(apiKeys)
       .innerJoin(users, eq(users.id, apiKeys.userId))
       .where(eq(apiKeys.id, credential.apiKey));
-    if (!key || key.revoked || !(await hasAccountAccess(db, env, key.user))) return false;
+    if (!key || key.revoked || !hasAccountAccess(key.user)) return false;
   }
   return atLeast(await pageRole(db, site, { email }), "view");
 }

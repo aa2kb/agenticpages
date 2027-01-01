@@ -212,7 +212,7 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
       .returning();
     if (!claimed || claimed.expiresAt.getTime() < Date.now()) throw err("invalid_code", "This code is not valid or has expired");
     const [user] = await db.select().from(users).where(eq(users.id, claimed.userId)).limit(1);
-    if (!user || !(await hasAccountAccess(db, c.env, user))) throw err("invalid_code", "This code is not valid or has expired");
+    if (!user || !hasAccountAccess(user)) throw err("invalid_code", "This code is not valid or has expired");
     const { secret } = await issueKey(db, user.id, app.name, "app", app.id);
     return c.json({ apiKey: secret, user: { id: user.id, email: user.email } }, 200);
   });
@@ -253,7 +253,7 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
     if (!claimed || !session.keyCipher || !c.env.TOKEN_ENCRYPTION_KEY) return c.json({ status: "expired" as const }, 200);
     const apiKey = await decryptText(c.env.TOKEN_ENCRYPTION_KEY, session.keyCipher);
     const [user] = session.userId ? await db.select().from(users).where(eq(users.id, session.userId)).limit(1) : [];
-    if (!user || !(await hasAccountAccess(db, c.env, user))) return c.json({ status: "denied" as const }, 200);
+    if (!user || !hasAccountAccess(user)) return c.json({ status: "denied" as const }, 200);
     return c.json({ status: "approved" as const, apiKey, user: { email: user.email } }, 200);
   });
 

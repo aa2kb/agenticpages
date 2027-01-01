@@ -3,6 +3,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { apiKeys, sessions, users, workspaces, workspaceMembers } from "../db/schema";
 import { sha256Hex } from "../lib/helpers/hash";
 import { issueKey } from "../lib/routes/keys";
+import { applyEvent } from "../lib/services/clerk-sync";
 import { makeHarness } from "./support/helpers";
 
 afterEach(() => {
@@ -10,12 +11,22 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const missing = () => Response.json({ errors: [{ code: "resource_not_found" }] }, { status: 404 });
+async function disable(h: ReturnType<typeof makeHarness>, id: string, status: string) {
+  const at = Date.now();
+  h.env.CLERK_SECRET_KEY = "fixture";
+  if (status === "deleted") return applyEvent(h.db, h.env, "user.deleted", { id }, at);
+  const data = {
+    id, primary_email_address_id: "main", email_addresses: [{ id: "main", email_address: "person1@example.com" }],
+    first_name: "One", last_name: "Example", image_url: null, updated_at: at, locked: false, banned: true,
+  };
+  return applyEvent(h.db, h.env, "user.updated", data, at);
+}
+
 const mcp = { jsonrpc: "2.0", method: "ping", id: 1 };
 
 describe("account status after local authentication", () => {
   for (const status of ["deleted", "banned"]) {
-    it(`stops personal, app, CLI, MCP and session access after a Clerk account is ${status} without a webhook`, async () => {
+    it(`stops personal, app, CLI, MCP and session access after a Clerk account is ${status}`, async () => {
       const h = makeHarness({ CLERK_SECRET_KEY: "fixture" });
       const { user, key } = await h.user();
       const other = await h.user();
@@ -27,32 +38,21 @@ describe("account status after local authentication", () => {
       const members = () => h.db.select().from(workspaceMembers).orderBy(workspaceMembers.id);
       const before = [await teams(), await members()];
       expect(before[0].length).toBeGreaterThan(0);
-      const start = Date.now();
-      const clock = vi.spyOn(Date, "now").mockReturnValue(start);
-      const lookup = vi.fn(async () => Response.json({ id: user.clerkId, banned: false }));
+      const lookup = vi.fn().mockRejectedValue(new Error("provider offline"));
       vi.stubGlobal("fetch", lookup);
       expect((await h.call("GET", "/api/me", { key: "ap_wrong" })).status).toBe(401);
-      expect(lookup).not.toHaveBeenCalled();
       expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
-      expect(lookup).toHaveBeenCalledWith("https://api.clerk.com/v1/users/" + encodeURIComponent(user.clerkId),
-        expect.objectContaining({ redirect: "manual", headers: { authorization: "Bearer fixture" } }));
-      clock.mockReturnValue(start + 80_000);
       expect((await h.call("GET", "/api/me", { headers })).status).toBe(200);
       expect((await h.call("POST", "/mcp", { key: cli.secret, json: mcp })).status).toBe(200);
-      expect(lookup).toHaveBeenCalledTimes(1);
-
-      clock.mockReturnValue(start + 91_000);
-      lookup.mockImplementationOnce(async () => status === "deleted" ? missing() : Response.json({ id: user.clerkId, banned: true }));
+      await disable(h, user.clerkId, status);
       expect((await h.call("POST", "/mcp", { key: cli.secret, json: mcp })).status).toBe(401);
-      expect(lookup).toHaveBeenCalledTimes(2);
-      lookup.mockRejectedValue(new Error("outage"));
       for (const token of [key, cli.secret, app.secret]) {
         expect((await h.call("GET", "/api/me", { key: token })).status).toBe(401);
       }
       expect((await h.call("GET", "/api/me", { headers: { "x-api-key": key } })).status).toBe(401);
       expect((await h.call("GET", "/api/me", { headers })).status).toBe(401);
-      expect(lookup).toHaveBeenCalledTimes(2);
       expect((await h.call("GET", "/api/me", { key: other.key })).status).toBe(200);
+      expect(lookup).not.toHaveBeenCalled();
       const keys = await h.db.select().from(apiKeys).where(eq(apiKeys.userId, user.id));
       expect(keys).toHaveLength(3);
       expect(keys.every(k => k.revokedAt)).toBe(true);
@@ -62,34 +62,15 @@ describe("account status after local authentication", () => {
     });
   }
 
-  it("keeps valid credentials during outages, retries uncertain answers and never trusts a generic 404", async () => {
-    const h = makeHarness({ CLERK_SECRET_KEY: "fixture" });
-    const { key, user } = await h.user();
-    const lookup = vi.fn()
-      .mockRejectedValueOnce(new DOMException("Timeout", "TimeoutError"))
-      .mockResolvedValueOnce(new Response(null, { status: 503 }))
-      .mockResolvedValueOnce(new Response(null, { status: 429 }))
-      .mockResolvedValueOnce(new Response(null, { status: 401 }))
-      .mockResolvedValueOnce(new Response("proxy error", { status: 404 }))
-      .mockResolvedValueOnce(Response.json({ errors: [{ code: "other" }] }, { status: 404 }))
-      .mockResolvedValueOnce(Response.json({ id: "other", banned: true }))
-      .mockResolvedValueOnce(Response.json({ id: user.clerkId, banned: true }));
-    vi.stubGlobal("fetch", lookup);
-    for (let i = 0; i < 7; i++) expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
-    expect(lookup).toHaveBeenCalledTimes(8);
-  });
-
   it("checks an outstanding authorization code before issuing a new key", async () => {
     const h = makeHarness();
     const admin = await h.user("admin@example.com");
     const { data } = await h.call("POST", "/api/apps", { key: admin.key, json: { name: "Tool", callbackUrl: "https://tool.example/cb" } });
-    const { key } = await h.user();
+    const { key, user } = await h.user();
     const appId = data.app.appId;
     const auth = await h.call("POST", "/api/connect/authorize", { key, json: { appId } });
     expect(auth.status).toBe(200);
-    h.env.CLERK_SECRET_KEY = "fixture";
-    vi.stubGlobal("fetch", async () => missing());
+    await disable(h, user.clerkId, "deleted");
     const result = await h.call("POST", "/api/connect/exchange", { json: { appId, appSecret: data.appSecret, code: auth.data.code } });
     expect(result.data.error.code).toBe("invalid_code");
     expect(result.data.apiKey).toBeUndefined();
@@ -101,23 +82,22 @@ describe("account status after local authentication", () => {
     const { key, user } = await h.user();
     const { data } = await h.call("POST", "/api/connect/device", { json: { clientName: "CLI" } });
     expect((await h.call("POST", "/api/connect/device/approve", { key, json: { userCode: data.userCode } })).status).toBe(200);
-    h.env.CLERK_SECRET_KEY = "fixture";
-    vi.stubGlobal("fetch", async () => Response.json({ id: user.clerkId, banned: true }));
+    await disable(h, user.clerkId, "banned");
     const result = await h.call("POST", "/api/connect/device/poll", { json: { deviceCode: data.deviceCode } });
     expect(result.data).toEqual({ status: "denied" });
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
   });
 
-  it("refuses a confirmed deletion in maintenance without mutating the database", async () => {
+  it("checks the local account on each read even when an unrevoked key remains", async () => {
     const h = makeHarness({ CLERK_SECRET_KEY: "fixture" });
-    const { key } = await h.user();
+    const { key, user } = await h.user();
+    const lookup = vi.fn().mockRejectedValue(new Error("provider offline"));
+    vi.stubGlobal("fetch", lookup);
     h.env.AP_READ_ONLY = "1";
-    vi.stubGlobal("fetch", async () => missing());
+    expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
+    await h.db.update(users).set({ banned: true }).where(eq(users.id, user.id));
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
     expect(await h.db.select().from(apiKeys)).toMatchObject([{ revokedAt: null, lastUsedAt: null }]);
-    expect(await h.db.select().from(users)).toMatchObject([{ deletedAt: null }]);
-    h.env.AP_READ_ONLY = "0";
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
-    expect(await h.db.select().from(users)).toMatchObject([{ deletedAt: expect.any(Date) }]);
+    expect(lookup).not.toHaveBeenCalled();
   });
 });

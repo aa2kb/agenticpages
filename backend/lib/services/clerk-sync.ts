@@ -5,7 +5,7 @@ import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { paused } from "../helpers/read-only";
 import type { Bindings } from "../types";
-import { disableAccount } from "./account-access";
+import { markDeleted } from "./account-access";
 import { syncUser, type Identity } from "./users";
 
 const profile = z.object({
@@ -69,7 +69,7 @@ export async function applyEvent(db: Db, env: Bindings, type: string, data: { id
     const [known] = await db.select({ deleted: users.deletedAt }).from(users).where(eq(users.clerkId, id));
     if (known?.deleted) return "ignored";
     if (type === "user.deleted") {
-      return await disableAccount(db, id, "deleted", new Date(timestamp)) ? "deleted" : "ignored";
+      return await markDeleted(db, id, new Date(timestamp)) ? "deleted" : "ignored";
     }
     if (!env.CLERK_SECRET_KEY) throw unavailable();
     const who = known ? identityFrom(data) : await readClerkUser(env.CLERK_SECRET_KEY, id);
@@ -126,7 +126,7 @@ export async function catchUp(db: Db, env: Bindings) {
   }
   if (await count() !== total) throw unavailable();
   await db.transaction(async tx => {
-    for (const id of removed) await disableAccount(tx, id, "deleted", at);
+    for (const id of removed) await markDeleted(tx, id, at);
     const known = new Set(local.map(item => item.id));
     for (const who of remote.values()) {
       if (known.has(who.clerkId)) {
