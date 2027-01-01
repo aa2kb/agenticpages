@@ -1,4 +1,5 @@
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import { orNull } from "../helpers/or-null";
 import { PageMetaSchema, PageQuery } from "../helpers/schemas";
 import { siteActivity } from "../services/directory-activity";
 import { pageMetric } from "../services/page-metrics";
@@ -7,7 +8,7 @@ import { Person, PageItemSchema, FolderSchema, View, ItemType } from "./director
 
 const DEFAULT_LIMIT = 25;
 const listPagesResponse200 = z.object({
-  folder: FolderSchema.nullable().openapi({
+  folder: orNull(FolderSchema).openapi({
     description: "The open folder, when `folder` is given.",
   }),
   breadcrumb: z.array(

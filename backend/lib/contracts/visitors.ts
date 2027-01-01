@@ -1,4 +1,5 @@
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import { orNull } from "../helpers/or-null";
 import { wsParam } from "../services/workspaces";
 
 const EMAIL_LENGTH = 320;
@@ -20,7 +21,7 @@ export const VisitorSchema = z
       type: z.enum(["invited", "verified", "comment"]),
       by: z.string().nullable().openapi({ description: "Who invited them." }),
     }),
-    lastPage: PageRef.nullable(),
+    lastPage: orNull(PageRef),
     sites: z
       .array(z.object({ id: z.string(), name: z.string(), invitedByMe: z.boolean() }))
       .openapi({

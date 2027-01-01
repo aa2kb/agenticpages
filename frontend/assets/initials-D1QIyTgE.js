@@ -1,0 +1,1 @@
+function e(e,t){let n=(e??``).trim()||(t.split(`@`)[0]??``),[r,i]=n.split(/[\s._-]+/).filter(Boolean);return(r&&i?r.charAt(0)+i.charAt(0):n.slice(0,2)).toUpperCase()||`?`}export{e as t};
