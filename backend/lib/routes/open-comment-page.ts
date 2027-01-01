@@ -9,8 +9,10 @@ import type { PageRole } from "../services/permissions";
 import type { AppEnv } from "../types";
 import type { Viewer } from "./comment-team";
 import { team } from "./comment-team";
-import { pageIdentity, whoOf, workspaceOf } from "./viewer";
-import type { Identity } from "./viewer";
+import type { Identity } from "./identify";
+import { pageIdentity } from "./page-identity";
+import { whoOf } from "./who-of";
+import { workspaceOf } from "./workspace-of";
 
 /** The page by id (or name), the caller and their role. Pages you can't open look missing. */
 

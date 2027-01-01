@@ -23,10 +23,10 @@ import { registerInbox } from "./comment-inbox";
 import { commentLocation } from "./comment-location";
 import type { Viewer } from "./comment-team";
 import { threadOf } from "./comment-thread";
+import { commentVisibilityFor } from "./comment-visibility";
 import { openPage } from "./open-comment-page";
 import { pageComments } from "./page-comments";
 import { isTeam } from "./team-author";
-import { commentVisibilityFor } from "./viewer";
 import { visibleThreads } from "./visible-threads";
 
 export { ThreadSchema } from "../contracts/comments";

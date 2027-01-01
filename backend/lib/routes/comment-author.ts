@@ -1,5 +1,5 @@
 import type { Comment } from "../../db/schema";
-import type { Identity } from "./viewer";
+import type { Identity } from "./identify";
 
 /** Match the author without granting edit rights through a reader invitation. */
 

@@ -5,7 +5,7 @@ import type { Site, Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import type { PageRole } from "../services/permissions";
 import { visibleMember } from "../services/workspaces";
-import type { Identity } from "./viewer";
+import type { Identity } from "./identify";
 
 export type Viewer = {
   who: Identity;

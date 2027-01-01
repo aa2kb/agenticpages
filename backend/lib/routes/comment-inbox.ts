@@ -11,9 +11,9 @@ import { displayName, resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import type { Viewer } from "./comment-team";
 import { team } from "./comment-team";
+import { commentVisibilityFor } from "./comment-visibility";
+import type { Identity } from "./identify";
 import { pageComments } from "./page-comments";
-import { commentVisibilityFor } from "./viewer";
-import type { Identity } from "./viewer";
 import { visibleThreads } from "./visible-threads";
 
 type InboxThread = z.infer<typeof ThreadSchema>;

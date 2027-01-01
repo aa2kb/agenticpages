@@ -59,6 +59,7 @@ const ViewSchema = z
     }),
   })
   .openapi("PageView");
+export type PageView = z.infer<typeof ViewSchema>;
 const viewPageResponse404 = z.object({
   error: z.object({ code: z.string(), message: z.string() }),
 });
