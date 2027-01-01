@@ -949,14 +949,6 @@
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 1
     },
-    "backend/tests/routes/teams.test.ts": {
-      "max-lines": 957,
-      "max-lines-per-function": 929,
-      "standard/clear-names": 9,
-      "standard/short-names": 45,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 23
-    },
     "backend/tests/serve/measure.test.ts": {
       "max-lines": 42,
       "max-lines-per-function": 31,
