@@ -7,6 +7,7 @@ import { readFile, stat } from "node:fs/promises";
 import { extname, resolve } from "node:path";
 
 import { resolveSite } from "./client";
+import { metricValue } from "./metric-value";
 import { details, table, when } from "./output";
 import { UsageError } from "./types";
 import type { ArgSpec, Command, Ctx, FlagSpec } from "./types";
@@ -893,11 +894,9 @@ export const TEAM_COMMANDS: Command[] = [
       ctx.out.data(res, () => {
         if (res.items.length === 0) return none(ctx, "No accessible pages for this metric.");
         const fields = Object.keys(res.items[0]!).filter((key) => key !== "id");
-        const value = (key: string, v: unknown) =>
-          v == null ? "-" : key === "owner" ? who(v as Person) : String(v);
         return table(
           ["ID", ...fields],
-          res.items.map((row) => [row.id, ...fields.map((k) => value(k, row[k]))]),
+          res.items.map((row) => [row.id, ...fields.map((key) => metricValue(key, row[key]))]),
           ctx.out.style,
         );
       });
@@ -1995,7 +1994,10 @@ export const TEAM_COMMANDS: Command[] = [
           `${res.days} days · ${res.enabled ? "Measuring" : "Paused"}`,
           ...res.items.map((item) =>
             details(
-              Object.entries(item).map(([k, v]) => [k, v ?? "-"] as [string, string | number]),
+              Object.entries(item).map<[string, string | number]>(([field, value]) => [
+                field,
+                value ?? "-",
+              ]),
               ctx.out.style,
             ),
           ),
@@ -2058,10 +2060,7 @@ export const TEAM_COMMANDS: Command[] = [
       });
       ctx.out.data(res, () =>
         [
-          details(
-            Object.entries(res.totals).map(([k, v]) => [k, v] as [string, number]),
-            ctx.out.style,
-          ),
+          details(Object.entries(res.totals), ctx.out.style),
           ctx.out.style.dim(
             `Readers: ${res.readerMix.team} team, ${res.readerMix.guests} guests, ${res.readerMix.anonymous} anonymous (last ${res.days} days)`,
           ),

@@ -1,6 +1,6 @@
+/** The CLI core: parses argv, runs one command, returns the exit code. All machine access goes through `io`. */
 import { GLOBAL_FLAGS, bindArgs, parseArgv, splitCommand } from "./args";
 import { createApi } from "./client";
-/** The CLI core: parses argv, runs one command, returns the exit code. All machine access goes through `io`. */
 import { commandFlags } from "./command-flags";
 import { COMMANDS } from "./commands";
 import { resolveConfig } from "./config";

@@ -9,7 +9,6 @@ import { login, logout, skill, status, whoami } from "./account";
 import { GLOBAL_FLAGS } from "./args";
 import { resolveSite } from "./client";
 import { SHELLS, completionScript } from "./completion";
-import type { Shell } from "./completion";
 import { doctor } from "./doctor";
 import {
   IGNORE_FILE,
@@ -21,6 +20,8 @@ import {
 import { bytes, details, pageLine, table, when } from "./output";
 import { dryRun, publish } from "./publish";
 import { readExistingFile } from "./read-existing-file";
+import { siteBlock } from "./site-block";
+import type { Site } from "./site-block";
 import { TEAM_COMMANDS } from "./teams";
 import { CliError, UsageError } from "./types";
 import type { ArgSpec, Command, Ctx, FlagSpec } from "./types";
@@ -44,32 +45,6 @@ const pageFlags: FlagSpec[] = [
 ];
 
 type Page = { total: number; page: number; limit: number; pages: number };
-type Site = {
-  role?: string;
-  headerEnabled: boolean;
-  commentsEnabled: boolean;
-  workspaceSiteUrl?: string | null;
-  workspaceSiteReady?: boolean;
-  subdomainChangeAllowedAt?: string | null;
-  activeDomainUrl?: string | null;
-  hasHomePage?: boolean;
-  id: string;
-  name: string;
-  description: string | null;
-  subdomain: string;
-  host: string;
-  url: string;
-  viewerUrl: string;
-  accessLevel: string;
-  activeVersion: number | null;
-  analyticsEnabled: boolean;
-  sandbox: boolean;
-  kind: string;
-  source: string | null;
-  archivedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
 const KINDS = ["page", "presentation", "website", "app"];
 const LEVELS = ["private", "workspace", "domain", "gated", "public"];
 const kindFlag: FlagSpec = {
@@ -132,40 +107,6 @@ function intArg(ctx: Ctx, name: string): number {
 
 const paging = (ctx: Ctx) => ({ page: ctx.num("page"), limit: ctx.num("limit") });
 const plural = (n: number, word: string) => `${n} ${word}${n === 1 ? "" : "s"}`;
-
-const siteBlock = (s: Site, ctx: Ctx) =>
-  details(
-    [
-      ["id", s.id],
-      ["name", s.name],
-      ["type", s.kind],
-      ["open", s.activeDomainUrl ?? s.viewerUrl],
-      ["url", s.url],
-      ["access", s.accessLevel],
-      ...(s.workspaceSiteUrl
-        ? ([
-            [s.workspaceSiteReady ? "workspace address" : "address preview", s.workspaceSiteUrl],
-            ["next rename", s.subdomainChangeAllowedAt ?? "now"],
-          ] as [string, string][])
-        : []),
-      ...(s.hasHomePage === false && s.activeDomainUrl
-        ? ([["home page", "Missing. Set a default page or publish index.html."]] as [
-            string,
-            string,
-          ][])
-        : []),
-      ...(s.archivedAt ? ([["archived", when(s.archivedAt)]] as [string, string][]) : []),
-      ["live version", s.activeVersion === null ? "none" : s.activeVersion],
-      ["your role", s.role ?? "-"],
-      ["page header", s.headerEnabled ? "on" : "off"],
-      ["description", s.description ?? "-"],
-      ["analytics", s.analyticsEnabled ? "on" : "off"],
-      ["sandbox", s.sandbox ? "on" : "off"],
-      ["created", when(s.createdAt)],
-      ["updated", when(s.updatedAt)],
-    ],
-    ctx.out.style,
-  );
 
 const sitesTable = (sites: Site[], ctx: Ctx) =>
   sites.length === 0
@@ -438,11 +379,12 @@ export const COMMANDS: Command[] = [
       "agenticpages completion fish   # add  agenticpages completion fish | source  to ~/.config/fish/config.fish",
     ],
     async run(ctx) {
-      const shell = ctx.arg("shell");
-      if (!(SHELLS as readonly string[]).includes(shell)) {
-        throw new UsageError(`<shell> must be bash, zsh or fish (got "${shell}")`);
+      const name = ctx.arg("shell");
+      const shell = SHELLS.find((candidate) => candidate === name);
+      if (shell === undefined) {
+        throw new UsageError(`<shell> must be bash, zsh or fish (got "${name}")`);
       }
-      const script = completionScript(shell as Shell, COMMANDS, GLOBAL_FLAGS);
+      const script = completionScript(shell, COMMANDS, GLOBAL_FLAGS);
       ctx.out.data(
         { shell, script },
         () => script,
