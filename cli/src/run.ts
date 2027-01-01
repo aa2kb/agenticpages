@@ -1,9 +1,13 @@
-/** The CLI core: parses argv, runs one command, returns the exit code. All machine access goes through `io`. */
 import { GLOBAL_FLAGS, bindArgs, parseArgv, splitCommand } from "./args";
 import { createApi } from "./client";
+/** The CLI core: parses argv, runs one command, returns the exit code. All machine access goes through `io`. */
+import { commandFlags } from "./command-flags";
 import { COMMANDS } from "./commands";
 import { resolveConfig } from "./config";
+import { debugStack } from "./debug-stack";
+import { errorMessage } from "./error-message";
 import { colorEnabled, makeOut, makeStyle } from "./output";
+import { stringFlag } from "./string-flag";
 import { CliError, EXIT, UsageError } from "./types";
 import type { Command, Config, Ctx, FlagSpec, Io, Style } from "./types";
 
@@ -186,11 +190,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
       return EXIT.usage;
     }
 
-    const specs = [
-      ...cmd.flags,
-      ...GLOBAL_FLAGS.filter((g) => !cmd!.flags.some((f) => f.name === g.name)),
-    ];
-    const parsed = parseArgv(rest, specs);
+    const parsed = parseArgv(rest, commandFlags(cmd));
     if (parsed.flags.help) {
       io.stdout(`${commandHelp(cmd, style)}\n`);
       return 0;
@@ -203,8 +203,8 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     const bound = bindArgs(cmd.args, parsed.positionals, usage);
     const f = parsed.flags;
     const config: Config = await resolveConfig(io, {
-      "api-url": f["api-url"] as string | undefined,
-      key: cmd.path === "login" ? undefined : (f.key as string | undefined),
+      "api-url": stringFlag(f["api-url"]),
+      key: cmd.path === "login" ? undefined : stringFlag(f.key),
     });
     // --json wins over --quiet: a script asking for JSON gets JSON.
     const out = makeOut(io, {
@@ -227,7 +227,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
       },
       optArg: (name) => (typeof bound[name] === "string" ? bound[name] : undefined),
       rest: (name) => (Array.isArray(bound[name]) ? bound[name] : []),
-      str: (name) => (typeof f[name] === "string" ? f[name] : undefined),
+      str: (name) => stringFlag(f[name]),
       num: (name) => (typeof f[name] === "number" ? f[name] : undefined),
       bool: (name) => (typeof f[name] === "boolean" ? f[name] : undefined),
       has: (name) => f[name] !== undefined,
@@ -250,7 +250,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     const err =
       error instanceof CliError
         ? error
-        : new CliError((error as Error)?.message ?? String(error), { code: "unexpected_error" });
+        : new CliError(errorMessage(error), { code: "unexpected_error" });
     if (err.reported) return err.exit;
     const message = permissionText(err, cmd);
     if (wantsJson) {
@@ -261,7 +261,7 @@ export async function runCli(argv: string[], io: Io): Promise<number> {
     io.stderr(`${style.red("error:")} ${message} ${style.dim(`(${err.code})`)}\n`);
     if (err.hint) io.stderr(`${err.hint}\n`);
     if (!(error instanceof CliError) && io.env.AGENTICPAGES_DEBUG) {
-      io.stderr(`${(error as Error)?.stack ?? ""}\n`);
+      io.stderr(`${debugStack(error)}\n`);
     }
     return err.exit;
   }

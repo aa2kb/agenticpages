@@ -1,9 +1,11 @@
 /** `agenticpages doctor`: checks the setup a script or agent depends on, and says how to fix what is wrong. */
 
 import { credentialsPath } from "./config";
+import { errorMessage } from "./error-message";
 import { table } from "./output";
 import { readFileInfo } from "./read-file-info";
 import { readJson } from "./read-json";
+import { readStatus } from "./read-status";
 import { CliError } from "./types";
 import type { Ctx } from "./types";
 
@@ -67,15 +69,15 @@ export async function doctor(ctx: Ctx): Promise<void> {
     const ms = io.now() - started;
     const date = Date.parse(res.headers.get("date") ?? "");
     if (!Number.isNaN(date)) skew = io.now() - ms / 2 - date;
-    const body = (await readJson(res)) as { status?: string } | null;
+    const status = readStatus(await readJson(res));
     reachable = true;
-    if (res.ok && body?.status === "ok") {
+    if (res.ok && status === "ok") {
       checks.push({ name: "api", status: "ok", detail: `${api.apiUrl} is up (${ms} ms)` });
-    } else if (body?.status) {
+    } else if (status) {
       checks.push({
         name: "api",
         status: "fail",
-        detail: `${api.apiUrl} reports "${body.status}"`,
+        detail: `${api.apiUrl} reports "${status}"`,
         fix: "Try again later, or check https://agenticpages.dev/api/health.",
       });
     } else {
@@ -90,7 +92,7 @@ export async function doctor(ctx: Ctx): Promise<void> {
     checks.push({
       name: "api",
       status: "fail",
-      detail: (error as Error).message,
+      detail: errorMessage(error),
       fix: "Check your connection, and --api-url or AGENTICPAGES_API_URL.",
     });
   }
@@ -125,10 +127,7 @@ export async function doctor(ctx: Ctx): Promise<void> {
         detail: `Signed in as ${me.user.email}${me.user.isAdmin ? " (admin)" : ""}, key from ${source}`,
       });
     } catch (error) {
-      const err =
-        error instanceof CliError
-          ? error
-          : new CliError((error as Error)?.message ?? String(error));
+      const err = error instanceof CliError ? error : new CliError(errorMessage(error));
       checks.push({
         name: "key",
         status: "fail",

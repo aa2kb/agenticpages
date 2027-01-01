@@ -2,7 +2,9 @@
 import { spawn } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { createInterface } from "node:readline/promises";
+import { buffer } from "node:stream/consumers";
 
+import { errorMessage } from "./error-message";
 import { isSystemError } from "./is-system-error";
 import { runCli } from "./run";
 import type { Io } from "./types";
@@ -15,7 +17,8 @@ function openUrl(url: string): Promise<void> {
       env.AGENTICPAGES_NO_BROWSER ||
       (process.platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY)
     ) {
-      return void resolve();
+      resolve();
+      return;
     }
     const [cmd, args] =
       process.platform === "darwin"
@@ -37,9 +40,8 @@ function openUrl(url: string): Promise<void> {
 }
 
 async function readStdin(): Promise<string> {
-  const chunks: Buffer[] = [];
-  for await (const chunk of process.stdin) chunks.push(chunk as Buffer);
-  return Buffer.concat(chunks).toString("utf8");
+  const input = await buffer(process.stdin);
+  return input.toString("utf8");
 }
 
 async function confirm(question: string): Promise<boolean> {
@@ -75,19 +77,19 @@ const io: Io = {
   stderrTTY: Boolean(process.stderr.isTTY),
   now: () => Date.now(),
   nodeVersion: process.versions.node,
-  sleep: (ms) => new Promise((r) => setTimeout(r, ms)),
+  sleep: (ms) =>
+    new Promise((resolve) => {
+      setTimeout(resolve, ms);
+    }),
   openUrl,
   confirm,
   readStdin,
   hostname: hostname(),
 };
 
-runCli(process.argv.slice(2), io).then(
-  (code) => {
-    process.exitCode = code;
-  },
-  (error) => {
-    process.stderr.write(`error: ${(error as Error)?.message ?? error}\n`);
-    process.exitCode = 1;
-  },
-);
+try {
+  process.exitCode = await runCli(process.argv.slice(2), io);
+} catch (error) {
+  process.stderr.write(`error: ${errorMessage(error)}\n`);
+  process.exitCode = 1;
+}

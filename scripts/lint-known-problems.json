@@ -1379,15 +1379,13 @@
       "unicorn/no-await-expression-member": 1
     },
     "cli/src/doctor.ts": {
-      "complexity doctor": 19,
-      "max-lines-per-function doctor": 91,
+      "complexity doctor": 15,
+      "max-lines-per-function doctor": 88,
       "no-magic-numbers": 1,
       "standard/documented-exports": 3,
       "standard/one-main-export": 2,
       "standard/short-names": 2,
       "typescript/explicit-function-return-type": 1,
-      "typescript/no-unnecessary-condition": 2,
-      "typescript/no-unsafe-type-assertion": 3,
       "unicorn/no-nested-ternary": 2
     },
     "cli/src/files.ts": {
@@ -1409,23 +1407,11 @@
     },
     "cli/src/main.ts": {
       "no-magic-numbers": 1,
-      "no-promise-executor-return": 2,
-      "promise/always-return": 1,
-      "promise/catch-or-return": 1,
-      "promise/param-names": 1,
-      "promise/prefer-await-to-then": 1,
-      "promise/prefer-catch": 1,
       "standard/short-names": 1,
-      "typescript/no-meaningless-void-operator": 1,
-      "typescript/no-unnecessary-condition": 2,
       "typescript/no-unnecessary-type-conversion": 3,
-      "typescript/no-unsafe-type-assertion": 2,
       "typescript/promise-function-async": 2,
-      "typescript/strict-void-return": 1,
-      "typescript/use-unknown-in-catch-callback-variable": 1,
       "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 1,
-      "unicorn/prefer-top-level-await": 1
+      "unicorn/no-nested-ternary": 1
     },
     "cli/src/output.ts": {
       "no-magic-numbers": 11,
@@ -1469,16 +1455,14 @@
       "unicorn/no-nested-ternary": 1
     },
     "cli/src/run.ts": {
-      "complexity runCli": 14,
+      "complexity runCli": 10,
       "max-lines": 50,
-      "max-lines-per-function runCli": 63,
+      "max-lines-per-function runCli": 59,
       "standard/documented-exports": 4,
       "standard/one-main-export": 4,
       "standard/short-names": 5,
       "typescript/explicit-function-return-type": 1,
-      "typescript/no-non-null-assertion": 2,
-      "typescript/no-unnecessary-condition": 3,
-      "typescript/no-unsafe-type-assertion": 4,
+      "typescript/no-non-null-assertion": 1,
       "typescript/strict-boolean-expressions": 5,
       "unicorn/no-nested-ternary": 1,
       "unicorn/prefer-single-call": 2
