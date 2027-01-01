@@ -267,20 +267,6 @@
     "backend/lib/routes/webhooks.ts": {
       "complexity": 3
     },
-    "backend/lib/routes/workspaces.ts": {
-      "complexity": 7,
-      "max-lines": 474,
-      "max-lines-per-function": 30,
-      "max-lines-per-function registerWorkspaces": 534,
-      "max-params sendInvite": 2,
-      "no-magic-numbers": 3,
-      "standard/one-main-export": 1,
-      "standard/short-names": 26,
-      "typescript/no-non-null-assertion": 16,
-      "typescript/no-unnecessary-type-assertion": 1,
-      "unicorn/max-nested-calls": 1,
-      "unicorn/no-await-expression-member": 3
-    },
     "backend/lib/serve/access.ts": {
       "max-params decide": 1,
       "max-params validInviteSession": 1,
