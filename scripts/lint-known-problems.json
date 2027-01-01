@@ -114,20 +114,6 @@
       "typescript/strict-boolean-expressions": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/routes/shares.ts": {
-      "complexity invite": 8,
-      "max-lines": 25,
-      "max-lines-per-function invite": 34,
-      "max-lines-per-function registerShares": 63,
-      "max-params invite": 3,
-      "standard/no-boolean-flags": 2,
-      "standard/short-names": 2,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-unnecessary-type-conversion": 3,
-      "unicorn/no-array-callback-reference": 1,
-      "unicorn/no-nested-ternary": 1,
-      "unicorn/prefer-spread": 1
-    },
     "backend/lib/routes/sites.ts": {
       "complexity": 23,
       "complexity folderForWrite": 1,
