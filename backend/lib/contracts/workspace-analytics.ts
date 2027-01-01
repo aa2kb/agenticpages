@@ -9,7 +9,7 @@ export const Series = z.array(
     visitors: z.number().int(),
   }),
 );
-const getWorkspaceAnalyticsResponse200 = z.object({
+export const getWorkspaceAnalyticsResponse200 = z.object({
   days: z.number().int(),
   totals: z.object({
     views: z.number().int(),

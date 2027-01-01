@@ -102,25 +102,6 @@
       "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/routes/insights.ts": {
-      "complexity": 18,
-      "complexity visitorRows": 21,
-      "max-depth": 1,
-      "max-lines": 407,
-      "max-lines-per-function": 112,
-      "max-lines-per-function registerInsights": 246,
-      "max-lines-per-function visitorRows": 108,
-      "max-params recentReaders": 1,
-      "max-params visitorRows": 2,
-      "no-magic-numbers": 4,
-      "standard/clear-names": 1,
-      "standard/short-names": 33,
-      "typescript/explicit-function-return-type": 7,
-      "typescript/no-non-null-assertion": 7,
-      "typescript/no-unnecessary-type-conversion": 2,
-      "unicorn/no-array-sort": 5,
-      "unicorn/no-nested-ternary": 1
-    },
     "backend/lib/routes/pages.ts": {
       "complexity": 24,
       "complexity folderFlags": 2,

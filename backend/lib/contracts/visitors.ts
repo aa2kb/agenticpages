@@ -9,7 +9,7 @@ export const PageRef = z
 
 export const Days = z.enum(["7", "30", "90"]);
 
-const VisitorSchema = z
+export const VisitorSchema = z
   .object({
     email: z.string(),
     name: z.string().nullable(),
