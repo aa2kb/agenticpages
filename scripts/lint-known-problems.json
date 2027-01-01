@@ -991,15 +991,6 @@
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 12
     },
-    "backend/tests/serve/gate.test.ts": {
-      "max-lines": 63,
-      "max-lines-per-function": 146,
-      "max-params": 1,
-      "standard/clear-names": 1,
-      "standard/short-names": 22,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 4
-    },
     "backend/tests/serve/measure.test.ts": {
       "max-lines": 42,
       "max-lines-per-function": 31,
@@ -1011,31 +1002,6 @@
       "unicorn/no-array-callback-reference": 1,
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 3
-    },
-    "backend/tests/serve/site.test.ts": {
-      "max-lines": 282,
-      "max-lines-per-function": 129,
-      "no-sequences": 1,
-      "standard/short-names": 60,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 2,
-      "vitest/prefer-strict-boolean-matchers": 1
-    },
-    "backend/tests/serve/source.test.ts": {
-      "max-lines": 29,
-      "max-lines-per-function": 14,
-      "standard/clear-names": 2,
-      "standard/short-names": 9,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 5
-    },
-    "backend/tests/serve/workspace-viewer.test.ts": {
-      "max-lines": 64,
-      "max-lines-per-function": 35,
-      "standard/clear-names": 5,
-      "standard/short-names": 6,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 8
     },
     "backend/tests/services/analytics.test.ts": {
       "max-lines-per-function": 38,
