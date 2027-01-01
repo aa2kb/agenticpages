@@ -900,18 +900,6 @@
       "unicorn/no-array-sort": 1,
       "unicorn/no-await-expression-member": 5
     },
-    "backend/tests/agent/agent.test.ts": {
-      "complexity": 4,
-      "max-lines": 433,
-      "max-lines-per-function": 307,
-      "max-lines-per-function fakeApi": 5,
-      "max-params mcp": 1,
-      "standard/short-names": 26,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-array-sort": 1
-    },
     "backend/tests/api-contract.test.ts": {
       "complexity": 16,
       "max-depth": 4,
@@ -928,19 +916,6 @@
       "unicorn/no-nested-ternary": 1,
       "vitest/prefer-expect-type-of": 1,
       "vitest/prefer-strict-boolean-matchers": 8
-    },
-    "backend/tests/clerk-sync.test.ts": {
-      "max-lines": 112,
-      "max-lines-per-function": 141,
-      "max-params": 1,
-      "no-shadow": 4,
-      "standard/clear-names": 5,
-      "standard/short-names": 16,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 9,
-      "typescript/restrict-template-expressions": 1,
-      "unicorn/no-array-sort": 1,
-      "vitest/prefer-strict-boolean-matchers": 1
     },
     "backend/tests/support/env.ts": {
       "complexity put": 2
