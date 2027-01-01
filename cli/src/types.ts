@@ -130,44 +130,6 @@ export type Command = {
   run: (ctx: Ctx) => void | Promise<void>;
 };
 
-/** Stable exit codes. Scripts can rely on them; they are documented in docs/features/cli.md. */
-export const EXIT = { ok: 0, error: 1, usage: 2, auth: 3, notFound: 4 } as const;
-
-/** The exit code for an HTTP status: 3 for 401 and 403, 4 for 404, else 1. */
-export const exitForStatus = (status: number | null | undefined): number =>
-  status === 401 || status === 403 ? EXIT.auth : status === 404 ? EXIT.notFound : EXIT.error;
-
-/** An expected failure. The exit code follows the HTTP status unless given: see EXIT. */
-export class CliError extends Error {
-  code: string;
-  exit: number;
-  status: number | null;
-  hint: string | null;
-  /** The command already printed its result (e.g. `doctor`): only set the exit code, print nothing more. */
-  reported: boolean;
-  constructor(
-    message: string,
-    opts: {
-      code?: string;
-      exit?: number;
-      status?: number | null;
-      hint?: string | null;
-      reported?: boolean;
-    } = {},
-  ) {
-    super(message);
-    this.name = "CliError";
-    this.code = opts.code ?? "error";
-    this.exit = opts.exit ?? exitForStatus(opts.status);
-    this.status = opts.status ?? null;
-    this.hint = opts.hint ?? null;
-    this.reported = opts.reported ?? false;
-  }
-}
-
-export class UsageError extends CliError {
-  constructor(message: string, hint: string | null = null) {
-    super(message, { code: "usage", exit: EXIT.usage, hint });
-    this.name = "UsageError";
-  }
-}
+export { CliError } from "./errors/cli-error";
+export { UsageError } from "./errors/usage-error";
+export { EXIT, exitForStatus } from "./errors/exit";

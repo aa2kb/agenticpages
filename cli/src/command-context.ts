@@ -21,7 +21,7 @@ export async function commandContext(io: Io, cmd: Command, parsed: Parsed): Prom
   const out = makeOut(io, {
     json,
     quiet: Boolean(flags.quiet) && !json,
-    color: colorEnabled(io, Boolean(flags["no-color"])),
+    color: colorEnabled(io, { noColorFlag: Boolean(flags["no-color"]) }),
   });
   const yes = Boolean(flags.yes);
   return {

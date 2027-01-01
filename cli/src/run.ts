@@ -48,7 +48,9 @@ function rootHelp(
  */
 export async function runCli(argv: string[], io: Io): Promise<number> {
   const wantsJson = argv.includes("--json");
-  const style = makeStyle(colorEnabled(io, argv.includes("--no-color")));
+  const style = makeStyle({
+    color: colorEnabled(io, { noColorFlag: argv.includes("--no-color") }),
+  });
   let cmd: Command | null = null;
   try {
     const { words, rest } = splitCommand(

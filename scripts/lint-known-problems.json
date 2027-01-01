@@ -1253,42 +1253,6 @@
       "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "cli/src/output.ts": {
-      "no-magic-numbers": 11,
-      "standard/clear-names": 1,
-      "standard/documented-exports": 6,
-      "standard/no-boolean-flags": 1,
-      "standard/one-main-export": 7,
-      "standard/short-names": 3,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/no-non-null-assertion": 1,
-      "unicorn/no-array-callback-reference": 1
-    },
-    "cli/src/types.ts": {
-      "max-classes-per-file": 1,
-      "standard/documented-exports": 1,
-      "standard/one-main-export": 2,
-      "unicorn/no-nested-ternary": 1
-    },
-    "cli/tests/cli.unit.test.ts": {
-      "max-lines-per-function": 5,
-      "no-promise-executor-return": 1,
-      "promise/param-names": 1,
-      "standard/short-names": 3,
-      "standard/tests-beside-code": 1,
-      "typescript/strict-void-return": 1
-    },
-    "cli/tests/robust.unit.test.ts": {
-      "max-lines": 113,
-      "max-lines-per-function": 77,
-      "standard/clear-names": 1,
-      "standard/no-boolean-flags": 1,
-      "standard/short-names": 9,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 5,
-      "unicorn/no-array-callback-reference": 1,
-      "unicorn/no-array-sort": 2
-    },
     "docs/scripts/gen-cli-docs.ts": {
       "standard/clear-names": 1,
       "standard/short-names": 2
