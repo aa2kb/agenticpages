@@ -949,16 +949,6 @@
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 1
     },
-    "backend/tests/routes/invitations.test.ts": {
-      "max-lines": 80,
-      "max-lines-per-function": 196,
-      "standard/clear-names": 5,
-      "standard/short-names": 10,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 11,
-      "typescript/require-array-sort-compare": 1,
-      "unicorn/no-array-sort": 1
-    },
     "backend/tests/routes/teams.test.ts": {
       "max-lines": 957,
       "max-lines-per-function": 929,
@@ -966,16 +956,6 @@
       "standard/short-names": 45,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 23
-    },
-    "backend/tests/routes/visitor-activity.test.ts": {
-      "max-lines": 132,
-      "max-lines-per-function": 80,
-      "max-lines-per-function setup": 3,
-      "standard/clear-names": 3,
-      "standard/no-boolean-flags": 2,
-      "standard/short-names": 9,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 12
     },
     "backend/tests/serve/measure.test.ts": {
       "max-lines": 42,
