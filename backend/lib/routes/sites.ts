@@ -4,36 +4,29 @@ import type { Context } from "hono";
 
 import { domains, files, folders, sites, versions, workspaces } from "../../db/schema";
 import type { Site } from "../../db/schema";
+import { setAccess, archiveSite, restoreSite, cover } from "../contracts/site-access";
+import { createSite, listSites, listLinks } from "../contracts/site-list";
+import { reserved, getSite, updateSite, deleteSite } from "../contracts/site-settings";
 import { rows as selectRows } from "../helpers/db";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
 import { isUniqueViolation } from "../helpers/is-unique-violation";
-import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import {
   RESERVED_LABELS,
   isReservedLabel,
   reservedExtra,
   siteNameProblem,
 } from "../helpers/reserved";
-import { OkSchema, PageMetaSchema, PageQuery, pageMeta } from "../helpers/schemas";
+import { pageMeta } from "../helpers/schemas";
 import { hasVerifiedCertificate } from "../services/domains";
 import { atLeast, folderRole, loadAccess } from "../services/permissions";
 import { requirePage, requireSiteAccess } from "../services/sites";
-import {
-  AccessLevelSchema,
-  PageKindSchema,
-  SiteSchema,
-  siteView,
-  viewerUrl,
-} from "../services/siteviews";
+import { siteView, viewerUrl } from "../services/siteviews";
 import { updateAddress, workspaceAddress } from "../services/subdomains";
 import type { Changes } from "../services/subdomains";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
-
-const AccessLevel = AccessLevelSchema;
-const siteId = z.object({ id: idParam("id") });
 
 const slugify = (text: string) =>
   text
@@ -54,262 +47,6 @@ async function currentVersion(db: Db, site: Site) {
     .limit(1);
   return v ?? null;
 }
-
-const createSite = defineOp({
-  method: "post",
-  path: "/api/sites",
-  operationId: "createSite",
-  summary: "Create a site",
-  description:
-    "Creates a site at `<workspace>.agenticpages.dev/<subdomain>` with an empty version 0 already live. " +
-    "Omit `subdomain` to derive the label from `name`. Reserved names get a page- prefix. Omit both for a random address.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites create",
-  cliExample: 'agenticpages sites create my-portfolio --description "My work"',
-  request: {
-    body: jsonBody(
-      z.object({
-        name: z.string().trim().min(1).max(80).optional().openapi({ example: "My portfolio" }),
-        subdomain: z.string().trim().toLowerCase().max(63).optional().openapi({
-          example: "my-portfolio",
-          description:
-            "Public ID in the workspace path and source host. Use 3 to 63 letters, numbers or hyphens.",
-        }),
-        description: z.string().trim().max(500).optional(),
-        analyticsEnabled: z.boolean().optional().openapi({ description: "Default true." }),
-        workspaceId: z
-          .string()
-          .max(64)
-          .optional()
-          .openapi({ description: "Workspace id or `current` (default)." }),
-        folderId: z.string().max(64).nullable().optional().openapi({
-          description:
-            "Defaults to your Personal Drive. You need edit access to choose another folder or drive.",
-        }),
-        kind: PageKindSchema.optional().openapi({ description: "Default website." }),
-        source: z.string().trim().toLowerCase().max(30).optional().openapi({ example: "claude" }),
-        accessLevel: AccessLevel.optional().openapi({
-          description:
-            "Private by default. Members of the drive can edit its sites. Workspace members can join open drives.",
-        }),
-      }),
-    ),
-  },
-  responses: {
-    201: jsonResponse(z.object({ site: SiteSchema }), "Created"),
-    409: jsonResponse(
-      z.object({ error: z.object({ code: z.string(), message: z.string() }) }),
-      "Name taken",
-    ),
-  },
-});
-
-const listSites = defineOp({
-  method: "get",
-  path: "/api/sites",
-  operationId: "listSites",
-  summary: "List your sites",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites list",
-  cliExample: "agenticpages sites list --page 1 --limit 20",
-  description:
-    "Sites you own in the current workspace (or `workspace`). `all=true` lists every user's sites (platform admins only). Use `listPages` for the full directory.",
-  request: {
-    query: PageQuery.extend({
-      all: z
-        .enum(["true", "false"])
-        .optional()
-        .openapi({ description: "Platform admins only: list every user's sites." }),
-      workspace: z
-        .string()
-        .max(64)
-        .optional()
-        .openapi({ description: "Workspace id or `current` (default)." }),
-    }),
-  },
-  responses: { 200: jsonResponse(z.object({ sites: z.array(SiteSchema), page: PageMetaSchema })) },
-});
-
-const Link = z
-  .object({
-    id: z.string(),
-    name: z.string(),
-    subdomain: z.string(),
-    host: z.string(),
-    url: z.string(),
-    accessLevel: AccessLevel,
-    activeVersion: z.number().int().nullable(),
-    ownerId: z.string(),
-    ownerEmail: z.string(),
-    ownerFirstName: z.string().nullable(),
-    ownerLastName: z.string().nullable(),
-    viewerCount: z.number().int(),
-    createdAt: z.iso.datetime(),
-  })
-  .openapi("SiteLink");
-
-const listLinks = defineOp({
-  method: "get",
-  path: "/api/sites/links",
-  operationId: "listSiteLinks",
-  summary: "List site links with owners and viewer counts",
-  description: "Admins see every site. Everyone else sees their own.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites links",
-  request: { query: PageQuery },
-  responses: { 200: jsonResponse(z.object({ links: z.array(Link), page: PageMetaSchema })) },
-});
-
-const reserved = defineOp({
-  method: "get",
-  path: "/api/sites/reserved-subdomains",
-  operationId: "listReservedSubdomains",
-  summary: "Reserved workspace and site names",
-  tags: ["Sites"],
-  access: "public",
-  cli: "domains reserved",
-  responses: { 200: jsonResponse(z.object({ reserved: z.array(z.string()), rules: z.string() })) },
-});
-
-const getSite = defineOp({
-  method: "get",
-  path: "/api/sites/{id}",
-  operationId: "getSite",
-  summary: "Get a site",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites get",
-  cliExample: "agenticpages sites get st_a1b2c3d4e5f6g7h8",
-  request: { params: siteId },
-  responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
-});
-
-const updateSite = defineOp({
-  method: "patch",
-  path: "/api/sites/{id}",
-  operationId: "updateSite",
-  summary: "Update a site",
-  description:
-    "Managers can change siteSubdomain once every five minutes. The public ID and its workspace path stay the same. `name` is the display name.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites update",
-  cliExample: 'agenticpages sites update st_a1b2c3d4e5f6g7h8 --name "New name" --no-analytics',
-  request: {
-    params: siteId,
-    body: jsonBody(
-      z.object({
-        name: z.string().trim().min(1).max(80).optional(),
-        description: z
-          .string()
-          .trim()
-          .max(500)
-          .nullable()
-          .optional()
-          .openapi({ description: "`null` clears it." }),
-        analyticsEnabled: z.boolean().optional(),
-        headerEnabled: z
-          .boolean()
-          .optional()
-          .openapi({ description: "Show the workspace header in this page viewer." }),
-        siteSubdomain: z
-          .string()
-          .trim()
-          .toLowerCase()
-          .max(63)
-          .optional()
-          .openapi({ description: "Address label within this workspace." }),
-        sandbox: z
-          .boolean()
-          .optional()
-          .openapi({ description: "Serve pages with a sandboxed Content-Security-Policy." }),
-        kind: PageKindSchema.optional(),
-        source: z.string().trim().toLowerCase().max(30).nullable().optional(),
-        folderId: z.string().max(64).nullable().optional().openapi({
-          description:
-            "Managers can move the site into another drive. Pass null to move your own site to your Personal Drive.",
-        }),
-      }),
-    ),
-  },
-  responses: {
-    200: jsonResponse(z.object({ site: SiteSchema })),
-    409: jsonResponse(ErrorBody, "Name taken"),
-  },
-});
-
-const deleteSite = defineOp({
-  method: "delete",
-  path: "/api/sites/{id}",
-  operationId: "deleteSite",
-  summary: "Delete a site",
-  description: "The site stops being served. Its address stays reserved.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites delete",
-  request: { params: siteId },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-
-const setAccess = defineOp({
-  method: "patch",
-  path: "/api/sites/{id}/access",
-  operationId: "setSiteAccess",
-  summary: "Set who can view the site",
-  description: "Changing the level signs every current viewer out of the site.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites access",
-  cliExample: "agenticpages sites access st_a1b2c3d4e5f6g7h8 gated",
-  request: {
-    params: siteId,
-    body: jsonBody(
-      z.object({
-        accessLevel: AccessLevel.optional(),
-        commentsEnabled: z.boolean().optional(),
-        audienceRole: z
-          .enum(["view", "comment"])
-          .optional()
-          .openapi({ description: "What the audience may do. Default: unchanged." }),
-        commentVisibility: z.enum(["all", "own"]).nullable().optional().openapi({
-          description:
-            "Override the workspace's comment visibility for this page (`null`: follow the workspace).",
-        }),
-      }),
-    ),
-  },
-  responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
-});
-
-const archiveSite = defineOp({
-  method: "post",
-  path: "/api/sites/{id}/archive",
-  operationId: "archiveSite",
-  summary: "Archive a page",
-  description:
-    "Its link stops working for readers. Editors still see it under Archive and can restore it.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites archive",
-  cliExample: "agenticpages sites archive st_a1b2c3d4e5f6g7h8",
-  request: { params: siteId },
-  responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
-});
-const restoreSite = defineOp({
-  method: "post",
-  path: "/api/sites/{id}/restore",
-  operationId: "restoreSite",
-  summary: "Restore an archived page",
-  description: "It goes back to the folder it was in, with the same link.",
-  tags: ["Sites"],
-  access: "user",
-  cli: "sites restore",
-  request: { params: siteId },
-  responses: { 200: jsonResponse(z.object({ site: SiteSchema })) },
-});
 
 /** A manager cannot file another person's page in a personal folder. */
 async function folderForWrite(
@@ -341,22 +78,6 @@ async function folderForWrite(
   if (!atLeast(folderRole(ctx, f.id), "edit")) throw forbidden("You can only view this folder");
   return f.id;
 }
-
-const cover = defineOp({
-  method: "get",
-  path: "/api/sites/{id}/cover",
-  operationId: "siteCover",
-  tags: ["Sites"],
-  access: "user",
-  summary: "Read a previously stored site image",
-  deprecated: true,
-  description: "Only editors can read existing images. Creating a site never generates an image.",
-  noCli: "Read-only compatibility for older console versions.",
-  request: { params: siteId },
-  responses: {
-    200: { description: "Title illustration", content: { "image/png": { schema: z.string() } } },
-  },
-});
 
 export function registerSites(api: OpenAPIHono<AppEnv>): void {
   api.openapi(cover, async (c) => {

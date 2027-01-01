@@ -6,27 +6,39 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, isNull, count, desc, eq, inArray, lt, ne, sql } from "drizzle-orm";
 
 import { activity, sites, users, workspaceMembers, workspaces } from "../../db/schema";
-import { headerColor, headerLogo } from "../helpers/branding";
+import {
+  deleteWorkspace,
+  switchWorkspace,
+  joinWorkspace,
+  leaveWorkspace,
+  setDomain,
+  verifyDomain,
+  removeDomain,
+} from "../contracts/workspace-access";
+import {
+  listMembers,
+  inviteMembers,
+  updateMember,
+  removeMember,
+  listActivity,
+} from "../contracts/workspace-members";
+import {
+  listWorkspaces,
+  joinable,
+  createWorkspace,
+  getWorkspace,
+  updateWorkspace,
+} from "../contracts/workspace-settings";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { newId, randomId } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
-import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { paused } from "../helpers/read-only";
-import {
-  OkSchema,
-  OptionalPageQuery,
-  PageMetaSchema,
-  PageQuery,
-  pageMeta,
-  pageOf,
-} from "../helpers/schemas";
+import { pageMeta, pageOf } from "../helpers/schemas";
 import { sendEmail } from "../services/email";
 import { emailDomain } from "../services/permissions";
 import { updateAddress } from "../services/subdomains";
 import {
   visibleMember,
-  MemberSchema,
-  WorkspaceSchema,
   ensurePersonalWorkspace,
   logActivity,
   memberView,
@@ -34,38 +46,8 @@ import {
   requireWsAdmin,
   resolveWorkspace,
   workspaceView,
-  wsParam,
 } from "../services/workspaces";
 import type { AppEnv, Bindings } from "../types";
-
-const Settings = z.object({
-  workspaceSubdomain: z.string().trim().toLowerCase().max(63).optional().openapi({
-    description:
-      "Workspace address label, unique across the platform. Once every 24 hours. Changes every page link. Does not affect email verification.",
-  }),
-  confirmSubdomain: z
-    .string()
-    .trim()
-    .toLowerCase()
-    .max(63)
-    .optional()
-    .openapi({ description: "Repeat the new label after confirming the change and 24-hour wait." }),
-  headerLogo: headerLogo.optional(),
-  headerBackground: headerColor.optional(),
-  headerText: headerColor.optional(),
-  headerAccent: headerColor.optional(),
-  name: z.string().trim().min(1).max(60).optional(),
-  allowJoin: z.boolean().optional(),
-  domainSharing: z.boolean().optional(),
-  clientAccess: z.boolean().optional(),
-  detailedAnalytics: z.boolean().optional(),
-  analyticsEnabled: z.boolean().optional(),
-  commentsEnabled: z.boolean().optional(),
-  commentVisibility: z.enum(["all", "own"]).optional(),
-  headerShowName: z.boolean().optional(),
-  headerLabel: z.string().trim().max(34).nullable().optional(),
-  headerNotice: z.string().trim().max(32).nullable().optional(),
-});
 
 const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Domains anyone can sign up with; a workspace can't claim them. */
@@ -85,280 +67,6 @@ const PUBLIC_MAIL: ReadonlySet<string> = new Set([
   "yandex.com",
   "mail.com",
 ]);
-
-const ActivitySchema = z
-  .object({
-    id: z.string(),
-    actorEmail: z.string(),
-    action: z.string(),
-    targetType: z.string().nullable(),
-    targetId: z.string().nullable(),
-    targetName: z.string().nullable(),
-    createdAt: z.iso.datetime(),
-  })
-  .openapi("Activity");
-
-const wsOut = z.object({ workspace: WorkspaceSchema });
-
-const listWorkspaces = defineOp({
-  method: "get",
-  path: "/api/workspaces",
-  operationId: "listWorkspaces",
-  summary: "List your workspaces",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces list",
-  cliExample: "agenticpages workspaces list",
-  responses: { 200: jsonResponse(z.object({ workspaces: z.array(WorkspaceSchema) })) },
-});
-const joinable = defineOp({
-  method: "get",
-  path: "/api/workspaces/joinable",
-  operationId: "listJoinableWorkspaces",
-  summary: "Workspaces you can join with your work email",
-  description:
-    "Workspaces with a verified domain that matches your email and that let colleagues join.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces joinable",
-  responses: {
-    200: jsonResponse(
-      z.object({
-        workspaces: z.array(
-          z.object({
-            id: z.string(),
-            name: z.string(),
-            domain: z.string(),
-            memberCount: z.number().int(),
-          }),
-        ),
-      }),
-    ),
-  },
-});
-const createWorkspace = defineOp({
-  method: "post",
-  path: "/api/workspaces",
-  operationId: "createWorkspace",
-  summary: "Create a team workspace",
-  description: "You become its owner, and it becomes your current workspace.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces create",
-  cliExample: 'agenticpages workspaces create "Acme"',
-  request: {
-    body: jsonBody(
-      z.object({ name: z.string().trim().min(1).max(60).openapi({ example: "Acme" }) }),
-    ),
-  },
-  responses: { 201: jsonResponse(wsOut, "Created") },
-});
-const getWorkspace = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}",
-  operationId: "getWorkspace",
-  summary: "Get a workspace and its settings",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces get",
-  cliExample: "agenticpages workspaces get current",
-  request: { params: wsParam },
-  responses: { 200: jsonResponse(wsOut) },
-});
-const updateWorkspace = defineOp({
-  method: "patch",
-  path: "/api/workspaces/{ws}",
-  operationId: "updateWorkspace",
-  summary: "Change workspace settings",
-  description: "Owners and admins only.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces update",
-  cliExample: 'agenticpages workspaces update --header-label "Acme" --comment-visibility own',
-  request: { params: wsParam, body: jsonBody(Settings) },
-  responses: { 200: jsonResponse(wsOut), 409: jsonResponse(ErrorBody, "Name taken") },
-});
-const deleteWorkspace = defineOp({
-  method: "delete",
-  path: "/api/workspaces/{ws}",
-  operationId: "deleteWorkspace",
-  summary: "Delete an empty team workspace",
-  description: "Owner only. Move or delete its pages first. A personal workspace can't be deleted.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces delete",
-  request: { params: wsParam },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const switchWorkspace = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/switch",
-  operationId: "switchWorkspace",
-  summary: "Make a workspace your current one",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces switch",
-  cliExample: "agenticpages workspaces switch ws_a1b2c3d4e5f6g7h8",
-  request: { params: wsParam },
-  responses: { 200: jsonResponse(wsOut) },
-});
-const joinWorkspace = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/join",
-  operationId: "joinWorkspace",
-  summary: "Join a workspace with your work email",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces join",
-  request: { params: z.object({ ws: idParam("ws", "ws_a1b2c3d4e5f6g7h8") }) },
-  responses: { 200: jsonResponse(wsOut) },
-});
-const leaveWorkspace = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/leave",
-  operationId: "leaveWorkspace",
-  summary: "Leave a workspace",
-  description: "Your pages stay in the workspace. The owner can't leave.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces leave",
-  request: { params: wsParam },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const setDomain = defineOp({
-  method: "put",
-  path: "/api/workspaces/{ws}/domain",
-  operationId: "setWorkspaceDomain",
-  summary: "Set the workspace's work domain",
-  description: "Returns the DNS TXT record to add. Then call verify. Owners and admins only.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces domain set",
-  cliExample: "agenticpages workspaces domain set acme.com",
-  request: {
-    params: wsParam,
-    body: jsonBody(
-      z.object({
-        domain: z.string().trim().toLowerCase().max(253).openapi({ example: "acme.com" }),
-      }),
-    ),
-  },
-  responses: { 200: jsonResponse(wsOut) },
-});
-const verifyDomain = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/domain/verify",
-  operationId: "verifyWorkspaceDomain",
-  summary: "Check the domain's DNS record",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces domain verify",
-  request: { params: wsParam },
-  responses: {
-    200: jsonResponse(
-      z.object({ workspace: WorkspaceSchema, verified: z.boolean(), message: z.string() }),
-    ),
-  },
-});
-const removeDomain = defineOp({
-  method: "delete",
-  path: "/api/workspaces/{ws}/domain",
-  operationId: "removeWorkspaceDomain",
-  summary: "Remove the work domain",
-  description: "Domain sharing and joining stop working.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "workspaces domain remove",
-  request: { params: wsParam },
-  responses: { 200: jsonResponse(wsOut) },
-});
-
-const listMembers = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/members",
-  operationId: "listMembers",
-  summary: "List members and invitations",
-  tags: ["Members"],
-  access: "user",
-  cli: "members list",
-  cliExample: "agenticpages members list --workspace current",
-  request: { params: wsParam, query: OptionalPageQuery },
-  responses: {
-    200: jsonResponse(z.object({ members: z.array(MemberSchema), page: PageMetaSchema })),
-  },
-});
-const inviteMembers = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/members",
-  operationId: "inviteMembers",
-  summary: "Invite people to the workspace",
-  description:
-    "Owners and admins only. Each person gets an email; they join when they sign in with that address. With client access off, only addresses at the verified domain can be invited.",
-  tags: ["Members"],
-  access: "user",
-  cli: "members invite",
-  cliExample: "agenticpages members invite ana@acme.com ben@acme.com --role admin",
-  request: {
-    params: wsParam,
-    body: jsonBody(
-      z.object({
-        emails: z.array(z.string().trim().toLowerCase().email().max(254)).min(1).max(50),
-        role: z.enum(["admin", "member"]).default("member"),
-      }),
-    ),
-  },
-  responses: {
-    201: jsonResponse(
-      z.object({
-        members: z.array(MemberSchema),
-        skipped: z.array(z.object({ email: z.string(), reason: z.string() })),
-      }),
-      "Invited",
-    ),
-  },
-});
-const updateMember = defineOp({
-  method: "patch",
-  path: "/api/workspaces/{ws}/members/{memberId}",
-  operationId: "updateMember",
-  summary: "Change a member's role",
-  tags: ["Members"],
-  access: "user",
-  cli: "members role",
-  cliExample: "agenticpages members role wm_a1b2c3d4e5f6g7h8 admin",
-  request: {
-    params: wsParam.extend({ memberId: idParam("memberId", "wm_abc123") }),
-    body: jsonBody(z.object({ role: z.enum(["admin", "member"]) })),
-  },
-  responses: { 200: jsonResponse(z.object({ member: MemberSchema })) },
-});
-const removeMember = defineOp({
-  method: "delete",
-  path: "/api/workspaces/{ws}/members/{memberId}",
-  operationId: "removeMember",
-  summary: "Remove a member or cancel an invitation",
-  description: "Their pages stay in the workspace.",
-  tags: ["Members"],
-  access: "user",
-  cli: "members remove",
-  request: { params: wsParam.extend({ memberId: idParam("memberId", "wm_abc123") }) },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const listActivity = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/activity",
-  operationId: "listActivity",
-  summary: "The workspace's activity feed",
-  description: "Owners and admins only. Newest first.",
-  tags: ["Workspaces"],
-  access: "user",
-  cli: "activity list",
-  cliExample: "agenticpages activity list --limit 50",
-  request: { params: wsParam, query: PageQuery },
-  responses: {
-    200: jsonResponse(z.object({ activity: z.array(ActivitySchema), page: PageMetaSchema })),
-  },
-});
 
 /** TXT values at a DNS name, through DNS over HTTPS. */
 export async function lookupTxt(name: string): Promise<string[]> {

@@ -1,92 +1,14 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 
+import type { row } from "../contracts/reports";
+import { report } from "../contracts/reports";
 import { parameters } from "../helpers/db";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
-import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import type { z } from "../helpers/openapi";
 import { rankCursor } from "../helpers/token-claims";
-import { requireWsAdmin, wsParam } from "../services/workspaces";
+import { requireWsAdmin } from "../services/workspaces";
 import type { AppEnv } from "../types";
-
-const groups = [
-  "total",
-  "day",
-  "hour",
-  "site",
-  "auth",
-  "page",
-  "version",
-  "target",
-  "browser",
-  "device",
-  "platform",
-  "country",
-  "region",
-  "city",
-  "language",
-  "viewport",
-  "source",
-  "visitor",
-  "session",
-  "browserId",
-  "timeline",
-] as const;
-const query = z.object({
-  group: z.enum(groups).default("day"),
-  days: z.enum(["7", "30", "90"]).default("30"),
-  site: z.string().min(1).max(64).optional(),
-  folder: z.string().min(1).max(64).optional(),
-  visitor: z.string().trim().min(3).max(320).optional(),
-  session: z
-    .string()
-    .max(24)
-    .regex(/^[a-f0-9]{24}$/)
-    .optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-  cursor: z.string().min(1).max(4096).optional(),
-});
-const row = z.object({
-  key: z.string(),
-  label: z.string(),
-  views: z.number(),
-  verifiedViews: z.number(),
-  sessions: z.number(),
-  clicks: z.number(),
-  clickedViews: z.number(),
-  attempts: z.number(),
-  successes: z.number(),
-  withoutView: z.number(),
-  firstAt: z.number(),
-  lastAt: z.number(),
-  firstView: z.number().nullable(),
-  verifiedAt: z.number().nullable(),
-  clickRate: z.number().nullable(),
-  signInRate: z.number().nullable(),
-});
-const report = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/reports",
-  operationId: "getVisitorReport",
-  summary: "Detailed views, clicks and protected sign-ins",
-  description:
-    "Workspace admins. UTC days including today. Identifiable reports cover up to 30 days. Rates are percentages, null with no denominator. Resume with nextCursor and the same filters.",
-  tags: ["Insights"],
-  access: "user",
-  cli: "analytics report",
-  cliExample: "agenticpages analytics report --group site --days 30",
-  request: { params: wsParam, query },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        enabled: z.boolean(),
-        days: z.number(),
-        asOf: z.number(),
-        items: z.array(row),
-        nextCursor: z.string().nullable(),
-      }),
-    ),
-  },
-});
 
 type Summary = Omit<z.infer<typeof row>, "clickRate" | "signInRate"> & { rank: number };
 const rate = (n: number, d: number): number | null => (d ? Math.round((1000 * n) / d) / 10 : null);

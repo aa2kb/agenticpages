@@ -21,17 +21,25 @@ import {
   workspaces,
 } from "../../db/schema";
 import type { Site, Workspace } from "../../db/schema";
-import { headerLogo, headerColor } from "../helpers/branding";
+import {
+  emailImage,
+  openInvite,
+  useInvite,
+  readerSendCode,
+  readerVerify,
+  readerLogout,
+  readerMe,
+} from "../contracts/reader";
+import { viewPage } from "../contracts/viewer";
 import type { Db } from "../helpers/db";
 import { HttpError, badRequest, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, timingSafeEqual, verifyToken } from "../helpers/hash";
 import { newId } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import type { z } from "../helpers/openapi";
 import { limits, clientIp, limitRequest } from "../helpers/ratelimit";
 import { paused } from "../helpers/read-only";
 import { readTokenSecret } from "../helpers/read-token-secret";
-import { OkSchema } from "../helpers/schemas";
 import { readerClaims } from "../helpers/token-claims";
 import { assertSameOrigin } from "../middleware/auth";
 import { challenge, dimensions, privateRequest, verified } from "../serve/measure";
@@ -48,7 +56,7 @@ import {
 import { atLeast, pageRole } from "../services/permissions";
 import type { PageRole } from "../services/permissions";
 import { siteUrl } from "../services/sites";
-import { PageKindSchema, viewerUrl } from "../services/siteviews";
+import { viewerUrl } from "../services/siteviews";
 import { workspaceViewerUrl } from "../services/subdomains";
 import { displayName } from "../services/workspaces";
 import type { AppEnv } from "../types";
@@ -221,217 +229,6 @@ async function track(c: Context<AppEnv>, site: Site, ws: Workspace | null, who: 
     }
   });
 }
-
-// ---------------------------------------------------------------- operations
-
-const MeSchema = z
-  .object({
-    kind: z.enum(["user", "reader", "anonymous"]),
-    email: z.string().nullable(),
-    name: z.string().nullable(),
-  })
-  .openapi("Viewer", {
-    description: "Who is reading: a signed-in user, a verified reader (email only), or nobody yet.",
-  });
-
-const ViewSchema = z
-  .object({
-    access: z.enum(["allow", "sign_in", "forbidden"]).openapi({
-      description: "`sign_in`: verify an email first. `forbidden`: this email has no access.",
-    }),
-    role: z.enum(["none", "view", "comment", "edit", "manage"]),
-    me: MeSchema,
-    page: z
-      .object({
-        id: z.string(),
-        name: z.string(),
-        subdomain: z.string(),
-        kind: PageKindSchema,
-        url: z.url(),
-        viewerUrl: z.url(),
-        owner: z.object({ name: z.string().nullable(), email: z.string() }),
-        updatedAt: z.iso.datetime(),
-      })
-      .nullable()
-      .openapi({ description: "Only when access is `allow`." }),
-    domainViewer: z.boolean().optional(),
-    frameUrl: z.url().nullable().openapi({
-      description:
-        "What the viewer loads in its frame. Private pages get a short-lived sign-in link.",
-    }),
-    header: z.object({
-      workspaceName: z.string().nullable(),
-      showName: z.boolean(),
-      label: z.string().nullable(),
-      notice: z.string().nullable(),
-      enabled: z.boolean(),
-      logo: headerLogo,
-      background: headerColor,
-      text: headerColor,
-      accent: headerColor,
-    }),
-    comments: z.object({
-      enabled: z.boolean(),
-      visibility: z.enum(["all", "own"]),
-      canComment: z.boolean(),
-      canSeeInternal: z.boolean(),
-      count: z.number().int(),
-    }),
-  })
-  .openapi("PageView");
-
-const viewPage = defineOp({
-  method: "get",
-  path: "/api/view/{label}",
-  operationId: "viewPage",
-  summary: "Open a page",
-  description:
-    "What the page viewer needs: your access and role, the frame address, the workspace header and the comments switch. " +
-    "Counts a view unless `track=false`. Works without signing in for public pages.",
-  tags: ["Viewer"],
-  access: "public",
-  cli: "pages open",
-  cliExample: "agenticpages pages open q3-review",
-  request: {
-    params: z.object({
-      label: idParam("label", "q3-review").openapi({
-        description: "The page's name (its address on the platform domain).",
-      }),
-    }),
-    query: z.object({
-      path: z
-        .string()
-        .max(1024)
-        .optional()
-        .openapi({ description: "Path inside the page, such as `/pricing`." }),
-      track: z.enum(["true", "false"]).optional(),
-    }),
-    headers: z.object({
-      "x-ap-viewer-proof": z
-        .string()
-        .max(1024)
-        .optional()
-        .openapi({ description: "Site proof supplied only by the embedded viewer." }),
-    }),
-  },
-  responses: {
-    200: jsonResponse(ViewSchema),
-    404: jsonResponse(
-      z.object({ error: z.object({ code: z.string(), message: z.string() }) }),
-      "No such page",
-    ),
-  },
-});
-
-const emailImage = defineOp({
-  method: "get",
-  path: "/api/reader/open.gif",
-  operationId: "getInviteImage",
-  summary: "Load the invitation image",
-  tags: ["Viewer"],
-  access: "public",
-  noCli: "Mail client image only. Never signs in or consumes the invitation.",
-  request: { query: z.object({ key: z.string().max(43).optional() }) },
-  responses: {
-    200: {
-      description: "Transparent pixel",
-      content: { "image/gif": { schema: z.string().openapi({ format: "binary" }) } },
-    },
-  },
-});
-const openInvite = defineOp({
-  method: "get",
-  path: "/api/reader/invite",
-  operationId: "openPageInvite",
-  summary: "Open a personal page invitation",
-  tags: ["Viewer"],
-  access: "public",
-  noCli: "Browser landing page for a personal email link.",
-  responses: {
-    200: { description: "Page sign-in", content: { "text/html": { schema: z.string() } } },
-  },
-});
-const useInvite = defineOp({
-  method: "post",
-  path: "/api/reader/invite",
-  operationId: "redeemPageInvite",
-  summary: "Use a personal invitation once",
-  tags: ["Viewer"],
-  access: "public",
-  noCli: "Sets a page-only browser cookie. CLI users sign in with agenticpages login.",
-  request: {
-    body: jsonBody(
-      z.object({
-        token: z
-          .string()
-          .length(43)
-          .regex(/^[a-zA-Z0-9_-]{43}$/),
-      }),
-    ),
-  },
-  responses: { 200: jsonResponse(z.object({ viewerUrl: z.url() })) },
-});
-const readerSendCode = defineOp({
-  method: "post",
-  path: "/api/reader/send-code",
-  operationId: "readerSendCode",
-  summary: "Email a reader sign-in code",
-  description:
-    "For people without an account who open a shared page in the viewer. Sends a 6-digit code (10 minutes).",
-  tags: ["Viewer"],
-  access: "public",
-  noCli:
-    "Browser sign-in for readers without an account. CLI users sign in with `agenticpages login`.",
-  request: {
-    body: jsonBody(
-      z.object({ email: z.string().trim().max(320), label: z.string().max(63).optional() }),
-    ),
-  },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const readerVerify = defineOp({
-  method: "post",
-  path: "/api/reader/verify",
-  operationId: "readerVerify",
-  summary: "Check a reader code and sign in",
-  tags: ["Viewer"],
-  access: "public",
-  noCli:
-    "Browser sign-in for readers without an account. CLI users sign in with `agenticpages login`.",
-  request: {
-    body: jsonBody(
-      z.object({
-        email: z.string().trim().max(320),
-        code: z.string().trim().max(10),
-        name: z.string().trim().max(80).optional(),
-      }),
-    ),
-  },
-  responses: { 200: jsonResponse(z.object({ me: MeSchema })) },
-});
-const readerLogout = defineOp({
-  method: "post",
-  path: "/api/reader/logout",
-  operationId: "readerLogout",
-  summary: "Sign a reader out",
-  description: "Ends the reader session on every device.",
-  tags: ["Viewer"],
-  access: "public",
-  noCli:
-    "Browser sign-out for readers without an account. `agenticpages logout` signs the CLI out.",
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const readerMe = defineOp({
-  method: "get",
-  path: "/api/reader/me",
-  operationId: "readerMe",
-  summary: "Who is reading",
-  tags: ["Viewer"],
-  access: "public",
-  noCli:
-    "Browser identity for readers without an account. `agenticpages whoami` shows the CLI's user.",
-  responses: { 200: jsonResponse(z.object({ me: MeSchema })) },
-});
 
 /** Reader requests that change data come from the viewer itself. */
 function sameOrigin(c: Context<AppEnv>): void {

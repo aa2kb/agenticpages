@@ -1,129 +1,24 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 
+import type { deviceResult, event } from "../contracts/visitor-activity";
+import {
+  devices,
+  workspaceDevices,
+  siteDevices,
+  visitorTimeline,
+} from "../contracts/visitor-activity";
 import { parameters } from "../helpers/db";
 import { badRequest, HttpError, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
-import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
+import type { z } from "../helpers/openapi";
 import { timelineCursor } from "../helpers/token-claims";
 import { requirePage } from "../services/sites";
-import { requireWsAdmin, wsParam } from "../services/workspaces";
+import { requireWsAdmin } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
 const day = 86_400_000;
 const date = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
 const since = (at: number, days: number): number => (Math.floor(at / day) + 1 - days) * day;
-const devices = ["Desktop", "Mobile", "Tablet", "Unknown"] as const;
-const period = z.enum(["7", "30", "90"]).default("30");
-const source = z.enum(["viewer", "measured"]);
-const siteFilter = z.string().min(1).max(64).optional();
-const email = z.string().trim().min(3).max(320).toLowerCase();
-const deviceResult = z.object({
-  source,
-  enabled: z.boolean(),
-  days: z.number(),
-  items: z.array(
-    z.object({
-      device: z.enum(devices),
-      views: z.number(),
-      clicks: z.number().nullable(),
-      sessions: z.number().nullable(),
-    }),
-  ),
-});
-const workspaceDevices = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/devices",
-  operationId: "getWorkspaceDevices",
-  summary: "Device breakdown for a workspace, site type or visitor",
-  description:
-    "Admins only. UTC days including today. Defaults to the dashboard source. Viewer opens have no session or click measurement. Visitor detail covers at most 30 days.",
-  tags: ["Insights"],
-  access: "user",
-  cli: "analytics devices",
-  cliExample: "agenticpages analytics devices --days 30 --source viewer",
-  request: {
-    params: wsParam,
-    query: z.object({
-      days: period,
-      source: source.optional(),
-      kind: z.enum(["page", "presentation", "website", "app"]).optional(),
-      site: siteFilter,
-      visitor: email.optional(),
-    }),
-  },
-  responses: { 200: jsonResponse(deviceResult) },
-});
-const siteDevices = defineOp({
-  method: "get",
-  path: "/api/sites/{id}/devices",
-  operationId: "getPageDevices",
-  summary: "Viewer opens by device for one page",
-  description: "Editors and managers. Same UTC period and source as page statistics.",
-  tags: ["Insights"],
-  access: "user",
-  cli: "sites devices",
-  cliExample: "agenticpages sites devices q3-review --days 7",
-  request: { params: z.object({ id: idParam("id") }), query: z.object({ days: period }) },
-  responses: { 200: jsonResponse(deviceResult) },
-});
-const event = z.object({
-  id: z.string(),
-  at: z.number(),
-  type: z.enum([
-    "invited",
-    "email_sent",
-    "email_open",
-    "link_open",
-    "viewer_open",
-    "sign_in",
-    "view",
-    "click",
-    "comment",
-    "reply",
-  ]),
-  siteId: z.string(),
-  siteName: z.string(),
-  device: z.string().nullable(),
-  browser: z.string().nullable(),
-  platform: z.string().nullable(),
-  path: z.string().nullable(),
-  target: z.string().nullable(),
-  version: z.number().nullable(),
-  commentId: z.string().nullable(),
-});
-const visitorTimeline = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/visitors/{email}/timeline",
-  operationId: "getVisitorTimeline",
-  summary: "One external visitor’s invitation and reading history",
-  description:
-    "Owners and admins. Newest first, UTC milliseconds. email_sent means provider acceptance, email_open is the first image request (possibly automated), link_open is successful redemption. Viewer opens and measured views are independent. Use nextCursor with the same filters.",
-  tags: ["Insights"],
-  access: "user",
-  cli: "visitors timeline",
-  cliExample: "agenticpages visitors timeline ana@client.com --days 30",
-  request: {
-    params: wsParam.extend({
-      email: email.openapi({ param: { name: "email", in: "path" }, example: "ana@client.com" }),
-    }),
-    query: z.object({
-      days: z.enum(["7", "30"]).default("30"),
-      site: siteFilter,
-      limit: z.coerce.number().int().min(1).max(100).default(25),
-      cursor: z.string().min(1).max(4096).optional(),
-    }),
-  },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        days: z.number(),
-        asOf: z.number(),
-        items: z.array(event),
-        nextCursor: z.string().nullable(),
-      }),
-    ),
-  },
-});
 
 type Scope = { sql: string; args: string[] };
 function workspaceScope(workspace: string, actor: string, site?: string, kind?: string): Scope {

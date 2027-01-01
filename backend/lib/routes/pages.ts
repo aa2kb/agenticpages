@@ -19,23 +19,25 @@ import {
   workspaceMembers,
 } from "../../db/schema";
 import type { Folder, Site, User } from "../../db/schema";
+import { listDrives, join } from "../contracts/drives";
+import {
+  addFolderMember,
+  updateFolderMember,
+  removeFolderMember,
+  addStar,
+  removeStar,
+} from "../contracts/folder-members";
+import { createFolder, getFolder, updateFolder, deleteFolder } from "../contracts/folders";
+import { listPages, listPageRows, getPageMetric, getDashboard } from "../contracts/page-list";
 import { rows as selectRows } from "../helpers/db";
 import type { Db } from "../helpers/db";
 import { distinct } from "../helpers/distinct";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import {
-  OkSchema,
-  OptionalPageQuery,
-  PageMetaSchema,
-  PageQuery,
-  pageMeta,
-  pageOf,
-} from "../helpers/schemas";
-import { directoryActivity, siteActivity } from "../services/directory-activity";
+import { pageMeta, pageOf } from "../helpers/schemas";
+import { directoryActivity } from "../services/directory-activity";
 import { checkDriveName, joinDrive } from "../services/drives";
-import { pageCounts, pageMetric } from "../services/page-metrics";
+import { pageCounts } from "../services/page-metrics";
 import {
   atLeast,
   folderRole,
@@ -46,234 +48,14 @@ import {
 import type { AccessCtx, PageRole } from "../services/permissions";
 import { requireVisibleRole } from "../services/require-visible-role";
 import { requirePage, siteHost } from "../services/sites";
-import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/siteviews";
+import { viewerUrl } from "../services/siteviews";
 import { starredItems } from "../services/starred-items";
-import {
-  visibleMember,
-  displayName,
-  logActivity,
-  resolveWorkspace,
-  wsParam,
-} from "../services/workspaces";
+import { visibleMember, displayName, logActivity, resolveWorkspace } from "../services/workspaces";
 import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
-const Role = z.enum(["view", "comment", "edit", "manage"]);
-const Person = z
-  .object({
-    id: z.string(),
-    email: z.string(),
-    name: z.string().nullable(),
-    imageUrl: z.string().nullable(),
-  })
-  .openapi("Person");
-
-export const PageItemSchema = z
-  .object({
-    id: z.string().openapi({ example: "st_a1b2c3d4e5f6g7h8" }),
-    name: z.string(),
-    activity: siteActivity.optional(),
-    artwork: z
-      .object({
-        seed: z.number().int(),
-        hue: z.number(),
-        variant: z.number().int(),
-        remote: z.boolean(),
-      })
-      .openapi({
-        deprecated: true,
-        description: "Fixed values for older clients. No image is generated.",
-      }),
-    subdomain: z.string(),
-    url: z.url(),
-    viewerUrl: z.url(),
-    kind: PageKindSchema,
-    source: z.string().nullable(),
-    folderId: z.string().nullable(),
-    folderName: z.string().nullable(),
-    owner: Person,
-    accessLevel: AccessLevelSchema,
-    audienceRole: z.enum(["view", "comment"]),
-    guestCount: z.number().int().openapi({ description: "Invited people." }),
-    commentCount: z.number().int().openapi({ description: "Comments and replies." }),
-    openComments: z.number().int().openapi({ description: "Unresolved threads." }),
-    starred: z.boolean(),
-    role: Role.openapi({ description: "What you can do with it." }),
-    activeVersion: z.number().int().nullable(),
-    archivedAt: z.iso.datetime().nullable(),
-    createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
-  })
-  .openapi("PageItem");
-
-const driveFlags = {
-  personal: z
-    .boolean()
-    .openapi({ description: "A protected Personal Drive. Only your own drive is primary." }),
-  can: z.object({
-    rename: z.boolean(),
-    delete: z.boolean(),
-    share: z.boolean(),
-    join: z.boolean(),
-  }),
-};
-
-export const FolderSchema = z
-  .object({
-    id: z.string().openapi({ example: "fd_a1b2c3d4e5f6g7h8" }),
-    name: z.string(),
-    kind: z.enum(["folder", "drive"]),
-    parentId: z.string().nullable(),
-    ...driveFlags,
-    owner: Person,
-    role: Role,
-    memberCount: z.number().int(),
-    pageCount: z.number().int(),
-    starred: z.boolean(),
-    createdAt: z.iso.datetime(),
-    updatedAt: z.iso.datetime(),
-  })
-  .openapi("Folder");
-
-const FolderMemberSchema = z
-  .object({
-    id: z.string(),
-    userId: z.string(),
-    email: z.string(),
-    name: z.string().nullable(),
-    imageUrl: z.string().nullable(),
-    role: z.enum(["editor", "viewer"]),
-    createdAt: z.iso.datetime(),
-  })
-  .openapi("FolderMember");
-
-const View = z.enum([
-  "all",
-  "sites",
-  "starred",
-  "archive",
-  "shared",
-  "shared-with-me",
-  "shared-by-me",
-]);
-const ItemType = z.enum(["folder", "drive", "page", "presentation", "website", "app"]);
-
-const listPages = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/pages",
-  operationId: "listPages",
-  summary: "Browse pages and folders",
-  description:
-    "The directory: folders first, then pages. `view` picks the list (all, sites, starred, archive, shared, shared-with-me, shared-by-me); in `all`, `folder` opens a folder " +
-    "(default: the top level). Use `sites` for a flat list across all accessible drives. `q` searches every page and folder you can open.",
-  tags: ["Pages"],
-  access: "user",
-  cli: "pages list",
-  cliExample: "agenticpages pages list --view starred --type presentation",
-  request: {
-    params: wsParam,
-    query: z.object({
-      view: View.optional(),
-      folder: z.string().max(64).optional().openapi({ description: "Folder or drive id." }),
-      mine: z.enum(["true", "false"]).optional().openapi({ description: "Only items you own." }),
-      type: ItemType.optional(),
-      q: z.string().trim().max(100).optional(),
-      activity: z.literal("30").optional().openapi({
-        description:
-          "Thirty UTC days for editable sites. Measured sessions and clicks require workspace administration.",
-      }),
-      sort: z.enum(["recent", "name"]).optional(),
-    }),
-  },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        folder: FolderSchema.nullable().openapi({
-          description: "The open folder, when `folder` is given.",
-        }),
-        breadcrumb: z.array(
-          z.object({ id: z.string(), name: z.string(), kind: z.enum(["folder", "drive"]) }),
-        ),
-        folders: z.array(FolderSchema),
-        pages: z.array(PageItemSchema),
-      }),
-    ),
-  },
-});
-
-const PageRow = z
-  .object(
-    PageItemSchema.omit({
-      activity: true,
-      owner: true,
-      folderName: true,
-      guestCount: true,
-      commentCount: true,
-      openComments: true,
-    }).shape,
-  )
-  .openapi("PageRow");
-const listPageRows = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/pages/rows",
-  operationId: "listPageRows",
-  summary: "List page rows without activity or related records",
-  description:
-    "Newest updates first. Use sites across drives, all within a folder or the primary drive, starred or archive.",
-  tags: ["Pages"],
-  access: "user",
-  cli: "pages rows",
-  cliExample: "agenticpages pages rows --view sites",
-  request: {
-    params: wsParam,
-    query: PageQuery.extend({
-      limit: z.coerce.number().int().min(1).max(100).default(25),
-      view: z.enum(["sites", "all", "archive", "starred"]).default("all"),
-      folder: z.string().min(1).max(64).optional(),
-    }),
-  },
-  responses: { 200: jsonResponse(z.object({ pages: z.array(PageRow), page: PageMetaSchema })) },
-});
-
-const metricNumber = z.number().int().nullable();
-const item = z.object({ id: z.string() });
-const metricItem = z.union([
-  item.extend({ visits: metricNumber }),
-  item.extend({ comments: metricNumber }),
-  item.extend({ clicks: metricNumber }),
-  item.extend({ views: metricNumber, clickedViews: metricNumber }),
-  item.extend({ daily: z.array(z.number().int()).length(30).nullable() }),
-  item.extend({ openComments: metricNumber, commentCount: metricNumber }),
-  item.extend({ guestCount: metricNumber }),
-  item.extend({ owner: Person }),
-]);
-const getPageMetric = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/pages/metrics/{metric}",
-  operationId: "getPageMetric",
-  summary: "Read one metric for a batch of pages",
-  description:
-    "Activity covers 30 UTC days including today and requires edit access. Visits count measured sessions for admins with detailed analytics, otherwise viewer opens. Clicks and clicked views require measurement. Daily views run oldest first. Open comments counts visible unresolved threads and includes a separate total of comments and replies across all dates. Unavailable numbers are null. Inaccessible pages are omitted.",
-  tags: ["Pages"],
-  access: "user",
-  cli: "pages metrics",
-  cliExample: "agenticpages pages metrics daily st_a1b2c3d4e5f6g7h8",
-  request: {
-    params: wsParam.extend({
-      metric: pageMetric.openapi({ param: { name: "metric", in: "path" } }),
-    }),
-    query: z.object({
-      ids: z
-        .string()
-        .max(6499)
-        .regex(/^[A-Za-z0-9_-]{1,64}(,[A-Za-z0-9_-]{1,64}){0,99}$/)
-        .openapi({ description: "One to 100 comma-separated page IDs." }),
-    }),
-  },
-  responses: {
-    200: jsonResponse(z.object({ source: siteActivity.shape.source, items: z.array(metricItem) })),
-  },
-});
+export { PageItemSchema } from "../contracts/directory";
+export { FolderSchema } from "../contracts/directory";
 
 const accessFields = {
   id: sites.id,
@@ -303,197 +85,6 @@ const activitySource = (ws: WsAccess) =>
       ? "measured"
       : "viewer"
     : "off";
-
-const getDashboard = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/dashboard",
-  operationId: "getDashboard",
-  summary: "Your dashboard",
-  description: "Your numbers, pages to continue, recent comments and what was shared with you.",
-  tags: ["Pages"],
-  access: "user",
-  cli: "dashboard",
-  cliExample: "agenticpages dashboard",
-  request: { params: wsParam },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        stats: z.object({
-          myPages: z.number().int(),
-          views: z
-            .number()
-            .int()
-            .openapi({ description: "Views of your pages in the last 30 days." }),
-          openComments: z.number().int(),
-          starred: z.number().int(),
-        }),
-        continue: z.array(PageItemSchema.extend({ lastOpenedAt: z.iso.datetime() })),
-        recentComments: z.array(
-          z.object({
-            id: z.string(),
-            siteId: z.string(),
-            pageName: z.string(),
-            authorEmail: z.string(),
-            authorName: z.string().nullable(),
-            body: z.string(),
-            createdAt: z.iso.datetime(),
-          }),
-        ),
-        shared: z.array(PageItemSchema),
-      }),
-    ),
-  },
-});
-
-const fdParam = z.object({ id: idParam("id", "fd_a1b2c3d4e5f6g7h8") });
-
-const createFolder = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/folders",
-  operationId: "createFolder",
-  summary: "Create a folder or drive",
-  description:
-    "Personal Drive is reserved, ignoring case and extra whitespace. Create a shared drive or a folder at the top level, or a folder inside a drive.",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders create",
-  cliExample: 'agenticpages folders create "Q3 reviews" --drive',
-  request: {
-    params: wsParam,
-    body: jsonBody(
-      z.object({
-        name: z.string().trim().min(1).max(80),
-        kind: z.enum(["folder", "drive"]).default("folder"),
-        parentId: z
-          .string()
-          .max(64)
-          .nullable()
-          .optional()
-          .openapi({ description: "Drive to put the folder in." }),
-      }),
-    ),
-  },
-  responses: { 201: jsonResponse(z.object({ folder: FolderSchema }), "Created") },
-});
-const getFolder = defineOp({
-  method: "get",
-  path: "/api/folders/{id}",
-  operationId: "getFolder",
-  summary: "Get a folder or drive with its members",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders get",
-  request: { params: fdParam },
-  responses: {
-    200: jsonResponse(z.object({ folder: FolderSchema, members: z.array(FolderMemberSchema) })),
-  },
-});
-const updateFolder = defineOp({
-  method: "patch",
-  path: "/api/folders/{id}",
-  operationId: "updateFolder",
-  summary: "Rename a folder or drive",
-  description: "Personal Drive has a fixed, reserved name.",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders rename",
-  cliExample: 'agenticpages folders rename fd_a1b2c3d4e5f6g7h8 "Q4 reviews"',
-  request: {
-    params: fdParam,
-    body: jsonBody(z.object({ name: z.string().trim().min(1).max(80) })),
-  },
-  responses: { 200: jsonResponse(z.object({ folder: FolderSchema })) },
-});
-const deleteFolder = defineOp({
-  method: "delete",
-  path: "/api/folders/{id}",
-  operationId: "deleteFolder",
-  summary: "Delete a folder or drive",
-  description:
-    "Personal Drive cannot be deleted. For other folders and drives, pages move up a level (to the drive, or the top level).",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders delete",
-  request: { params: fdParam },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const addFolderMember = defineOp({
-  method: "post",
-  path: "/api/folders/{id}/members",
-  operationId: "addFolderMember",
-  summary: "Share a folder or drive with a workspace member",
-  description:
-    "Personal Drive and its folders cannot be shared. For shared drives, editor and viewer roles apply to their folders too.",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders share",
-  cliExample: "agenticpages folders share fd_a1b2c3d4e5f6g7h8 ana@acme.com --role editor",
-  request: {
-    params: fdParam,
-    body: jsonBody(
-      z.object({
-        email: z.string().trim().toLowerCase().email().max(254),
-        role: z.enum(["editor", "viewer"]).default("viewer"),
-      }),
-    ),
-  },
-  responses: { 201: jsonResponse(z.object({ member: FolderMemberSchema }), "Added") },
-});
-const updateFolderMember = defineOp({
-  method: "patch",
-  path: "/api/folders/{id}/members/{memberId}",
-  operationId: "updateFolderMember",
-  summary: "Change a folder member's role",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders role",
-  request: {
-    params: fdParam.extend({ memberId: idParam("memberId", "fm_abc123") }),
-    body: jsonBody(z.object({ role: z.enum(["editor", "viewer"]) })),
-  },
-  responses: { 200: jsonResponse(z.object({ member: FolderMemberSchema })) },
-});
-const removeFolderMember = defineOp({
-  method: "delete",
-  path: "/api/folders/{id}/members/{memberId}",
-  operationId: "removeFolderMember",
-  summary: "Stop sharing a folder with someone",
-  tags: ["Folders"],
-  access: "user",
-  cli: "folders unshare",
-  request: { params: fdParam.extend({ memberId: idParam("memberId", "fm_abc123") }) },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-
-const StarBody = z.object({ type: z.enum(["page", "folder"]), id: z.string().max(64) });
-const addStar = defineOp({
-  method: "put",
-  path: "/api/stars",
-  operationId: "addStar",
-  summary: "Star a page or folder",
-  tags: ["Pages"],
-  access: "user",
-  cli: "stars add",
-  cliExample: "agenticpages stars add st_a1b2c3d4e5f6g7h8",
-  request: { body: jsonBody(StarBody) },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-const removeStar = defineOp({
-  method: "delete",
-  path: "/api/stars/{type}/{id}",
-  operationId: "removeStar",
-  summary: "Unstar a page or folder",
-  tags: ["Pages"],
-  access: "user",
-  cli: "stars remove",
-  request: {
-    params: z.object({
-      type: z.enum(["page", "folder"]).openapi({ param: { name: "type", in: "path" } }),
-      id: idParam("id"),
-    }),
-  },
-  responses: { 200: jsonResponse(OkSchema) },
-});
 
 // ---------------------------------------------------------------- helpers
 
@@ -811,52 +402,6 @@ const byName = <T extends { name: string }>(a: T, b: T) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 const byRecent = <T extends { updatedAt: string }>(a: T, b: T) =>
   b.updatedAt.localeCompare(a.updatedAt);
-
-// ---------------------------------------------------------------- routes
-
-const listDrives = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/drives",
-  operationId: "listDrives",
-  summary: "List drives in this workspace",
-  tags: ["Pages"],
-  access: "user",
-  description:
-    "Your Personal Drive is primary. Workspace owners and admins can view every drive, including other members’ Personal Drives and private pages. Other Personal Drives include the owner in the display name and have read-only access. Accessible drives include the owner first and up to four active members, with the full count including the owner. Joinable drives hide membership until joined.",
-  cli: "drives list",
-  request: { params: wsParam, query: OptionalPageQuery },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        page: PageMetaSchema,
-        drives: z.array(
-          z.object({
-            id: z.string(),
-            name: z.string(),
-            owner: Person.optional(),
-            members: z.array(Person).max(5),
-            memberCount: z.number().int().nonnegative(),
-            role: z.enum(["none", "edit", "manage", "view", "comment"]),
-            primary: z.boolean(),
-            ...driveFlags,
-          }),
-        ),
-      }),
-    ),
-  },
-});
-const join = defineOp({
-  method: "post",
-  path: "/api/workspaces/{ws}/drives/{id}/join",
-  operationId: "joinDrive",
-  summary: "Join an open drive as an editor",
-  tags: ["Pages"],
-  access: "user",
-  cli: "drives join",
-  cliExample: "agenticpages drives join dr_fd_example",
-  request: { params: wsParam.extend({ id: idParam("id") }) },
-  responses: { 200: jsonResponse(OkSchema) },
-});
 export function registerPages(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listPageRows, async (c) => {
     const { view, folder, page, limit } = c.req.valid("query");

@@ -9,198 +9,28 @@ import type { Context } from "hono";
 
 import { comments, sites, workspaceMembers } from "../../db/schema";
 import type { Comment, Site, Workspace } from "../../db/schema";
+import { commentsInbox } from "../contracts/comment-inbox";
+import {
+  REPLY_MAX,
+  listComments,
+  addComment,
+  updateComment,
+  deleteComment,
+} from "../contracts/comments";
 import type { Db } from "../helpers/db";
 import { badRequest, forbidden, notFound, unauthorized } from "../helpers/errors";
 import { newId } from "../helpers/ids";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { limits, limitRequest } from "../helpers/ratelimit";
-import { OkSchema } from "../helpers/schemas";
 import { assertSameOrigin } from "../middleware/auth";
 import { atLeast, loadAccess, pageRole, visiblePages } from "../services/permissions";
 import type { PageRole } from "../services/permissions";
 import { viewerUrl } from "../services/siteviews";
-import { visibleMember, displayName, resolveWorkspace, wsParam } from "../services/workspaces";
+import { visibleMember, displayName, resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { commentVisibilityFor, pageIdentity, whoOf, workspaceOf } from "./viewer";
 import type { Identity } from "./viewer";
 
-const ROOT_MAX = 450;
-const REPLY_MAX = 360;
-
-const AuthorSchema = z.object({
-  email: z.string(),
-  name: z.string().nullable(),
-  team: z.boolean().openapi({ description: "A member of the page's workspace." }),
-  you: z.boolean(),
-});
-
-const ReplySchema = z
-  .object({
-    id: z.string(),
-    author: AuthorSchema,
-    body: z.string(),
-    createdAt: z.iso.datetime(),
-    editedAt: z.iso.datetime().nullable(),
-  })
-  .openapi("CommentReply");
-
-export const ThreadSchema = z
-  .object({
-    id: z.string().openapi({ example: "cm_a1b2c3d4e5f6g7h8" }),
-    siteId: z.string(),
-    author: AuthorSchema,
-    body: z.string(),
-    path: z.string().nullable().openapi({ description: "Page path the comment is about." }),
-    pin: z
-      .object({
-        x: z.number().min(0).max(1).openapi({ description: "Share of the page width." }),
-        y: z.number().int().openapi({ description: "Pixels from the top." }),
-      })
-      .nullable(),
-    internal: z.boolean().openapi({ description: "Only people who can edit the page see it." }),
-    resolved: z.boolean(),
-    resolvedAt: z.iso.datetime().nullable(),
-    replies: z.array(ReplySchema),
-    createdAt: z.iso.datetime(),
-    editedAt: z.iso.datetime().nullable(),
-  })
-  .openapi("CommentThread");
-
-const siteParam = z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") });
-const cmParam = z.object({ id: idParam("id", "cm_a1b2c3d4e5f6g7h8") });
-const Status = z.enum(["open", "resolved", "all"]);
-
-const listComments = defineOp({
-  method: "get",
-  path: "/api/sites/{id}/comments",
-  operationId: "listComments",
-  summary: "List a page's comments",
-  description:
-    "Threads with their replies, newest first. Readers signed in with their email can use it in the page viewer.",
-  tags: ["Comments"],
-  access: "public",
-  cli: "comments list",
-  cliExample: "agenticpages comments list q3-review --status open",
-  request: { params: siteParam, query: z.object({ status: Status.optional() }) },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        enabled: z.boolean(),
-        visibility: z.enum(["all", "own"]),
-        hidden: z
-          .number()
-          .int()
-          .openapi({ description: "Threads you can't see (visibility `own`)." }),
-        threads: z.array(ThreadSchema),
-      }),
-    ),
-  },
-});
-const addComment = defineOp({
-  method: "post",
-  path: "/api/sites/{id}/comments",
-  operationId: "addComment",
-  summary: "Comment on a page",
-  description: `A new thread (up to ${ROOT_MAX} characters), or a reply with \`parentId\` (up to ${REPLY_MAX}). \`pin\` places it on the page; \`internal\` keeps it to the team.`,
-  tags: ["Comments"],
-  access: "public",
-  cli: "comments add",
-  cliExample: 'agenticpages comments add q3-review "Can we add Q2 numbers?" --path /summary',
-  request: {
-    params: siteParam,
-    body: jsonBody(
-      z.object({
-        body: z.string().trim().min(1).max(ROOT_MAX),
-        parentId: z.string().max(64).optional(),
-        path: z.string().max(1024).optional(),
-        pin: z
-          .object({ x: z.number().min(0).max(1), y: z.number().int().min(0).max(1_000_000) })
-          .optional(),
-        internal: z.boolean().optional(),
-      }),
-    ),
-  },
-  responses: { 201: jsonResponse(z.object({ thread: ThreadSchema }), "Created") },
-});
-const updateComment = defineOp({
-  method: "patch",
-  path: "/api/comments/{id}",
-  operationId: "updateComment",
-  summary: "Resolve, reopen or edit a comment",
-  description:
-    "Resolve or reopen a thread (its author or anyone who can edit the page). Edit the text (its author).",
-  tags: ["Comments"],
-  access: "public",
-  cli: "comments update",
-  cliExample: "agenticpages comments update cm_a1b2c3d4e5f6g7h8 --resolved",
-  request: {
-    params: cmParam,
-    body: jsonBody(
-      z.object({
-        resolved: z.boolean().optional(),
-        body: z.string().trim().min(1).max(ROOT_MAX).optional(),
-      }),
-    ),
-  },
-  responses: { 200: jsonResponse(z.object({ thread: ThreadSchema })) },
-});
-const deleteComment = defineOp({
-  method: "delete",
-  path: "/api/comments/{id}",
-  operationId: "deleteComment",
-  summary: "Delete a comment",
-  description: "Its author or the page's managers. Deleting a thread removes its replies.",
-  tags: ["Comments"],
-  access: "public",
-  cli: "comments delete",
-  request: { params: cmParam },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-
-const InboxGroupSchema = z
-  .object({
-    page: z.object({
-      id: z.string(),
-      name: z.string(),
-      subdomain: z.string(),
-      viewerUrl: z.url(),
-    }),
-    open: z.number().int(),
-    total: z.number().int(),
-    threads: z.array(ThreadSchema),
-  })
-  .openapi("CommentGroup");
-
-const commentsInbox = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/comments",
-  operationId: "listWorkspaceComments",
-  summary: "Comments across your pages",
-  description: "Grouped by page, the most recent first. `filter`: open, internal, resolved or all.",
-  tags: ["Comments"],
-  access: "user",
-  cli: "comments inbox",
-  cliExample: "agenticpages comments inbox --filter open",
-  request: {
-    params: wsParam,
-    query: z.object({
-      filter: z.enum(["open", "internal", "resolved", "all"]).optional(),
-      mine: z.enum(["true", "false"]).optional().openapi({ description: "Only pages you own." }),
-    }),
-  },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        stats: z.object({
-          open: z.number().int(),
-          internal: z.number().int(),
-          resolved: z.number().int(),
-        }),
-        groups: z.array(InboxGroupSchema),
-      }),
-    ),
-  },
-});
+export { ThreadSchema } from "../contracts/comments";
 
 // ---------------------------------------------------------------- helpers
 

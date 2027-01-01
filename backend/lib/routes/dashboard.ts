@@ -1,61 +1,17 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
 
+import type { counts, item } from "../contracts/dashboard";
+import { op } from "../contracts/dashboard";
 import { parameters } from "../helpers/db";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
-import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import type { z } from "../helpers/openapi";
 import { rankCursor } from "../helpers/token-claims";
-import { requireWsAdmin, wsParam } from "../services/workspaces";
+import { requireWsAdmin } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
 const day = 86_400_000;
 const date = (ms: number): string => new Date(ms).toISOString().slice(0, 10);
-const query = z.object({
-  group: z.enum(["day", "site", "threads"]).default("day"),
-  days: z.enum(["7", "30", "90"]).default("30"),
-  source: z.enum(["viewer", "measured"]).optional(),
-  kind: z.enum(["page", "presentation", "website", "app"]).optional(),
-  q: z.string().trim().max(100).optional(),
-  limit: z.coerce.number().int().min(1).max(100).default(25),
-  cursor: z.string().min(1).max(4096).optional(),
-});
-const counts = z.object({ views: z.number(), matched: z.number(), clicks: z.number().nullable() });
-const item = counts.extend({
-  key: z.string(),
-  label: z.string(),
-  kind: z.string().nullable(),
-  openThreads: z.number().nullable(),
-  page: z.number(),
-  presentation: z.number(),
-  website: z.number(),
-  app: z.number(),
-});
-const op = defineOp({
-  method: "get",
-  path: "/api/workspaces/{ws}/dashboard/traffic",
-  operationId: "getWorkspaceDashboard",
-  summary: "Workspace traffic by day, site or unresolved discussion count",
-  description:
-    "Admins only. UTC days including today. Measured counts visible views, matched views had a click. Viewer counts opens, matched opens had a known reader, clicks are null. Kinds reflect current site types. Day pages include whole-period totals and the previous period for 7 or 30 days. Threads are currently open discussions created within the period. Use q for site search and nextCursor with identical filters.",
-  tags: ["Insights"],
-  access: "user",
-  cli: "analytics dashboard",
-  cliExample: "agenticpages analytics dashboard --days 30 --group site",
-  request: { params: wsParam, query },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        source: z.enum(["viewer", "measured"]),
-        asOf: z.number(),
-        days: z.number(),
-        total: counts.nullable(),
-        previous: counts.nullable(),
-        items: z.array(item),
-        nextCursor: z.string().nullable(),
-      }),
-    ),
-  },
-});
 
 type Row = z.infer<typeof item>;
 export function registerDashboard(api: OpenAPIHono<AppEnv>): void {

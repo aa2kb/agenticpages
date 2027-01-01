@@ -4,18 +4,14 @@ import type { Context } from "hono";
 
 import { siteShares, sites, workspaceMembers, workspaces } from "../../db/schema";
 import type { Site } from "../../db/schema";
+import { removeShare, updateShare, listViewers } from "../contracts/share-access";
+import type { delivery } from "../contracts/share-links";
+import { MAX_SHARES_PER_SITE, listShares, sendShares, addShare } from "../contracts/share-links";
 import { rows as selectRows } from "../helpers/db";
 import { HttpError, conflict, forbidden, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import {
-  OkSchema,
-  OptionalPageQuery,
-  PageMetaSchema,
-  PageQuery,
-  pageMeta,
-  pageOf,
-} from "../helpers/schemas";
+import type { z } from "../helpers/openapi";
+import { pageMeta, pageOf } from "../helpers/schemas";
 import { sendPageLink } from "../services/page-invites";
 import { emailDomain } from "../services/permissions";
 import { requireSiteAccess } from "../services/sites";
@@ -23,32 +19,8 @@ import { viewerUrl } from "../services/siteviews";
 import { visibleMember, logActivity } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
-const ShareSchema = z
-  .object({
-    id: z.string().openapi({ example: "sh_a1b2c3d4e5f6g7h8" }),
-    siteId: z.string(),
-    email: z.email().openapi({ example: "friend@example.com" }),
-    role: z
-      .enum(["view", "comment"])
-      .openapi({ description: "view: can open the page. comment: can also comment." }),
-    invitedBy: z.string().nullable(),
-    createdAt: z.iso.datetime(),
-  })
-  .openapi("Share");
+export { MAX_SHARES_PER_SITE } from "../contracts/share-links";
 
-const ViewerSchema = z
-  .object({
-    email: z.email(),
-    siteCount: z
-      .number()
-      .int()
-      .openapi({ description: "How many of your sites this email has opened." }),
-    lastSite: z.object({ id: z.string(), name: z.string(), host: z.string() }),
-    lastVerifiedAt: z.iso.datetime(),
-  })
-  .openapi("Viewer");
-
-const siteParam = z.object({ id: idParam("id") });
 const toShare = (r: typeof siteShares.$inferSelect) => ({
   id: r.id,
   siteId: r.siteId,
@@ -56,134 +28,6 @@ const toShare = (r: typeof siteShares.$inferSelect) => ({
   role: r.role,
   invitedBy: r.invitedBy,
   createdAt: r.createdAt.toISOString(),
-});
-
-/** Emails one private site can be shared with. */
-export const MAX_SHARES_PER_SITE = 1000;
-
-const listShares = defineOp({
-  method: "get",
-  path: "/api/sites/{id}/shares",
-  operationId: "listShares",
-  summary: "List who a private site is shared with",
-  tags: ["Shares"],
-  access: "user",
-  cli: "shares list",
-  cliExample: "agenticpages shares list st_a1b2c3d4e5f6g7h8",
-  request: { params: siteParam, query: OptionalPageQuery },
-  responses: {
-    200: jsonResponse(z.object({ shares: z.array(ShareSchema), page: PageMetaSchema })),
-  },
-});
-
-const delivery = z.enum(["sent", "failed", "skipped"]);
-const sendShares = defineOp({
-  method: "post",
-  path: "/api/sites/{id}/shares/send",
-  operationId: "sendShares",
-  summary: "Send or resend personal page invitations",
-  description:
-    "Managers only. One result per distinct email. Existing access roles are preserved. A failed email can be retried without adding a second share.",
-  tags: ["Shares"],
-  access: "user",
-  cli: "shares send",
-  cliExample: "agenticpages shares send my-page anna@example.com lee@example.com",
-  request: {
-    params: siteParam,
-    body: jsonBody(
-      z.object({
-        emails: z.array(z.string().trim().toLowerCase().email().max(254)).min(1).max(50),
-        role: z.enum(["view", "comment"]).default("comment"),
-      }),
-    ),
-  },
-  responses: {
-    200: jsonResponse(
-      z.object({
-        results: z.array(
-          z.object({
-            email: z.string(),
-            status: delivery,
-            share: ShareSchema.nullable(),
-            reason: z.string().nullable(),
-          }),
-        ),
-      }),
-    ),
-  },
-});
-
-const addShare = defineOp({
-  method: "post",
-  path: "/api/sites/{id}/shares",
-  operationId: "addShare",
-  summary: "Invite someone to a page",
-  description:
-    "They can open the page whatever its access level, with their own role. They get an email with the link unless `notify` is false. " +
-    "With the workspace's client access off, only members and addresses at its verified domain can be invited.",
-  tags: ["Shares"],
-  access: "user",
-  cli: "shares add",
-  cliExample: "agenticpages shares add st_a1b2c3d4e5f6g7h8 friend@example.com --role view",
-  request: {
-    params: siteParam,
-    body: jsonBody(
-      z.object({
-        email: z.string().trim().toLowerCase().email().max(254),
-        role: z.enum(["view", "comment"]).default("comment"),
-        notify: z.boolean().default(true),
-      }),
-    ),
-  },
-  responses: { 201: jsonResponse(z.object({ share: ShareSchema, delivery }), "Created") },
-});
-
-const removeShare = defineOp({
-  method: "delete",
-  path: "/api/sites/{id}/shares/{shareId}",
-  operationId: "removeShare",
-  summary: "Stop sharing a site with an email",
-  description:
-    "Signs every current viewer out of the site, so the removed email loses access at once.",
-  tags: ["Shares"],
-  access: "user",
-  cli: "shares remove",
-  cliExample: "agenticpages shares remove st_a1b2c3d4e5f6g7h8 sh_a1b2c3d4e5f6g7h8",
-  request: { params: siteParam.extend({ shareId: idParam("shareId", "sh_abc123") }) },
-  responses: { 200: jsonResponse(OkSchema) },
-});
-
-const updateShare = defineOp({
-  method: "patch",
-  path: "/api/sites/{id}/shares/{shareId}",
-  operationId: "updateShare",
-  summary: "Change an invited person's role",
-  tags: ["Shares"],
-  access: "user",
-  cli: "shares role",
-  cliExample: "agenticpages shares role st_a1b2c3d4e5f6g7h8 sh_a1b2c3d4e5f6g7h8 view",
-  request: {
-    params: siteParam.extend({ shareId: idParam("shareId", "sh_abc123") }),
-    body: jsonBody(z.object({ role: z.enum(["view", "comment"]) })),
-  },
-  responses: { 200: jsonResponse(z.object({ share: ShareSchema })) },
-});
-
-const listViewers = defineOp({
-  method: "get",
-  path: "/api/viewers",
-  operationId: "listViewers",
-  summary: "List people who opened your sites",
-  description:
-    "One row per email, with the site they opened last. Admins see viewers of every site; everyone else sees viewers of their own sites.",
-  tags: ["Viewers"],
-  access: "user",
-  cli: "viewers list",
-  cliExample: "agenticpages viewers list --page 1 --limit 20",
-  request: { query: PageQuery },
-  responses: {
-    200: jsonResponse(z.object({ viewers: z.array(ViewerSchema), page: PageMetaSchema })),
-  },
 });
 
 async function invite(

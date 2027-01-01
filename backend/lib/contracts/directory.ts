@@ -1,0 +1,105 @@
+import { z } from "../helpers/openapi";
+import { siteActivity } from "../services/directory-activity";
+import { AccessLevelSchema, PageKindSchema } from "../services/siteviews";
+
+const Role = z.enum(["view", "comment", "edit", "manage"]);
+
+export const Person = z
+  .object({
+    id: z.string(),
+    email: z.string(),
+    name: z.string().nullable(),
+    imageUrl: z.string().nullable(),
+  })
+  .openapi("Person");
+
+export const PageItemSchema = z
+  .object({
+    id: z.string().openapi({ example: "st_a1b2c3d4e5f6g7h8" }),
+    name: z.string(),
+    activity: siteActivity.optional(),
+    artwork: z
+      .object({
+        seed: z.number().int(),
+        hue: z.number(),
+        variant: z.number().int(),
+        remote: z.boolean(),
+      })
+      .openapi({
+        deprecated: true,
+        description: "Fixed values for older clients. No image is generated.",
+      }),
+    subdomain: z.string(),
+    url: z.url(),
+    viewerUrl: z.url(),
+    kind: PageKindSchema,
+    source: z.string().nullable(),
+    folderId: z.string().nullable(),
+    folderName: z.string().nullable(),
+    owner: Person,
+    accessLevel: AccessLevelSchema,
+    audienceRole: z.enum(["view", "comment"]),
+    guestCount: z.number().int().openapi({ description: "Invited people." }),
+    commentCount: z.number().int().openapi({ description: "Comments and replies." }),
+    openComments: z.number().int().openapi({ description: "Unresolved threads." }),
+    starred: z.boolean(),
+    role: Role.openapi({ description: "What you can do with it." }),
+    activeVersion: z.number().int().nullable(),
+    archivedAt: z.iso.datetime().nullable(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .openapi("PageItem");
+
+export const driveFlags = {
+  personal: z
+    .boolean()
+    .openapi({ description: "A protected Personal Drive. Only your own drive is primary." }),
+  can: z.object({
+    rename: z.boolean(),
+    delete: z.boolean(),
+    share: z.boolean(),
+    join: z.boolean(),
+  }),
+};
+
+export const FolderSchema = z
+  .object({
+    id: z.string().openapi({ example: "fd_a1b2c3d4e5f6g7h8" }),
+    name: z.string(),
+    kind: z.enum(["folder", "drive"]),
+    parentId: z.string().nullable(),
+    ...driveFlags,
+    owner: Person,
+    role: Role,
+    memberCount: z.number().int(),
+    pageCount: z.number().int(),
+    starred: z.boolean(),
+    createdAt: z.iso.datetime(),
+    updatedAt: z.iso.datetime(),
+  })
+  .openapi("Folder");
+
+export const FolderMemberSchema = z
+  .object({
+    id: z.string(),
+    userId: z.string(),
+    email: z.string(),
+    name: z.string().nullable(),
+    imageUrl: z.string().nullable(),
+    role: z.enum(["editor", "viewer"]),
+    createdAt: z.iso.datetime(),
+  })
+  .openapi("FolderMember");
+
+export const View = z.enum([
+  "all",
+  "sites",
+  "starred",
+  "archive",
+  "shared",
+  "shared-with-me",
+  "shared-by-me",
+]);
+
+export const ItemType = z.enum(["folder", "drive", "page", "presentation", "website", "app"]);
