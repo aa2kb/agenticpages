@@ -1188,23 +1188,6 @@
       "typescript/explicit-function-return-type": 1,
       "typescript/promise-function-async": 1
     },
-    "cli/src/files.ts": {
-      "complexity": 2,
-      "complexity patternRegex": 3,
-      "standard/documented-exports": 1,
-      "standard/one-main-export": 5,
-      "standard/short-names": 2,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 3,
-      "typescript/only-throw-error": 1,
-      "typescript/prefer-optional-chain": 1,
-      "typescript/promise-function-async": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "typescript/strict-void-return": 1,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/no-array-sort": 1,
-      "unicorn/no-nested-ternary": 1
-    },
     "docs/scripts/gen-cli-docs.ts": {
       "standard/clear-names": 1,
       "standard/short-names": 2
