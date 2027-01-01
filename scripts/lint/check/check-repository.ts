@@ -16,6 +16,7 @@ import type { Options } from "./parse-options.ts";
 import type { Problem } from "./problem.ts";
 import { readCommittedList } from "./read-committed-list.ts";
 import { readJsonFile } from "./read-json-file.ts";
+import { refuseWrongIdentity } from "./refuse-wrong-identity.ts";
 import type { Repository } from "./repository.ts";
 import { requireInstalls } from "./require-installs.ts";
 import { shortenList } from "./shorten-list.ts";
@@ -48,8 +49,11 @@ function refuseFaults({ name }: Repository, problems: readonly Problem[]): void 
 /** Checks one repository. Returns what to print, and throws when it does not pass. */
 export async function checkRepository(folder: string, options: Options): Promise<string> {
   const repository = await loadRepository(folder);
-  if (options.list === "stage" && (await isBeingAdopted(repository.root))) {
-    return `${repository.name}: not checked. The main branch does not follow the standard yet.`;
+  if (options.list === "stage") {
+    await refuseWrongIdentity(repository.root);
+    if (await isBeingAdopted(repository.root)) {
+      return `${repository.name}: not checked. The main branch does not follow the standard yet.`;
+    }
   }
   requireInstalls(repository);
   if (options.shouldFix) await fixRepository(repository);
