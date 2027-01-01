@@ -8,6 +8,7 @@ import type { Bindings } from "../types";
 
 export type Mail = { to: string; subject: string; text: string; html?: string };
 
+const DEFAULT_MONTHLY_CAP = 2500;
 const monthKey = (d = new Date()): string => d.toISOString().slice(0, 7);
 
 /**
@@ -20,7 +21,7 @@ export async function sendEmail(
   db: Db,
   mail: Mail,
 ): Promise<void> {
-  const cap = Number(env.EMAIL_MONTHLY_CAP ?? 2500);
+  const cap = Number(env.EMAIL_MONTHLY_CAP ?? DEFAULT_MONTHLY_CAP);
   const month = monthKey();
   const [row] = await db
     .insert(emailQuota)

@@ -192,55 +192,6 @@
     "backend/lib/serve/viewer-shell.ts": {
       "no-magic-numbers": 2
     },
-    "backend/lib/services/analytics.ts": {
-      "max-params weeklyAnalytics": 1,
-      "standard/one-main-export": 1
-    },
-    "backend/lib/services/drives.ts": {
-      "max-params joinDrive": 1
-    },
-    "backend/lib/services/email.ts": {
-      "no-magic-numbers": 1
-    },
-    "backend/lib/services/saas.ts": {
-      "complexity call": 3,
-      "complexity dnsRecordExists": 1,
-      "complexity fromCloudflare": 5,
-      "max-lines-per-function real": 5,
-      "no-empty-function": 1,
-      "standard/one-main-export": 2,
-      "typescript/method-signature-style": 3,
-      "typescript/require-await": 2,
-      "unicorn/consistent-function-scoping": 1
-    },
-    "backend/lib/services/sites.ts": {
-      "complexity requirePage": 3,
-      "standard/one-main-export": 1,
-      "unicorn/no-await-expression-member": 1
-    },
-    "backend/lib/services/siteviews.ts": {
-      "max-params siteView": 1,
-      "typescript/explicit-function-return-type": 1
-    },
-    "backend/lib/services/subdomains.ts": {
-      "complexity updateAddress": 21,
-      "complexity workspaceAddress": 7,
-      "max-lines-per-function updateAddress": 30,
-      "max-params updateAddress": 2,
-      "standard/one-main-export": 1,
-      "unicorn/no-nested-ternary": 2
-    },
-    "backend/lib/services/users.ts": {
-      "complexity syncUser": 6,
-      "standard/one-main-export": 1,
-      "unicorn/no-await-expression-member": 2
-    },
-    "backend/lib/services/versions.ts": {
-      "complexity createVersion": 2,
-      "max-params createVersion": 2,
-      "standard/no-boolean-flags": 1,
-      "unicorn/no-nested-ternary": 1
-    },
     "backend/middleware/01.hosts.ts": {
       "typescript/promise-function-async": 1,
       "unicorn/no-useless-undefined": 1

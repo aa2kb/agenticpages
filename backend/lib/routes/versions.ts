@@ -174,13 +174,11 @@ export function registerVersions(api: OpenAPIHono<AppEnv>): void {
       throw conflict("Site changed. Refresh before editing.");
     }
 
-    const created = await createVersion(
-      c.get("db"),
-      site,
-      c.get("user").id,
-      empty === "true",
+    const created = await createVersion(c.get("db"), site, {
+      createdBy: c.get("user").id,
+      empty: empty === "true",
       baseVersion,
-    );
+    });
     return c.json({ version: versionView(created, site.activeVersion) }, 201);
   });
 

@@ -68,7 +68,10 @@ export function registerSiteAccess(api: OpenAPIHono<AppEnv>): void {
     }
     return c.json(
       {
-        site: siteView(c.env, row, await currentVersion(c.get("db"), row), ws?.workspaceSubdomain),
+        site: siteView(c.env, row, {
+          currentVersion: await currentVersion(c.get("db"), row),
+          workspace: ws?.workspaceSubdomain,
+        }),
       },
       200,
     );

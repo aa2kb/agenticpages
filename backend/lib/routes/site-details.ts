@@ -65,7 +65,10 @@ export function registerSiteDetails(api: OpenAPIHono<AppEnv>): void {
     if (!id.startsWith("st_")) throw notFound("No such endpoint");
     const { site, workspace, role } = await requirePage(c, id, "view");
     const live = await activeDetails(c, site);
-    const view = siteView(c.env, site, live?.version ?? null, workspace?.workspaceSubdomain);
+    const view = siteView(c.env, site, {
+      currentVersion: live?.version ?? null,
+      workspace: workspace?.workspaceSubdomain,
+    });
     const custom = live?.custom;
     const nested = workspaceAddress(c.env, site, workspace);
     const address = chooseAddress(c, custom, { nested, url: view.url });

@@ -1,14 +1,18 @@
 import { and, eq } from "drizzle-orm";
 
-import { folders, folderMembers } from "../../db/schema";
-import type { Workspace, User } from "../../db/schema";
+import type { User, Workspace } from "../../db/schema";
+import { folderMembers, folders } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 
 // Caller has already resolved active workspace membership. Legacy grants are never promoted.
 /** Join a workspace drive and report whether membership changed. */
-export async function joinDrive(db: Db, ws: Workspace, user: User, id: string): Promise<boolean> {
+export async function joinDrive(
+  db: Db,
+  ws: Workspace,
+  { user, id }: { user: User; id: string },
+): Promise<boolean> {
   const [drive] = await db
     .select()
     .from(folders)

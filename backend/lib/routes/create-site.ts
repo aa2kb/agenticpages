@@ -104,7 +104,10 @@ export function registerCreateSite(api: OpenAPIHono<AppEnv>): void {
     return c.json(
       {
         site: {
-          ...siteView(c.env, site, v0, ws.workspace.workspaceSubdomain),
+          ...siteView(c.env, site, {
+            currentVersion: v0,
+            workspace: ws.workspace.workspaceSubdomain,
+          }),
           ...workspaceAddress(c.env, site, ws.workspace),
         },
       },

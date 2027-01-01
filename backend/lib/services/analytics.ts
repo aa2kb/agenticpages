@@ -3,16 +3,15 @@
  * (blobs: siteId, path, visitorHash, referrer, country). A nightly job reads them back through the Analytics Engine
  * SQL API, rolls them up into weeks and stores them in PostgreSQL, so the console and API read cheap rows.
  */
-import { and, asc, eq, gte, inArray } from "drizzle-orm";
+import { eq, inArray } from "drizzle-orm";
 
 import { analyticsWeekly, sites } from "../../db/schema";
-import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
-import { readVisitorDays } from "./read-visitor-days";
 import type { VisitorDay } from "./read-visitor-days";
+import { readVisitorDays } from "./read-visitor-days";
 import { rollupWeeks } from "./rollup-weeks";
 import { weekStartOf } from "./week-start-of";
 
@@ -134,61 +133,6 @@ async function refreshSiteTotals(db: Db, siteId: string, syncedAt: Date): Promis
     .where(eq(sites.id, siteId));
 }
 
-export type WeeklyAnalytics = {
-  weeks: {
-    weekStart: string;
-    visitors: number;
-    pageviews: number;
-    sessions: number;
-    avgSessionDuration: number;
-    bounceRate: number;
-    syncedAt: string;
-  }[];
-  summary: {
-    visitors: number | null;
-    pageviews: number | null;
-    sessions: number | null;
-    avgSessionDuration: number | null;
-    bounceRate: number | null;
-    syncedAt: string | null;
-  };
-};
-
-const num = (v: string | null): number | null => (v == null ? null : Number(v));
-
-/** The last `weeks` weeks (oldest first) plus the site's totals. */
-export async function weeklyAnalytics(
-  db: Db,
-  site: Site,
-  weeks: number,
-  now = Date.now(),
-): Promise<WeeklyAnalytics> {
-  const from = weekStartOf(Date.parse(`${weekStartOf(now)}T00:00:00Z`) - (weeks - 1) * 7 * DAY);
-  const rows = await db
-    .select()
-    .from(analyticsWeekly)
-    .where(and(eq(analyticsWeekly.siteId, site.id), gte(analyticsWeekly.weekStart, from)))
-    .orderBy(asc(analyticsWeekly.weekStart));
-  return {
-    weeks: rows.map((row) => ({
-      weekStart: row.weekStart,
-      visitors: row.visitors,
-      pageviews: row.pageviews,
-      sessions: row.sessions,
-      avgSessionDuration: Number(row.avgSessionDuration),
-      bounceRate: Number(row.bounceRate),
-      syncedAt: row.syncedAt.toISOString(),
-    })),
-    summary: {
-      visitors: site.analyticsVisitors,
-      pageviews: site.analyticsPageviews,
-      sessions: site.analyticsSessions,
-      avgSessionDuration: num(site.analyticsAvgSessionDuration),
-      bounceRate: num(site.analyticsBounceRate),
-      syncedAt: site.analyticsSyncedAt ? site.analyticsSyncedAt.toISOString() : null,
-    },
-  };
-}
-
-export { weekStartOf } from "./week-start-of";
 export { rollupWeeks } from "./rollup-weeks";
+export { weekStartOf } from "./week-start-of";
+export { weeklyAnalytics, type WeeklyAnalytics } from "./weekly-analytics";

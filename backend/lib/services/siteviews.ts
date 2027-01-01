@@ -114,13 +114,26 @@ export const SiteSchema = z
   })
   .openapi("Site");
 
+function siteAnalytics(site: Site): z.infer<typeof SiteSchema>["analytics"] {
+  return {
+    visitors: site.analyticsVisitors,
+    pageviews: site.analyticsPageviews,
+    sessions: site.analyticsSessions,
+    avgSessionDuration: site.analyticsAvgSessionDuration,
+    bounceRate: site.analyticsBounceRate,
+    syncedAt: site.analyticsSyncedAt?.toISOString() ?? null,
+  };
+}
 /** Serialize site settings, addresses and version details. */
 export function siteView(
   env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">,
   site: Site,
-  currentVersion?: Version | null,
-  workspace?: string | null,
-) {
+
+  {
+    currentVersion,
+    workspace,
+  }: { currentVersion?: Version | null | undefined; workspace?: string | null | undefined } = {},
+): z.infer<typeof SiteSchema> {
   const url = viewerUrl(env, site, workspace);
   return {
     id: site.id,
@@ -147,14 +160,7 @@ export function siteView(
     sandbox: site.sandbox,
     headEnabled: site.headEnabled,
     bodyEnabled: site.bodyEnabled,
-    analytics: {
-      visitors: site.analyticsVisitors,
-      pageviews: site.analyticsPageviews,
-      sessions: site.analyticsSessions,
-      avgSessionDuration: site.analyticsAvgSessionDuration,
-      bounceRate: site.analyticsBounceRate,
-      syncedAt: site.analyticsSyncedAt?.toISOString() ?? null,
-    },
+    analytics: siteAnalytics(site),
     ...(currentVersion === undefined
       ? {}
       : {

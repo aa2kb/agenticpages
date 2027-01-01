@@ -94,7 +94,11 @@ function registerUpdateWorkspace(api: OpenAPIHono<AppEnv>): void {
     if (confirmSubdomain !== undefined && body.workspaceSubdomain === undefined) {
       throw badRequest("Include workspaceSubdomain when confirming");
     }
-    const ws = await updateAddress(db, c.env, access.workspace, body, confirmSubdomain);
+    const ws = await updateAddress(db, c.env, {
+      current: access.workspace,
+      changes: body,
+      confirmSubdomain,
+    });
     // Access rules changed: everyone viewing the workspace's pages on their own host signs in again.
     if (body.clientAccess !== undefined || body.domainSharing !== undefined) {
       await db

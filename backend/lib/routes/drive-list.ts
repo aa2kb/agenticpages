@@ -138,7 +138,7 @@ export function registerDrives(api: OpenAPIHono<AppEnv>): void {
     const { ws, id } = c.req.valid("param");
     const access = await resolveWorkspace(c, ws);
     const user = c.get("user");
-    if (await joinDrive(c.get("db"), access.workspace, user, id)) {
+    if (await joinDrive(c.get("db"), access.workspace, { user, id })) {
       await logActivity(c.get("db"), access.workspace.id, {
         actorEmail: user.email,
         action: "joined a drive",

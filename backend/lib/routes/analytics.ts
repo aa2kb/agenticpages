@@ -61,7 +61,7 @@ const weeklyOp = defineOp({
 export function registerAnalytics(api: OpenAPIHono<AppEnv>): void {
   api.openapi(weeklyOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
-    const data = await weeklyAnalytics(c.get("db"), site, c.req.valid("query").weeks);
+    const data = await weeklyAnalytics(c.get("db"), site, { weeks: c.req.valid("query").weeks });
     return c.json({ enabled: site.analyticsEnabled, ...data }, 200);
   });
 }

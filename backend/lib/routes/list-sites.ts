@@ -36,7 +36,9 @@ function registerListSites(api: OpenAPIHono<AppEnv>): void {
       .offset((page - 1) * limit);
     return c.json(
       {
-        sites: rows.map(({ site, label }) => siteView(c.env, site, undefined, label)),
+        sites: rows.map(({ site, label }) =>
+          siteView(c.env, site, { currentVersion: undefined, workspace: label }),
+        ),
         page: pageMeta(totalCount, page, limit),
       },
       200,

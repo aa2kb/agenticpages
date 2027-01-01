@@ -46,17 +46,15 @@ function registerUpdateSite(api: OpenAPIHono<AppEnv>): void {
         siteOwner: site.ownerId,
       });
     }
-    const row = await updateAddress(c.get("db"), c.env, site, set);
+    const row = await updateAddress(c.get("db"), c.env, { current: site, changes: set });
     if (body.folderId !== undefined) await logMove(c, site);
     return c.json(
       {
         site: {
-          ...siteView(
-            c.env,
-            row,
-            await currentVersion(c.get("db"), row),
-            workspace?.workspaceSubdomain,
-          ),
+          ...siteView(c.env, row, {
+            currentVersion: await currentVersion(c.get("db"), row),
+            workspace: workspace?.workspaceSubdomain,
+          }),
           ...workspaceAddress(c.env, row, workspace),
           role,
         },

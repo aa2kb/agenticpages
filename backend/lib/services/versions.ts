@@ -1,20 +1,26 @@
 import { desc, eq, sql } from "drizzle-orm";
 
-import { versions } from "../../db/schema";
 import type { Site, Version } from "../../db/schema";
+import { versions } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { conflict } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 import { getVersion } from "./get-version";
 import { recalcTotals } from "./recalc-totals";
 
+function draftBase(source: Version | undefined, site: Site): number | null {
+  return source && source.version === site.activeVersion ? source.version : null;
+}
 /** Creates the next numbered version. Unless `empty`, it starts with the files and default page of the newest version. */
 export async function createVersion(
   db: Db,
   site: Site,
-  createdBy: string,
-  empty: boolean,
-  baseVersion?: number,
+
+  {
+    createdBy,
+    empty,
+    baseVersion,
+  }: { createdBy: string; empty: boolean; baseVersion?: number | undefined },
 ): Promise<Version> {
   const [last] = await db
     .select()
@@ -22,11 +28,11 @@ export async function createVersion(
     .where(eq(versions.siteId, site.id))
     .orderBy(desc(versions.version))
     .limit(1);
-  const source = empty
-    ? null
-    : baseVersion === undefined
-      ? last
-      : await getVersion(db, site.id, baseVersion);
+
+  let source: Version | undefined;
+  if (!empty) {
+    source = baseVersion === undefined ? last : await getVersion(db, site.id, baseVersion);
+  }
   const id = newId("vr");
   const [created] = await db
     .insert(versions)
@@ -36,7 +42,7 @@ export async function createVersion(
       version: (last?.version ?? -1) + 1,
       createdBy,
       defaultPage: source?.defaultPage ?? null,
-      draftBase: source && source.version === site.activeVersion ? source.version : null,
+      draftBase: draftBase(source, site),
     })
     .onConflictDoNothing()
     .returning();
@@ -52,6 +58,6 @@ export async function createVersion(
   return fresh ?? created;
 }
 
+export { ensureDefaultPage } from "./ensure-default-page";
 export { getVersion } from "./get-version";
 export { recalcTotals } from "./recalc-totals";
-export { ensureDefaultPage } from "./ensure-default-page";
