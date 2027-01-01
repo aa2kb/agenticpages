@@ -257,7 +257,7 @@ describe("read, update, delete", () => {
   it("lets other routes answer fixed paths under /api/sites/", async () => {
     const { h, owner } = await setup();
     const res = await h.call("GET", "/api/sites/available-domains", { key: owner.key });
-    expect(res.data?.error?.message).not.toBe("No such site");
+    expect(res.status).toBe(200);
   });
 });
 

@@ -6,7 +6,6 @@ import type { PageQuery } from "../helpers/schemas";
 import {
   MAX_DOMAINS_PER_SITE,
   addDomain,
-  availableDomains,
   domainView,
   listSiteDomains,
   removeDomain,
@@ -14,6 +13,7 @@ import {
 } from "../services/domains";
 import { requireSiteAccess } from "../services/sites";
 import type { AppEnv } from "../types";
+import { availableOp } from "./register-available-domains";
 
 const DnsRecordSchema = z
   .object({ type: z.enum(["CNAME", "TXT"]), name: z.string(), value: z.string() })
@@ -52,18 +52,6 @@ const DomainListSchema = z
 
 const siteParam = z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") });
 
-const availableOp = defineOp({
-  method: "get",
-  path: "/api/sites/available-domains",
-  operationId: "listAvailableDomains",
-  summary: "Domains a site name can live under",
-  tags: ["Domains"],
-  access: "public",
-  cli: "domains available",
-  responses: {
-    200: jsonResponse(z.object({ domains: z.array(z.string()) }).openapi("AvailableDomains")),
-  },
-});
 const listOp = defineOp({
   method: "get",
   path: "/api/sites/{id}/domains",
@@ -142,7 +130,8 @@ const removeOp = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
-export function registerDomains(api: OpenAPIHono<AppEnv>) {
+/** Document the public lookup and register the site domain operations. */
+export function registerDomains(api: OpenAPIHono<AppEnv>): void {
   const ctx = (c: { env: AppEnv["Bindings"]; get: (k: "db") => AppEnv["Variables"]["db"] }) => ({
     env: c.env,
     db: c.get("db"),
@@ -161,7 +150,7 @@ export function registerDomains(api: OpenAPIHono<AppEnv>) {
     };
   };
 
-  api.openapi(availableOp, (c) => c.json({ domains: availableDomains(c.env) }, 200));
+  api.openAPIRegistry.registerPath(availableOp);
 
   api.openapi(listOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");

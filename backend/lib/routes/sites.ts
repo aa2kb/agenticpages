@@ -509,10 +509,10 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
     ),
   );
 
-  api.openapi(getSite, async (c, next) => {
+  api.openapi(getSite, async (c) => {
     const id = c.req.valid("param").id;
-    // Other modules own fixed paths like /api/sites/available-domains; let them answer.
-    if (!id.startsWith("st_")) return (await next()) as never;
+    // Fixed paths are registered first. Other non-site paths keep the endpoint 404.
+    if (!id.startsWith("st_")) throw notFound("No such endpoint");
     const { site, workspace, role } = await requirePage(c, id, "view");
     // Keep this on the detail read. Match the live version only, including the
     // index.html fallback used by serveContent. Never expose a file listing.
