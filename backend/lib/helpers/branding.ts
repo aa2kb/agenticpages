@@ -14,14 +14,16 @@ function validLogo(value: string) {
   switch (parts[1]) {
     case "png": {
       return (
-        data.startsWith("\x89PNG\r\n\x1A\n\x00\x00\x00\x0DIHDR") &&
+        data.startsWith("\u0089PNG\r\n\u001A\n\u0000\u0000\u0000\u000DIHDR") &&
         data.includes("IDAT") &&
-        data.endsWith("IEND\xAEB\x60\x82")
+        data.endsWith("IEND\u00AEB\u0060\u0082")
       );
     }
     case "jpeg": {
       return (
-        data.startsWith("\xFF\xD8\xFF") && data.includes("\xFF\xDA") && data.endsWith("\xFF\xD9")
+        data.startsWith("\u00FF\u00D8\u00FF") &&
+        data.includes("\u00FF\u00DA") &&
+        data.endsWith("\u00FF\u00D9")
       );
     }
     case "webp": {

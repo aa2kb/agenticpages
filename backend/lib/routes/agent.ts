@@ -7,16 +7,18 @@ import type { Context } from "hono";
 import { cors } from "hono/cors";
 
 import { COMPOSITE_TOOLS } from "../agent/composite";
+import { createCatalogReader } from "../agent/create-catalog-reader";
 import { buildInstallScript, CLI_ASSETS } from "../agent/install";
 import type { CliAsset } from "../agent/install";
 import { buildLlmsFull, buildLlmsTxt } from "../agent/llms";
 import { ERR, handleMessage, MCP_MAX_BODY_BYTES, MCP_PROTOCOLS } from "../agent/mcp";
 import type { McpContext, RpcResponse } from "../agent/mcp";
 import { buildSkill } from "../agent/skill";
-import { toolsFromOpenApi } from "../agent/tools";
 import type { ApiCall, Tool } from "../agent/tools";
 import { urlsFromEnv } from "../agent/urls";
-import { defineOp, jsonResponse, OPERATIONS, z } from "../helpers/openapi";
+import { listOperations } from "../helpers/list-operations";
+import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import { readExecutionContext } from "../helpers/read-execution-context";
 import { message as readOnlyMessage, paused, retry } from "../helpers/read-only";
 import type { AppEnv } from "../types";
 
@@ -148,14 +150,6 @@ const mcpPost = defineOp({
 
 // ---- helpers ----
 
-const executionCtx = (c: Ctx): Parameters<OpenAPIHono<AppEnv>["fetch"]>[2] => {
-  try {
-    return c.executionCtx;
-  } catch {
-    return undefined;
-  }
-};
-
 const textHeaders = (type: string) => ({
   "content-type": `${type}; charset=utf-8`,
   "cache-control": SHORT_CACHE,
@@ -196,38 +190,10 @@ function makeCall(api: OpenAPIHono<AppEnv>, c: Ctx, key: string): ApiCall {
         body: method === "GET" || method === "HEAD" ? null : (payload ?? null),
       }),
       c.env,
-      executionCtx(c),
+      readExecutionContext(c),
     );
     return { status: res.status, data: await parseBody(res) };
   };
-}
-
-type OpenApiDocument = Parameters<typeof toolsFromOpenApi>[0] & Parameters<typeof buildLlmsFull>[1];
-type Catalog = { doc: OpenApiDocument; tools: Tool[] };
-const catalogs = new WeakMap<object, Promise<Catalog>>();
-
-/** The OpenAPI document and the MCP tools made from it. Built once per Worker instance. */
-function catalog(api: OpenAPIHono<AppEnv>, c: Ctx): Promise<Catalog> {
-  let cached = catalogs.get(api);
-  if (!cached) {
-    cached = (async () => {
-      const res = await api.fetch(
-        new Request(new URL("/api/openapi.json", c.env.APP_URL)),
-        c.env,
-        executionCtx(c),
-      );
-      if (!res.ok) throw new Error(`openapi.json answered ${res.status}`);
-      const doc = (await res.json()) as OpenApiDocument;
-      const mine = new Set(COMPOSITE_TOOLS.map((t) => t.name));
-      return {
-        doc,
-        tools: [...COMPOSITE_TOOLS, ...toolsFromOpenApi(doc).filter((t) => !mine.has(t.name))],
-      };
-    })();
-    cached.catch(() => catalogs.delete(api));
-    catalogs.set(api, cached);
-  }
-  return cached;
 }
 
 /** The file from the static assets, or null when this deployment has none (a missing file may come back as an HTML page). */
@@ -262,24 +228,24 @@ const rpcFailure = (code: number, message: string): RpcResponse => ({
 });
 const MCP_HEADERS = { "cache-control": "no-store" };
 
+const MCP_CORS: Parameters<typeof cors>[0] = {
+  origin: "*",
+  allowHeaders: [
+    "authorization",
+    "x-api-key",
+    "content-type",
+    "accept",
+    "mcp-protocol-version",
+    "mcp-session-id",
+  ],
+  allowMethods: ["POST", "GET", "DELETE", "OPTIONS"],
+  exposeHeaders: ["WWW-Authenticate"],
+  maxAge: 86_400,
+};
+
 export function registerAgent(api: OpenAPIHono<AppEnv>) {
-  api.use(
-    "/mcp",
-    cors({
-      origin: "*",
-      allowHeaders: [
-        "authorization",
-        "x-api-key",
-        "content-type",
-        "accept",
-        "mcp-protocol-version",
-        "mcp-session-id",
-      ],
-      allowMethods: ["POST", "GET", "DELETE", "OPTIONS"],
-      exposeHeaders: ["WWW-Authenticate"],
-      maxAge: 86_400,
-    }),
-  );
+  const readCatalog = createCatalogReader(api);
+  api.use("/mcp", cors(MCP_CORS));
 
   const text = (handler: (c: Ctx) => Promise<string> | string, type: string) => async (c: Ctx) =>
     new Response(await handler(c), { headers: textHeaders(type) });
@@ -288,7 +254,8 @@ export function registerAgent(api: OpenAPIHono<AppEnv>) {
   api.openapi(
     llmsFull,
     text(
-      async (c) => buildLlmsFull(urlsFromEnv(c.env), (await catalog(api, c)).doc, OPERATIONS),
+      async (c) =>
+        buildLlmsFull(urlsFromEnv(c.env), (await readCatalog(c)).doc, listOperations(api)),
       "text/plain",
     ) as never,
   );
@@ -396,7 +363,7 @@ export function registerAgent(api: OpenAPIHono<AppEnv>) {
 
     let tools: Tool[];
     try {
-      tools = (await catalog(api, c)).tools;
+      tools = (await readCatalog(c)).tools;
     } catch (error) {
       console.error("mcp catalog failed", error);
       tools = COMPOSITE_TOOLS;

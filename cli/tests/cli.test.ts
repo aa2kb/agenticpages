@@ -2,91 +2,42 @@
  * The CLI against the real API, in process: every request (API calls and presigned uploads) goes through
  * the Worker's own entry point, so these tests cover the same routes, permissions and storage as production.
  */
-import { mkdir, mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
+import { mkdtemp, readFile, stat, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-import { beforeEach, describe, expect, it, vi } from "vitest";
+import { describe, expect, it as base, vi } from "vitest";
 
-import { handleRequest } from "../../backend/lib/handle";
 import { applyEvent } from "../../backend/lib/services/clerk-sync";
 import { addDomain, fetchHost, makeServeHarness } from "../../backend/tests/support/testkit";
-import type { ServeHarness } from "../../backend/tests/support/testkit";
 import { runCli } from "../src/run";
 import type { Io } from "../src/types";
-
-const API = "https://app.agenticpages.test";
+import { createBanEvent } from "./support/create-ban-event";
+import { createBrokenUpload } from "./support/create-broken-upload";
+import { createDatedFetch, createServerFetch, createTestIo } from "./support/create-test-io";
+import { writeSiteFolder } from "./support/write-site-folder";
 
 type Run = { code: number; stdout: string; stderr: string; json: () => any };
+type RunOptions = { key?: string; io?: Partial<Io>; env?: Record<string, string> };
+type RunCommand = (argv: string[], options?: RunOptions) => Promise<Run>;
 
-let h: ServeHarness;
-let home: string;
-
-/** Every request goes to the Worker's entry point, in process. */
-const serverFetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
-  const req = new Request(input, init);
-  const ctx = { waitUntil() {}, passThroughOnException() {} };
-  const res = await handleRequest(req, h.env, ctx);
-  return res ?? new Response("not handled", { status: 404 });
-}) as typeof fetch;
-
-function makeIo(
-  extra: Partial<Io> = {},
-  env: Record<string, string> = {},
-): Io & { out: string[]; err: string[] } {
-  const out: string[] = [];
-  const err: string[] = [];
-  const fetchImpl = serverFetch;
-  return {
-    env: { AGENTICPAGES_API_URL: API, ...env },
-    stdout: (t) => void out.push(t),
-    stderr: (t) => void err.push(t),
-    fetch: fetchImpl,
-    cwd: home,
-    home,
-    stdinTTY: false,
-    stdoutTTY: false,
-    stderrTTY: false,
-    now: () => Date.now(),
-    nodeVersion: "22.0.0",
-    sleep: async () => {},
-    openUrl: async () => {},
-    confirm: async () => false,
-    readStdin: async () => "",
-    hostname: "test-mac",
-    ...extra,
-    out,
-    err,
+/** Every test gets its own server, home folder and CLI. */
+const it = base.extend("app", async () => {
+  const server = makeServeHarness();
+  const home = await mkdtemp(join(tmpdir(), "ap-home-"));
+  const serverFetch = createServerFetch(server);
+  const makeIo = (extra?: Partial<Io>) => createTestIo({ home, serverFetch }, extra);
+  const cli: RunCommand = async (argv, { key, io, env } = {}) => {
+    const testIo = makeIo({ ...io, env: { ...(key && { AGENTICPAGES_API_KEY: key }), ...env } });
+    const code = await runCli(argv, testIo);
+    const stdout = testIo.out.join("");
+    return { code, stdout, stderr: testIo.err.join(""), json: () => JSON.parse(stdout) };
   };
-}
-
-async function cli(
-  argv: string[],
-  opts: { key?: string; io?: Partial<Io>; env?: Record<string, string> } = {},
-): Promise<Run> {
-  const env = { ...(opts.key ? { AGENTICPAGES_API_KEY: opts.key } : {}), ...opts.env };
-  const io = makeIo(opts.io, env);
-  const code = await runCli(argv, io);
-  const stdout = io.out.join("");
-  return { code, stdout, stderr: io.err.join(""), json: () => JSON.parse(stdout) };
-}
-
-async function folder(files: Record<string, string>) {
-  const dir = await mkdtemp(join(tmpdir(), "ap-site-"));
-  for (const [p, body] of Object.entries(files)) {
-    await mkdir(join(dir, p, ".."), { recursive: true });
-    await writeFile(join(dir, p), body);
-  }
-  return dir;
-}
-
-beforeEach(async () => {
-  h = makeServeHarness();
-  home = await mkdtemp(join(tmpdir(), "ap-home-"));
+  return { server, home, serverFetch, makeIo, cli };
 });
 
 describe("help, version and usage", () => {
-  it("prints help and the version without a key", async () => {
+  it("prints help and the version without a key", async ({ app: { cli } }) => {
     const help = await cli([]);
     expect(help.code).toBe(0);
     expect(help.stdout).toContain("publish");
@@ -97,7 +48,7 @@ describe("help, version and usage", () => {
     expect(cmd.stdout).toContain("Examples");
   });
 
-  it("exits 2 on usage errors", async () => {
+  it("exits 2 on usage errors", async ({ app: { cli } }) => {
     expect((await cli(["nope"])).code).toBe(2);
     expect((await cli(["sites"])).code).toBe(2);
     const missing = await cli(["sites", "get"], { key: "ap_x" });
@@ -108,14 +59,16 @@ describe("help, version and usage", () => {
   });
 });
 
-it("publishes and resolves the correct page under a shared workspace origin", async () => {
-  h.env.WORKSPACE_VIEWER = "1";
-  const auth = await h.user();
+it("publishes and resolves the correct page under a shared workspace origin", async ({
+  app: { server, cli },
+}) => {
+  server.env.WORKSPACE_VIEWER = "1";
+  const auth = await server.user();
   await cli(
     ["workspaces", "update", "--subdomain", "sprinklr", "--confirm-subdomain", "sprinklr"],
     auth,
   );
-  const dir = await folder({ "index.html": "Example" });
+  const dir = await writeSiteFolder({ "index.html": "Example" });
   const root = "https://sprinklr.agenticpages.test/table";
   const published = await cli(["publish", dir, "--site", "table", "--activate", "--json"], auth);
   expect(published.json().url).toBe(root);
@@ -137,9 +90,11 @@ it("publishes and resolves the correct page under a shared workspace origin", as
 });
 
 describe("permissions", () => {
-  it("lets admins list and read other Personal Drives without granting writes", async () => {
-    const owner = await h.user("pat@example.com");
-    const member = await h.user("kim@example.com");
+  it("lets admins list and read other Personal Drives without granting writes", async ({
+    app: { server, cli },
+  }) => {
+    const owner = await server.user("pat@example.com");
+    const member = await server.user("kim@example.com");
     const ws = (await cli(["workspaces", "create", "Team", "--json"], owner)).json().workspace.id;
     const target = ["--workspace", ws, "--json"];
     expect((await cli(["members", "invite", member.user.email, ...target], owner)).code).toBe(0);
@@ -155,16 +110,16 @@ describe("permissions", () => {
     expect(
       (await cli(["pages", "list", "--folder", site.folderId, ...target], owner)).json().pages,
     ).toMatchObject([{ id: site.id, role: "view" }]);
-    const dir = await folder({ "index.html": "<p>Members only draft</p>" });
+    const dir = await writeSiteFolder({ "index.html": "<p>Members only draft</p>" });
     expect((await cli(["publish", dir, "--site", site.id], member)).code).toBe(0);
     expect((await cli(["publish", dir, "--site", site.id], owner)).code).not.toBe(0);
     const view = (await cli(["pages", "open", site.subdomain, "--json"], owner)).json();
     expect(view).toMatchObject({ access: "allow", role: "view" });
     const url = new URL(view.frameUrl);
-    const frame = await fetchHost(h, url.hostname, url.pathname + url.search);
+    const frame = await fetchHost(server, url.hostname, url.pathname + url.search);
     expect(frame.status).toBe(302);
     const cookie = frame.headers.get("set-cookie")?.split(";")[0] ?? "";
-    expect((await fetchHost(h, url.hostname, "/", { headers: { cookie } })).text).toContain(
+    expect((await fetchHost(server, url.hostname, "/", { headers: { cookie } })).text).toContain(
       "Members only draft",
     );
     for (const args of [
@@ -175,8 +130,8 @@ describe("permissions", () => {
     }
   });
 
-  it("reports Personal Drive protections from the API", async () => {
-    const { key } = await h.user();
+  it("reports Personal Drive protections from the API", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     const [drive] = (await cli(["drives", "list", "--json"], { key })).json().drives;
     expect(drive).toMatchObject({ personal: true, primary: true, name: "Personal Drive" });
     for (const args of [
@@ -194,21 +149,23 @@ describe("permissions", () => {
     expect(created.json().site.folderId).toBe(drive.id);
   });
 
-  it("fails clearly without a key", async () => {
+  it("fails clearly without a key", async ({ app: { cli } }) => {
     const r = await cli(["whoami"]);
     expect(r.code).toBe(3);
     expect(r.stderr).toMatch(/error: .+ \(unauthorized\)/);
     expect(r.stderr).toContain("agenticpages login");
   });
 
-  it("fails clearly with a revoked or wrong key", async () => {
+  it("fails clearly with a revoked or wrong key", async ({ app: { cli } }) => {
     const r = await cli(["sites", "list"], { key: "ap_not_a_real_key" });
     expect(r.code).toBe(3);
     expect(r.stderr).toContain("(unauthorized)");
   });
 
-  it("changes workspace and site labels independently without changing the original lookup", async () => {
-    const { key } = await h.user();
+  it("changes workspace and site labels independently without changing the original lookup", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
     const made = (await cli(["sites", "create", "Handbook", "--json"], { key })).json();
     const ws = await cli(
       ["workspaces", "update", "--subdomain", "acme", "--confirm-subdomain", "acme", "--json"],
@@ -225,9 +182,9 @@ describe("permissions", () => {
     ).toBe("guides");
   });
 
-  it("does not show another user's site", async () => {
-    const a = await h.user();
-    const b = await h.user();
+  it("does not show another user's site", async ({ app: { server, cli } }) => {
+    const a = await server.user();
+    const b = await server.user();
     const made = (
       await cli(["sites", "create", "Mine", "--subdomain", "mine", "--json"], { key: a.key })
     ).json();
@@ -239,20 +196,22 @@ describe("permissions", () => {
     expect(json.json().error.status).toBe(404);
   });
 
-  it("refuses admin commands for normal users", async () => {
-    const { key } = await h.user();
+  it("refuses admin commands for normal users", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     const r = await cli(["users", "list"], { key });
     expect(r.code).toBe(3);
     expect(r.stderr).toContain("Not allowed:");
     expect(r.stderr).toContain("admin");
-    const admin = await h.user("admin@example.com");
+    const admin = await server.user("admin@example.com");
     const ok = await cli(["users", "list", "--json"], { key: admin.key });
     expect(ok.code).toBe(0);
     expect(ok.json().users.length).toBeGreaterThan(0);
   });
 
-  it("asks for --yes before destructive commands when there is no terminal", async () => {
-    const { key } = await h.user();
+  it("asks for --yes before destructive commands when there is no terminal", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
     const made = (await cli(["sites", "create", "Throwaway", "--json"], { key })).json();
     const r = await cli(["sites", "delete", made.site.id], { key });
     expect(r.code).toBe(2);
@@ -267,8 +226,10 @@ describe("permissions", () => {
 });
 
 describe("account", () => {
-  it("logs in with a key, saves it with mode 0600 and logs out", async () => {
-    const { key, user } = await h.user();
+  it("logs in with a key, saves it with mode 0600 and logs out", async ({
+    app: { server, home, cli },
+  }) => {
+    const { key, user } = await server.user();
     const r = await cli(["login", "--key", key]);
     expect(r.code).toBe(0);
     expect(r.stdout + r.stderr).not.toContain(key);
@@ -280,14 +241,16 @@ describe("account", () => {
     expect((await cli(["whoami"])).code).toBe(3);
   });
 
-  it("rejects a key that does not work, without saving it", async () => {
+  it("rejects a key that does not work, without saving it", async ({ app: { home, cli } }) => {
     const r = await cli(["login", "--key", "ap_wrong"]);
     expect(r.code).toBe(3);
     await expect(stat(join(home, ".config", "agenticpages", "credentials.json"))).rejects.toThrow();
   });
 
-  it("logs in with the device flow approved from another CLI", async () => {
-    const { key, user } = await h.user();
+  it("logs in with the device flow approved from another CLI", async ({
+    app: { server, makeIo, cli },
+  }) => {
+    const { key, user } = await server.user();
     let approved = false;
     const errLines: string[] = [];
     const io = makeIo({
@@ -307,22 +270,14 @@ describe("account", () => {
     expect(io.out.join("") + errLines.join("")).toContain(user.email);
     expect((await cli(["whoami", "--json"])).json().user.email).toBe(user.email);
     expect((await cli(["connect", "list", "--json"], { key })).json().connections).toHaveLength(1);
-    h.env.CLERK_SECRET_KEY = "fixture";
+    server.env.CLERK_SECRET_KEY = "fixture";
     const clerk = vi.spyOn(globalThis, "fetch").mockRejectedValue(new Error("Clerk offline"));
     try {
       expect((await cli(["whoami"])).code).toBe(0);
-      const ban = {
-        id: user.clerkId,
-        updated_at: Date.now(),
-        primary_email_address_id: "main",
-        email_addresses: [{ id: "main", email_address: user.email }],
-        first_name: null,
-        last_name: null,
-        image_url: null,
-        banned: true,
-        locked: false,
-      };
-      expect(await applyEvent(h.db, h.env, "user.updated", ban, ban.updated_at)).toBe("applied");
+      const ban = createBanEvent(user);
+      expect(await applyEvent(server.db, server.env, "user.updated", ban, ban.updated_at)).toBe(
+        "applied",
+      );
       expect((await cli(["whoami"])).code).toBe(3);
       expect(clerk).not.toHaveBeenCalled();
     } finally {
@@ -330,20 +285,20 @@ describe("account", () => {
     }
   });
 
-  it("reports health with status", async () => {
+  it("reports health with status", async ({ app: { cli } }) => {
     const r = await cli(["status", "--json"]);
     expect(r.code).toBe(0);
     expect(r.json().status).toBe("ok");
   });
 
-  it("prints the agent skill", async () => {
+  it("prints the agent skill", async ({ app: { cli } }) => {
     const r = await cli(["skill"]);
     expect(r.code).toBe(0);
     expect(r.stdout).toContain("agenticpages");
   });
 
-  it("creates, lists and revokes keys", async () => {
-    const { key } = await h.user();
+  it("creates, lists and revokes keys", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     const made = (await cli(["keys", "create", "ci", "--json"], { key })).json();
     expect(made.key ?? made.secret ?? made.apiKey).toBeTruthy();
     const list = (await cli(["keys", "list", "--json"], { key })).json();
@@ -353,8 +308,10 @@ describe("account", () => {
   });
 });
 
-it("confirms workspace changes and reads versioned bytes without overwriting local files", async () => {
-  const auth = await h.user();
+it("confirms workspace changes and reads versioned bytes without overwriting local files", async ({
+  app: { server, home, cli },
+}) => {
+  const auth = await server.user();
   const rename = ["workspaces", "update", "--subdomain", "my-team"];
   const rejected = await cli(rename, auth);
   expect(rejected.code).toBe(2);
@@ -393,15 +350,17 @@ it("confirms workspace changes and reads versioned bytes without overwriting loc
     (
       await cli(
         ["files", "preview", site, "0", "logo.png", "--output", "private.png"],
-        await h.user(),
+        await server.user(),
       )
     ).code,
   ).toBe(4);
 });
 
 describe("page invitations", () => {
-  it("changes comments independently, parses pasted emails, and enforces manager access", async () => {
-    const { key } = await h.user();
+  it("changes comments independently, parses pasted emails, and enforces manager access", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
     const site = (
       await cli(["sites", "create", "Invites", "--access", "private", "--json"], { key })
     ).json().site;
@@ -417,7 +376,7 @@ describe("page invitations", () => {
       "view",
       "--json",
     ];
-    expect((await cli(args, { key: (await h.user()).key })).code).not.toBe(0);
+    expect((await cli(args, { key: (await server.user()).key })).code).not.toBe(0);
     const sent = (await cli(args, { key })).json();
     expect(sent.results).toHaveLength(3);
     expect(sent.results[0]).toMatchObject({
@@ -429,8 +388,8 @@ describe("page invitations", () => {
 });
 
 describe("sites, versions and files", () => {
-  it("runs the step-by-step flow and serves the result", async () => {
-    const { key } = await h.user();
+  it("runs the step-by-step flow and serves the result", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     const created = await cli(
       ["sites", "create", "Docs", "--subdomain", "handbook", "--access", "public", "--json"],
       { key },
@@ -453,7 +412,7 @@ describe("sites, versions and files", () => {
     expect(
       (await cli(["versions", "create", "handbook", "--json"], { key })).json().version.version,
     ).toBe(1);
-    const dir = await folder({ "index.html": "<h1>v1</h1>", "about.html": "about" });
+    const dir = await writeSiteFolder({ "index.html": "<h1>v1</h1>", "about.html": "about" });
     const up = await cli(
       [
         "files",
@@ -476,10 +435,10 @@ describe("sites, versions and files", () => {
     ).toBe(0);
     expect((await cli(["versions", "activate", "handbook", "1"], { key })).code).toBe(0);
 
-    const page = await fetchHost(h, "handbook.agenticpages.test", "/");
+    const page = await fetchHost(server, "handbook.agenticpages.test", "/");
     expect(page.status).toBe(200);
     expect(page.text).toContain("about");
-    await addDomain(h, siteId, "docs.example.org");
+    await addDomain(server, siteId, "docs.example.org");
     expect((await cli(["sites", "get", "handbook", "--quiet"], { key })).stdout.trim()).toBe(
       "https://docs.example.org",
     );
@@ -515,18 +474,20 @@ describe("sites, versions and files", () => {
       (await cli(["files", "delete", "handbook", "1", "index.html", "--yes"], { key })).code,
     ).toBe(0);
     expect((await cli(["sites", "access", "handbook", "private"], { key })).code).toBe(0);
-    expect((await fetchHost(h, "handbook.agenticpages.test", "/")).status).not.toBe(200);
+    expect((await fetchHost(server, "handbook.agenticpages.test", "/")).status).not.toBe(200);
   });
 
-  it("publishes a folder in one step, reuses unchanged files and rolls back", async () => {
-    const { key } = await h.user();
+  it("publishes a folder in one step, reuses unchanged files and rolls back", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
     const files: Record<string, string> = {
       "index.html": "<html><head></head><body>first</body></html>",
       ".env": "SECRET=1",
       "node_modules/x/index.js": "x",
     };
     for (let i = 0; i < 120; i++) files[`assets/file-${i}.txt`] = `file ${i}`;
-    const dir = await folder(files);
+    const dir = await writeSiteFolder(files);
 
     const first = await cli(
       ["publish", dir, "--subdomain", "launch", "--access", "public", "--json"],
@@ -544,13 +505,13 @@ describe("sites, versions and files", () => {
     });
     expect(r1.url).toContain("launch.agenticpages.test");
 
-    const site = await fetchHost(h, "launch.agenticpages.test", "/");
+    const site = await fetchHost(server, "launch.agenticpages.test", "/");
     expect(site.status).toBe(200);
     expect(site.text).toContain("first");
-    expect((await fetchHost(h, "launch.agenticpages.test", "/assets/file-119.txt")).text).toBe(
+    expect((await fetchHost(server, "launch.agenticpages.test", "/assets/file-119.txt")).text).toBe(
       "file 119",
     );
-    expect((await fetchHost(h, "launch.agenticpages.test", "/.env")).status).toBe(404);
+    expect((await fetchHost(server, "launch.agenticpages.test", "/.env")).status).toBe(404);
 
     await writeFile(join(dir, "index.html"), "<html><head></head><body>second</body></html>");
     const second = await cli(["publish", dir, "--site", "launch", "--json"], { key });
@@ -561,11 +522,11 @@ describe("sites, versions and files", () => {
       uploaded: 1,
       reused: 120,
     });
-    expect((await fetchHost(h, "launch.agenticpages.test", "/")).text).toContain("second");
+    expect((await fetchHost(server, "launch.agenticpages.test", "/")).text).toContain("second");
 
     const back = await cli(["versions", "rollback", "launch", "--json"], { key });
     expect(back.code).toBe(0);
-    expect((await fetchHost(h, "launch.agenticpages.test", "/")).text).toContain("first");
+    expect((await fetchHost(server, "launch.agenticpages.test", "/")).text).toContain("first");
 
     const versions = (await cli(["versions", "list", "launch", "--json"], { key })).json();
     expect(versions.activeVersion).toBe(1);
@@ -575,24 +536,30 @@ describe("sites, versions and files", () => {
     expect(none.code).toBe(1);
     expect(none.stderr).toContain("(no_earlier_version)");
   });
+});
 
-  it("publishes without activating and stops another user from publishing to the site", async () => {
-    const a = await h.user();
-    const b = await h.user();
-    const dir = await folder({ "index.html": "hi" });
+describe("publishing a folder", () => {
+  it("publishes without activating and stops another user from publishing to the site", async ({
+    app: { server, cli },
+  }) => {
+    const a = await server.user();
+    const b = await server.user();
+    const dir = await writeSiteFolder({ "index.html": "hi" });
     const r = (
       await cli(["publish", dir, "--subdomain", "quiet", "--no-activate", "--json"], { key: a.key })
     ).json();
     expect(r.activated).toBe(false);
-    expect((await fetchHost(h, "quiet.agenticpages.test", "/")).status).not.toBe(200);
+    expect((await fetchHost(server, "quiet.agenticpages.test", "/")).status).not.toBe(200);
     const denied = await cli(["publish", dir, "--site", r.site.id], { key: b.key });
     expect(denied.code).toBe(4);
     expect(denied.stderr).toMatch(/No such site/);
   });
 
-  it("creates the site from --site the first time, then updates it, and never creates from an id", async () => {
-    const { key } = await h.user();
-    const dir = await folder({ "index.html": "<p>one</p>" });
+  it("creates the site from --site the first time, then updates it, and never creates from an id", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
+    const dir = await writeSiteFolder({ "index.html": "<p>one</p>" });
     const first = (await cli(["publish", dir, "--site", "my-site", "--json"], { key })).json();
     expect(first).toMatchObject({
       created: true,
@@ -612,15 +579,17 @@ describe("sites, versions and files", () => {
       (await cli(["publish", dir, "--site", "my-site", "--subdomain", "x-y-z"], { key })).code,
     ).toBe(2);
     // Someone else's address is not taken over.
-    const other = await h.user();
+    const other = await server.user();
     const taken = await cli(["publish", dir, "--site", "my-site"], { key: other.key });
     expect(taken.code).toBe(1);
     expect(taken.stderr).toContain("(name_taken)");
   });
 
-  it("updates your site when --name or --subdomain is run again, but never someone else's", async () => {
-    const { key } = await h.user();
-    const dir = await folder({ "index.html": "<p>one</p>" });
+  it("updates your site when --name or --subdomain is run again, but never someone else's", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
+    const dir = await writeSiteFolder({ "index.html": "<p>one</p>" });
     const first = (await cli(["publish", dir, "--name", "again-site", "--json"], { key })).json();
     expect(first).toMatchObject({ created: true, version: { version: 1 } });
     const again = (await cli(["publish", dir, "--name", "again-site", "--json"], { key })).json();
@@ -639,14 +608,14 @@ describe("sites, versions and files", () => {
       )
     ).json();
     expect(sub.site.id).toBe(first.site.id);
-    const other = await h.user();
+    const other = await server.user();
     const taken = await cli(["publish", dir, "--name", "again-site"], { key: other.key });
     expect(taken.code).toBe(1);
     expect(taken.stderr).toContain("(name_taken)");
   });
 
-  it("prints human tables by default and JSON with --json", async () => {
-    const { key } = await h.user();
+  it("prints human tables by default and JSON with --json", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     await cli(["sites", "create", "Table", "--subdomain", "table"], { key });
     const human = await cli(["sites", "list"], { key });
     expect(human.stdout).toMatch(/^ID\s+/m);
@@ -657,8 +626,8 @@ describe("sites, versions and files", () => {
 });
 
 describe("domains and analytics", () => {
-  it("lists domains and reads analytics", async () => {
-    const { key } = await h.user();
+  it("lists domains and reads analytics", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     await cli(["sites", "create", "Dom", "--subdomain", "dom"], { key });
     expect((await cli(["analytics", "weekly", "dom", "--json"], { key })).code).toBe(0);
     expect((await cli(["domains", "available", "--json"], { key })).code).toBe(0);
@@ -669,8 +638,8 @@ describe("domains and analytics", () => {
 });
 
 describe("scripting: --quiet, confirmations and exit codes", () => {
-  it("prints only the essential value with --quiet", async () => {
-    const { key } = await h.user();
+  it("prints only the essential value with --quiet", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     const made = await cli(["sites", "create", "Quiet", "--subdomain", "quiet-one", "--quiet"], {
       key,
     });
@@ -688,17 +657,19 @@ describe("scripting: --quiet, confirmations and exit codes", () => {
       (await cli(["sites", "get", "quiet-one", "--json", "--quiet"], { key })).json().site.name,
     ).toBe("Renamed");
 
-    const dir = await folder({ "index.html": "<p>q</p>" });
+    const dir = await writeSiteFolder({ "index.html": "<p>q</p>" });
     const pub = await cli(["publish", dir, "--site", "quiet-three", "--quiet"], { key });
     expect(pub.code).toBe(0);
     expect(pub.stdout.trim()).toMatch(/^https?:\/\/quiet-three\.agenticpages\.test/);
     expect(pub.stderr).toBe("");
   });
 
-  it("never asks on a pipe: every destructive command needs --yes", async () => {
-    const { key } = await h.user();
+  it("never asks on a pipe: every destructive command needs --yes", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
     await cli(["sites", "create", "Conf", "--subdomain", "conf"], { key });
-    const dir = await folder({ "index.html": "x" });
+    const dir = await writeSiteFolder({ "index.html": "x" });
     await cli(["publish", dir, "--site", "conf"], { key });
     const asked: string[] = [];
     for (const argv of [
@@ -723,8 +694,10 @@ describe("scripting: --quiet, confirmations and exit codes", () => {
     expect(ok.code).toBe(0);
   });
 
-  it("uses exit 3 for auth, 4 for not found, 1 for other errors and 0 for success", async () => {
-    const { key } = await h.user();
+  it("uses exit 3 for auth, 4 for not found, 1 for other errors and 0 for success", async ({
+    app: { server, cli },
+  }) => {
+    const { key } = await server.user();
     expect((await cli(["sites", "list"])).code).toBe(3);
     expect((await cli(["sites", "get", "st_doesnotexist0000"], { key })).code).toBe(4);
     expect((await cli(["sites", "get", "no-such-site"], { key })).code).toBe(4);
@@ -738,9 +711,9 @@ describe("scripting: --quiet, confirmations and exit codes", () => {
 });
 
 describe("publish: dry run, ignore file, progress and safe reruns", () => {
-  it("shows what would change without changing anything", async () => {
-    const { key } = await h.user();
-    const dir = await folder({ "index.html": "<p>1</p>", "a.css": "a{}" });
+  it("shows what would change without changing anything", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
+    const dir = await writeSiteFolder({ "index.html": "<p>1</p>", "a.css": "a{}" });
     const planned = await cli(["publish", dir, "--site", "dry", "--dry-run", "--json"], { key });
     expect(planned.code).toBe(0);
     expect(planned.json()).toMatchObject({
@@ -771,7 +744,7 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
     ).toEqual({ "a.css": "unchanged", "index.html": "changed", "new.txt": "new" });
     const versions = (await cli(["versions", "list", "dry", "--json"], { key })).json();
     expect(versions.versions.map((v: { version: number }) => v.version)).toEqual([1, 0]);
-    expect((await fetchHost(h, "dry.agenticpages.test", "/")).text).toContain("1");
+    expect((await fetchHost(server, "dry.agenticpages.test", "/")).text).toContain("1");
 
     const human = await cli(["publish", dir, "--site", "dry", "--dry-run"], { key });
     expect(human.stdout).toContain("Dry run: nothing was changed.");
@@ -792,9 +765,9 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
     ).toBe(2);
   });
 
-  it("leaves out what .agenticpagesignore lists", async () => {
-    const { key } = await h.user();
-    const dir = await folder({
+  it("leaves out what .agenticpagesignore lists", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
+    const dir = await writeSiteFolder({
       ".agenticpagesignore": "# build leftovers\n*.log\n!keep.log\ndrafts/\n/secret.txt\n",
       "index.html": "hi",
       "debug.log": "x",
@@ -812,16 +785,16 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
       .files.map((f: { path: string }) => f.path)
       .sort();
     expect(paths).toEqual(["docs/secret.txt", "index.html", "keep.log"]);
-    expect((await fetchHost(h, "ignored.agenticpages.test", "/.agenticpagesignore")).status).toBe(
-      404,
-    );
+    expect(
+      (await fetchHost(server, "ignored.agenticpages.test", "/.agenticpagesignore")).status,
+    ).toBe(404);
   });
 
-  it("draws a progress line only when stderr is a terminal", async () => {
-    const { key } = await h.user();
+  it("draws a progress line only when stderr is a terminal", async ({ app: { server, cli } }) => {
+    const { key } = await server.user();
     const files: Record<string, string> = {};
     for (let i = 0; i < 10; i++) files[`f${i}.txt`] = `f${i}`;
-    const dir = await folder(files);
+    const dir = await writeSiteFolder(files);
     const piped = await cli(["publish", dir, "--site", "piped"], { key });
     expect(piped.stderr).not.toContain("\r");
     const tty = await cli(["publish", dir, "--site", "tty-one"], { key, io: { stderrTTY: true } });
@@ -834,35 +807,24 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
     expect(quiet.stderr).toBe("");
   });
 
-  it("drains the queue after an early failure and reuses the successful files on rerun", async () => {
-    const { key } = await h.user();
+  it("drains the queue after an early failure and reuses the successful files on rerun", async ({
+    app: { server, serverFetch, cli },
+  }) => {
+    const { key } = await server.user();
     const files: Record<string, string> = { "index.html": "<p>home</p>" };
     for (let i = 0; i < 16; i++) files[`z${i}.txt`] = `z${i}`;
     files["app.js"] = "the one that fails";
-    const dir = await folder(files);
-    let puts = 0;
-    const flaky = (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = String(input instanceof Request ? input.url : input);
-      if ((init?.method ?? "GET") === "PUT" && url.includes("/files/")) {
-        puts++;
-        if (url.includes("app.js")) {
-          return new Response(
-            JSON.stringify({ error: { code: "bad_request", message: "broken" } }),
-            { status: 400, headers: { "content-type": "application/json" } },
-          );
-        }
-      }
-      return serverFetch(input, init);
-    }) as typeof fetch;
+    const dir = await writeSiteFolder(files);
+    const broken = createBrokenUpload(serverFetch, "app.js");
     const first = await cli(["publish", dir, "--subdomain", "rerun", "--access", "public"], {
       key,
-      io: { fetch: flaky },
+      io: { fetch: broken.fetch },
     });
     expect(first.code).toBe(1);
     expect(first.stderr).toContain("Uploading app.js failed");
     expect(first.stderr).toMatch(/--site st_/);
-    expect(puts).toBe(18);
-    expect((await fetchHost(h, "rerun.agenticpages.test", "/")).status).not.toBe(200);
+    expect(broken.uploads).toHaveLength(18);
+    expect((await fetchHost(server, "rerun.agenticpages.test", "/")).status).not.toBe(200);
 
     const again = await cli(["publish", dir, "--site", "rerun", "--json"], { key });
     expect(again.code).toBe(0);
@@ -873,14 +835,20 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
       reused: 17,
       activated: true,
     });
-    expect((await fetchHost(h, "rerun.agenticpages.test", "/app.js")).text).toBe(
+    expect((await fetchHost(server, "rerun.agenticpages.test", "/app.js")).text).toBe(
       "the one that fails",
     );
   });
 
-  it("retries app.js three times without resending successful files or publishing early", async () => {
-    const { key } = await h.user();
-    const dir = await folder({ "app.js": "app()", "index.html": "home", "site.css": "body{}" });
+  it("retries app.js three times without resending successful files or publishing early", async ({
+    app: { server, serverFetch, cli },
+  }) => {
+    const { key } = await server.user();
+    const dir = await writeSiteFolder({
+      "app.js": "app()",
+      "index.html": "home",
+      "site.css": "body{}",
+    });
     let attempts = 0;
     let otherPuts = 0;
     let activatedAt = 0;
@@ -906,8 +874,10 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
     });
   });
 
-  it("retries rate-limited requests, waiting as long as Retry-After says", async () => {
-    const { key } = await h.user();
+  it("retries rate-limited requests, waiting as long as Retry-After says", async ({
+    app: { server, serverFetch, cli },
+  }) => {
+    const { key } = await server.user();
     const waits: number[] = [];
     let limited = 0;
     const busy = (async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -931,18 +901,12 @@ describe("publish: dry run, ignore file, progress and safe reruns", () => {
 });
 
 describe("doctor and completion", () => {
-  /** Adds the Date header a real server sends, `offsetMs` away from the CLI's clock. */
-  const dated = (offsetMs: number) =>
-    (async (input: RequestInfo | URL, init?: RequestInit) => {
-      const res = await serverFetch(input, init);
-      const headers = new Headers(res.headers);
-      headers.set("date", new Date(Date.now() + offsetMs).toUTCString());
-      return new Response(res.body, { status: res.status, headers });
-    }) as typeof fetch;
-
-  it("passes on a good setup", async () => {
-    const { key, user } = await h.user();
-    const r = await cli(["doctor", "--json"], { key, io: { fetch: dated(0) } });
+  it("passes on a good setup", async ({ app: { server, serverFetch, cli } }) => {
+    const { key, user } = await server.user();
+    const r = await cli(["doctor", "--json"], {
+      key,
+      io: { fetch: createDatedFetch(serverFetch, 0) },
+    });
     expect(r.code).toBe(0);
     const d = r.json();
     expect(d.ok).toBe(true);
@@ -953,10 +917,12 @@ describe("doctor and completion", () => {
     expect(JSON.stringify(d)).not.toContain(key);
   });
 
-  it("fails on an old Node.js, a rejected key or a wrong clock, and prints one JSON document", async () => {
+  it("fails on an old Node.js, a rejected key or a wrong clock, and prints one JSON document", async ({
+    app: { serverFetch, cli },
+  }) => {
     const r = await cli(["doctor", "--json"], {
       key: "ap_not_a_real_key",
-      io: { fetch: dated(-10 * 60_000), nodeVersion: "18.19.0" },
+      io: { fetch: createDatedFetch(serverFetch, -10 * 60_000), nodeVersion: "18.19.0" },
     });
     expect(r.code).toBe(1);
     const d = r.json();
@@ -965,18 +931,20 @@ describe("doctor and completion", () => {
       d.checks.map((c: { name: string; status: string }) => [c.name, c.status]),
     );
     expect(status).toMatchObject({ node: "fail", api: "ok", clock: "fail", key: "fail" });
-    const warn = (await cli(["doctor", "--json"], { io: { fetch: dated(60_000) } })).json();
+    const warn = (
+      await cli(["doctor", "--json"], { io: { fetch: createDatedFetch(serverFetch, 60_000) } })
+    ).json();
     expect(warn.checks.find((c: { name: string }) => c.name === "clock").status).toBe("warn");
     expect(warn.checks.find((c: { name: string }) => c.name === "key")).toMatchObject({
       status: "warn",
       detail: "Not signed in",
     });
-    const human = await cli(["doctor"], { io: { fetch: dated(0) } });
+    const human = await cli(["doctor"], { io: { fetch: createDatedFetch(serverFetch, 0) } });
     expect(human.code).toBe(0);
     expect(human.stdout).toContain("agenticpages login");
   });
 
-  it("prints completion scripts and rejects unknown shells", async () => {
+  it("prints completion scripts and rejects unknown shells", async ({ app: { cli } }) => {
     for (const shell of ["bash", "zsh", "fish"]) {
       const r = await cli(["completion", shell]);
       expect(r.code, shell).toBe(0);
@@ -989,19 +957,21 @@ describe("doctor and completion", () => {
   });
 });
 
-it("shows dashboard and page devices and paginates visitor activity with the same permissions as the API", async () => {
-  const { key } = await h.user();
-  const other = await h.user();
-  const ws = (await h.call("POST", "/api/workspaces", { key, json: { name: "Studio" } })).data
+it("shows dashboard and page devices and paginates visitor activity with the same permissions as the API", async ({
+  app: { server, cli },
+}) => {
+  const { key } = await server.user();
+  const other = await server.user();
+  const ws = (await server.call("POST", "/api/workspaces", { key, json: { name: "Studio" } })).data
     .workspace;
   const site = (
-    await h.call("POST", "/api/sites", {
+    await server.call("POST", "/api/sites", {
       key,
       json: { name: "Proposal", workspaceId: ws.id, accessLevel: "private" },
     })
   ).data.site;
   const email = "reader+studio@example.org";
-  await h.call("POST", `/api/sites/${site.id}/shares/send`, {
+  await server.call("POST", `/api/sites/${site.id}/shares/send`, {
     key,
     json: { emails: [email] },
   });
@@ -1039,11 +1009,16 @@ it("shows dashboard and page devices and paginates visitor activity with the sam
   }
 });
 
-it("gets only the requested site statistics and keeps editor permissions", async () => {
-  const { key } = await h.user();
-  const other = await h.user();
+it("gets only the requested site statistics and keeps editor permissions", async ({
+  app: { server, cli },
+}) => {
+  const { key } = await server.user();
+  const other = await server.user();
   const site = (
-    await h.call("POST", "/api/sites", { key, json: { name: "Reports", accessLevel: "private" } })
+    await server.call("POST", "/api/sites", {
+      key,
+      json: { name: "Reports", accessLevel: "private" },
+    })
   ).data.site;
   const command = ["sites", "stats", site.id];
   const stats = (...args: string[]) => cli([...command, ...args], { key });

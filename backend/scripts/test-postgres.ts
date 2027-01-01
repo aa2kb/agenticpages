@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 // Run on the PostgreSQL binaries installed on the runner. No container or shared database.
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs";
+import { existsSync, mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
@@ -18,7 +18,6 @@ const data = join(root, "data");
 const ctl = (...args: string[]) =>
   execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", "-t", "15", ...args]);
 const url = `postgresql://ap_test@127.0.0.1:${port}/postgres`;
-let started = false;
 try {
   execFileSync(join(bin, "initdb"), [
     "-D",
@@ -36,7 +35,6 @@ try {
     join(root, "postgres.log"),
     "start",
   );
-  started = true;
   const client = new Client({ connectionString: url });
   await client.connect();
   try {
@@ -140,6 +138,7 @@ try {
   );
   process.exitCode = result.status ?? 1;
 } finally {
-  if (started) ctl("-m", "fast", "stop");
+  // The server writes this file when it starts and removes it when it stops.
+  if (existsSync(join(data, "postmaster.pid"))) ctl("-m", "fast", "stop");
   rmSync(root, { recursive: true, force: true });
 }

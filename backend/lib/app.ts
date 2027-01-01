@@ -12,7 +12,9 @@ import { createDb } from "./helpers/db";
 import { HttpError, codeForStatus } from "./helpers/errors";
 import type { ErrorDetail } from "./helpers/errors";
 import { randomId } from "./helpers/ids";
-import { OPERATIONS, defineOp, jsonResponse, z } from "./helpers/openapi";
+import { listAllowedMethods } from "./helpers/list-allowed-methods";
+import { listOperations } from "./helpers/list-operations";
+import { defineOp, jsonResponse, z } from "./helpers/openapi";
 import { enrichOpenApi } from "./helpers/openapi-doc";
 import { GLOBAL_LIMIT_PER_MINUTE, limitRequest } from "./helpers/ratelimit";
 import { maintenance, paused, safeMethod } from "./helpers/read-only";
@@ -49,22 +51,6 @@ export const apiError = (
     ...(extra.requestId ? { requestId: extra.requestId } : {}),
   },
 });
-
-/** Methods each documented path answers, for 405 and `Allow`. */
-function allowedMethods(path: string): string[] {
-  const methods = new Set<string>();
-  for (const op of [...OPERATIONS, { method: "get", path: "/api/openapi.json" }]) {
-    const re = new RegExp(
-      `^${op.path
-        .replaceAll(/[.*+?^$()|[\]\\]/g, String.raw`\$&`)
-        .replace(/\\?\{path\\?\}$/, ".+")
-        .replaceAll(/\\?\{[^}]+\\?\}/g, "[^/]+")}$`,
-    );
-    if (re.test(path)) methods.add(op.method.toUpperCase());
-  }
-  if (methods.has("GET")) methods.add("HEAD");
-  return [...methods];
-}
 
 const healthOp = defineOp({
   method: "get",
@@ -201,7 +187,7 @@ export function createApi() {
   // that a path does not exist rather than being told to sign in. The OpenAPI document is public anyway.
   api.use("/api/*", async (c, next) => {
     if (c.req.method === "OPTIONS") return next();
-    const allow = allowedMethods(c.req.path);
+    const allow = listAllowedMethods(listOperations(api), c.req.path);
     if (allow.length === 0) return c.json(apiError("not_found", "No such endpoint"), 404);
     if (!allow.includes(c.req.method)) {
       return c.json(
@@ -297,7 +283,7 @@ export function createApi() {
 
   api.notFound((c) => {
     if (!c.req.path.startsWith("/api/")) return c.body(null, 404, { [FALLTHROUGH_HEADER]: "1" });
-    const allow = allowedMethods(c.req.path);
+    const allow = listAllowedMethods(listOperations(api), c.req.path);
     if (allow.length > 0 && !allow.includes(c.req.method)) {
       return c.json(
         apiError(

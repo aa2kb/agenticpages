@@ -17,7 +17,7 @@ export function isHiddenEntry(path: string): boolean {
 }
 
 /** Folders that are never part of a site. */
-const SKIPPED_DIRS = new Set(["node_modules", ".git", "__MACOSX"]);
+const SKIPPED_DIRS: ReadonlySet<string> = new Set(["node_modules", ".git", "__MACOSX"]);
 
 export type LocalFile = { path: string; abs: string; size: number };
 

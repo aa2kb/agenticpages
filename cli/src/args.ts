@@ -41,7 +41,9 @@ export const GLOBAL_FLAGS: FlagSpec[] = [
 export type Parsed = { positionals: string[]; flags: Record<string, FlagValue> };
 
 /** Global flags that take a separate value (`--api-url X`). */
-const VALUE_GLOBALS = new Set(GLOBAL_FLAGS.filter((f) => f.type !== "boolean").map((f) => f.name));
+const VALUE_GLOBALS: ReadonlySet<string> = new Set(
+  GLOBAL_FLAGS.filter((f) => f.type !== "boolean").map((f) => f.name),
+);
 
 const isFlagToken = (t: string) => t.startsWith("-") && t !== "-" && !/^-\d/.test(t);
 

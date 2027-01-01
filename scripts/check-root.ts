@@ -33,7 +33,7 @@ export const ALLOWED = [
 ];
 
 /** Root items a tool needs where they are, each with the reason (none yet). */
-export const ALLOWED_EXCEPTIONS: Record<string, string> = {};
+export const ALLOWED_EXCEPTIONS: Readonly<Record<string, string>> = {};
 
 export function rootItems(files: string[]): string[] {
   return [...new Set(files.map((file) => file.replace(/\/.*/, "")))].sort();

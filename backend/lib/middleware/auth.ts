@@ -123,7 +123,7 @@ export function assertSameOrigin(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
   }
 }
 
-const SAFE = new Set(["GET", "HEAD", "OPTIONS"]);
+const SAFE: ReadonlySet<string> = new Set(["GET", "HEAD", "OPTIONS"]);
 
 /** Reads who is calling. Runs for every /api request; sets `user` when the caller is known. */
 export const authenticate: MiddlewareHandler<AppEnv> = async (c, next) => {

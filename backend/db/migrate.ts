@@ -73,7 +73,7 @@ export async function migrate(client: Client, snapshot?: string): Promise<number
   }
 }
 
-const ALLOWED_OPTIONS = new Set(["sslmode", "sslrootcert", "sslnegotiation"]);
+const ALLOWED_OPTIONS: ReadonlySet<string> = new Set(["sslmode", "sslrootcert", "sslnegotiation"]);
 
 /** TLS with a verified certificate, each option given once and nothing else. */
 function isVerifiedTls(options: URLSearchParams): boolean {

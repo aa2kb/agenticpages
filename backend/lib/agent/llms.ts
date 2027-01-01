@@ -91,11 +91,12 @@ type OpenApiOperation = {
   "x-cli"?: string;
 };
 export type OperationSummary = { operationId: string; cli: string | null; noCli: string | null };
+type Operations = readonly OperationSummary[];
 
 const METHODS = ["get", "post", "put", "patch", "delete"];
 
 /** `/llms-full.txt`: the OpenAPI document as plain text, one block per operation, with the matching CLI command. */
-export function buildLlmsFull(urls: Urls, doc: OpenApiDoc, ops: OperationSummary[]): string {
+export function buildLlmsFull(urls: Urls, doc: OpenApiDoc, ops: Operations): string {
   const { publicUrl } = urls;
   const byId = new Map(ops.map((o) => [o.operationId, o]));
   const groups = new Map<string, string[]>();

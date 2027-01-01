@@ -17,7 +17,7 @@ import {
 } from "../db/schema";
 import { createApi, MAX_JSON_BODY_BYTES } from "../lib/app";
 import { sha256Hex } from "../lib/helpers/hash";
-import { OPERATIONS } from "../lib/helpers/openapi";
+import { listOperations } from "../lib/helpers/list-operations";
 import { MAX_PATH_DEPTH, normalizePath } from "../lib/helpers/paths";
 import { GLOBAL_LIMIT_PER_MINUTE } from "../lib/helpers/ratelimit";
 import { IDEMPOTENT_OPERATIONS } from "../lib/middleware/idempotency";
@@ -25,7 +25,7 @@ import { MAX_SHARES_PER_SITE } from "../lib/routes/shares";
 import { makeHarness } from "./support/helpers";
 import type { Harness } from "./support/helpers";
 
-createApi();
+const OPERATIONS = listOperations(createApi());
 const API_OPS = OPERATIONS.filter((o) => o.path.startsWith("/api/"));
 
 type Doc = {

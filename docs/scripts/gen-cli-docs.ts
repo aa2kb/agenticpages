@@ -23,11 +23,10 @@ const END = "<!-- cli-parity:end -->";
 // The backend uses extensionless imports, which plain Node can't load: bundle the entry in memory with esbuild.
 const entry = `
   import { createApi } from "./lib/app";
-  import { OPERATIONS } from "./lib/helpers/openapi";
+  import { listOperations } from "./lib/helpers/list-operations";
   import { renderReference, renderParityTable } from "../cli/src/reference";
-  createApi();
   export const pages = renderReference();
-  export const table = renderParityTable(OPERATIONS);
+  export const table = renderParityTable(listOperations(createApi()));
 `;
 const built = await build({
   stdin: { contents: entry, resolveDir: backendDir, loader: "ts" },
@@ -47,27 +46,33 @@ const { pages, table } = (await import(
   `data:text/javascript;base64,${Buffer.from(built.outputFiles[0]!.text).toString("base64")}`
 )) as { pages: Record<string, string>; table: string };
 
-const stale: string[] = [];
-function put(file: string, content: string) {
+/** Writes a file that is out of date, or only names it with --check. */
+function put(file: string, content: string): readonly string[] {
   const current = existsSync(file) ? readFileSync(file, "utf8") : null;
-  if (current === content) return;
-  if (check) stale.push(relative(coreDir, file));
-  else writeFileSync(file, content);
+  if (current === content) return [];
+  if (check) return [relative(coreDir, file)];
+  writeFileSync(file, content);
+  return [];
 }
 
 if (!check) mkdirSync(mdxDir, { recursive: true });
-for (const [name, content] of Object.entries(pages)) put(join(mdxDir, name), content);
+const stalePages = Object.entries(pages).flatMap(([name, content]) =>
+  put(join(mdxDir, name), content),
+);
 
 // The endpoint table goes between the markers of the feature doc, when the doc and its markers exist.
 const doc = existsSync(featureDoc) ? readFileSync(featureDoc, "utf8") : "";
 const a = doc.indexOf(START);
 const b = doc.indexOf(END);
-if (a !== -1 && b > a) {
-  put(featureDoc, `${doc.slice(0, a + START.length)}\n\n${table}\n\n${doc.slice(b)}`);
-} else if (existsSync(featureDoc)) {
+const hasMarkers = a !== -1 && b > a;
+const staleTable = hasMarkers
+  ? put(featureDoc, `${doc.slice(0, a + START.length)}\n\n${table}\n\n${doc.slice(b)}`)
+  : [];
+if (!hasMarkers && existsSync(featureDoc)) {
   console.warn(`Skipped ${relative(coreDir, featureDoc)}: it has no ${START} ... ${END} markers.`);
 }
 
+const stale = [...stalePages, ...staleTable];
 if (stale.length > 0) {
   console.error(`Out of date, run pnpm gen:cli-docs:\n  ${stale.join("\n  ")}`);
   process.exit(1);

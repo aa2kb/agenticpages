@@ -823,7 +823,7 @@ async function folderMemberRows(db: Db, folderId: string) {
   }));
 }
 
-const pageKinds = new Set(["page", "presentation", "website", "app"]);
+const pageKinds: ReadonlySet<string> = new Set(["page", "presentation", "website", "app"]);
 const byName = <T extends { name: string }>(a: T, b: T) =>
   a.name.localeCompare(b.name, undefined, { sensitivity: "base" });
 const byRecent = <T extends { updatedAt: string }>(a: T, b: T) =>

@@ -9,7 +9,7 @@ import { COMPOSITE_TOOLS } from "../../lib/agent/composite";
 import { buildInstallScript } from "../../lib/agent/install";
 import { buildSkill } from "../../lib/agent/skill";
 import type { ApiRequest, ApiResult } from "../../lib/agent/tools";
-import { OPERATIONS } from "../../lib/helpers/openapi";
+import { listOperations } from "../../lib/helpers/list-operations";
 import { makeHarness } from "../support/helpers";
 
 const APEX = "agenticpages.test";
@@ -72,7 +72,7 @@ describe("llms.txt", () => {
     expect(text).toContain("sites create");
     expect(text).toContain("GET /api/sites/{id}");
     // Every user operation is in there.
-    for (const op of OPERATIONS.filter((o) => o.access === "user")) {
+    for (const op of listOperations(h.api).filter((o) => o.access === "user")) {
       expect(text).toContain(`${op.method.toUpperCase()} ${op.path}`);
     }
   });

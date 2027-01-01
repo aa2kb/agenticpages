@@ -68,7 +68,7 @@ const Settings = z.object({
 
 const DOMAIN_RE = /^(?=.{4,253}$)([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.)+[a-z]{2,63}$/;
 /** Domains anyone can sign up with; a workspace can't claim them. */
-const PUBLIC_MAIL = new Set([
+const PUBLIC_MAIL: ReadonlySet<string> = new Set([
   "gmail.com",
   "googlemail.com",
   "outlook.com",

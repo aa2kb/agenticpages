@@ -31,7 +31,7 @@ export type Tool = {
 };
 
 /** Operations that must stay with a person or a browser: secrets, approvals, sign-in, system hooks. */
-export const NOT_AS_TOOLS = new Set([
+export const NOT_AS_TOOLS: ReadonlySet<string> = new Set([
   "previewFile", // Binary attachment. The JSON bridge would decode file bytes as text.
   "createApiKey",
   "createApp",

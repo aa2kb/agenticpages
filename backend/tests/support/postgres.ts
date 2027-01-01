@@ -2,7 +2,7 @@ import { resolve } from "node:path";
 
 import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool } from "pg";
-import { afterEach } from "vitest";
+import { onTestFinished } from "vitest";
 
 const ddl = readMigrationFiles({
   migrationsFolder: resolve(import.meta.dirname, "../../db/postgres"),
@@ -10,12 +10,6 @@ const ddl = readMigrationFiles({
   .flatMap((m) => m.sql)
   .join("\n")
   .replaceAll('"public".', "");
-const cleanup = new Set<() => Promise<void>>();
-afterEach(async () => {
-  const tasks = Array.from(cleanup);
-  cleanup.clear();
-  await Promise.all(tasks.map((dispose) => dispose()));
-});
 
 /** A fresh schema per harness. Tests use the same driver, constraints and triggers as the Worker. */
 export function createTestPool() {
@@ -39,7 +33,7 @@ export function createTestPool() {
     },
   });
   const query = pool.query.bind(pool);
-  cleanup.add(async () => {
+  onTestFinished(async () => {
     try {
       if (ready) await query(`DROP SCHEMA ${name} CASCADE`);
     } finally {

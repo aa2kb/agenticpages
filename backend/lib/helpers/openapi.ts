@@ -6,6 +6,9 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { RouteConfig } from "@hono/zod-openapi";
 
+import { operationKey } from "./list-operations";
+import type { OperationInfo } from "./list-operations";
+
 export { z };
 
 export const ErrorBody = z
@@ -60,19 +63,6 @@ export type OpSpec<R extends RouteConfig> = R & {
   noCli?: string;
 };
 
-export type OperationInfo = {
-  operationId: string;
-  method: string;
-  path: string;
-  access: Access;
-  cli: string | null;
-  noCli: string | null;
-  summary: string;
-};
-
-/** All operations defined so far, in definition order. Filled when route modules are imported. */
-export const OPERATIONS: OperationInfo[] = [];
-
 export function defineOp<R extends RouteConfig>(
   spec: OpSpec<R>,
 ): Omit<R, "operationId"> & { operationId: string } {
@@ -80,15 +70,6 @@ export function defineOp<R extends RouteConfig>(
   if (!cli && !noCli) {
     throw new Error(`Operation ${spec.operationId} needs a CLI command or a noCli reason`);
   }
-  OPERATIONS.push({
-    operationId: spec.operationId,
-    method: spec.method,
-    path: spec.path,
-    access,
-    cli: cli ?? null,
-    noCli: noCli ?? null,
-    summary: spec.summary ?? "",
-  });
   const responses = { ...config.responses } as Record<string, unknown>;
   if (access !== "public") {
     responses["401"] ??= errorResponse("Not signed in");
@@ -111,6 +92,15 @@ export function defineOp<R extends RouteConfig>(
     security,
     "x-access": access,
     ...(cli ? { "x-cli": cli } : {}),
+    [operationKey]: {
+      operationId: spec.operationId,
+      method: spec.method,
+      path: spec.path,
+      access,
+      cli: cli ?? null,
+      noCli: noCli ?? null,
+      summary: spec.summary ?? "",
+    } satisfies OperationInfo,
     "x-codeSamples": sample ? [{ lang: "Shell", label: "agenticpages CLI", source: sample }] : [],
   } as unknown as R) as never;
 }

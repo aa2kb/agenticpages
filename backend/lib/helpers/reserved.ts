@@ -145,7 +145,7 @@ for (const base of [
   for (let i = 1; i <= 10; i++) allocation.push(base + i);
 }
 export const RESERVED_LABELS = [...new Set([...HOST_LABELS, ...allocation])].sort();
-const reserved = new Set(RESERVED_LABELS);
+const reserved: ReadonlySet<string> = new Set(RESERVED_LABELS);
 
 const PREFIXES = ["clkmail", "clk-", "clk.", "xn--"];
 

@@ -6,14 +6,14 @@ import { describe, expect, it } from "vitest";
 
 import { COMMANDS } from "../../cli/src/commands";
 import { createApi } from "../lib/app";
-import { OPERATIONS } from "../lib/helpers/openapi";
+import { listOperations } from "../lib/helpers/list-operations";
 import { makeHarness } from "./support/helpers";
 
-// Registers every route, so OPERATIONS is complete.
-createApi();
-
-const byPath = new Map(COMMANDS.map((c) => [c.path, c]));
-const opIds = new Set(OPERATIONS.map((o) => o.operationId));
+const OPERATIONS = listOperations(createApi());
+const byPath: ReadonlyMap<string, (typeof COMMANDS)[number]> = new Map(
+  COMMANDS.map((c) => [c.path, c]),
+);
+const opIds: ReadonlySet<string> = new Set(OPERATIONS.map((o) => o.operationId));
 
 describe("API and CLI parity", () => {
   it("has operations and commands", () => {

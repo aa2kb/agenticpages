@@ -27,7 +27,9 @@ export const IDEMPOTENT_OPERATIONS: {
   { operationId: "addSiteDomain", method: "POST", pattern: /^\/api\/sites\/[^/]+\/domains$/ },
   { operationId: "createApp", method: "POST", pattern: /^\/api\/apps$/ },
 ];
-export const IDEMPOTENT_OPERATION_IDS = new Set(IDEMPOTENT_OPERATIONS.map((o) => o.operationId));
+export const IDEMPOTENT_OPERATION_IDS: ReadonlySet<string> = new Set(
+  IDEMPOTENT_OPERATIONS.map((o) => o.operationId),
+);
 
 export const idempotency: MiddlewareHandler<AppEnv> = async (c, next) => {
   const raw = c.req.header(IDEMPOTENCY_HEADER);

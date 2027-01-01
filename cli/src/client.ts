@@ -16,7 +16,7 @@ export const IDEMPOTENT_CREATES = [
 export const MAX_RETRIES = 4;
 /** A Retry-After longer than this is not waited for: the error says when to try again instead. */
 export const MAX_RETRY_AFTER_MS = 60_000;
-const SAFE_METHODS = new Set(["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]);
+const SAFE_METHODS: ReadonlySet<string> = new Set(["GET", "HEAD", "PUT", "DELETE", "OPTIONS"]);
 
 /** Milliseconds to wait from a Retry-After header (seconds or an HTTP date), or null when there is none. */
 export function parseRetryAfter(value: string | null, now: number): number | null {
