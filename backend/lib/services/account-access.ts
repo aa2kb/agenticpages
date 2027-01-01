@@ -18,7 +18,7 @@ async function statusOf(secret: string, id: string): Promise<Status> {
   try {
     const response = await fetch(`https://api.clerk.com/v1/users/${encodeURIComponent(id)}`, {
       headers: { authorization: `Bearer ${secret}` },
-      redirect: "error",
+      redirect: "manual",
       signal: AbortSignal.timeout(2500),
     });
     if (response.status !== 200 && response.status !== 404) return "unknown";

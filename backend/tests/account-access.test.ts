@@ -35,7 +35,7 @@ describe("account status after local authentication", () => {
       expect(lookup).not.toHaveBeenCalled();
       expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
       expect(lookup).toHaveBeenCalledWith("https://api.clerk.com/v1/users/" + encodeURIComponent(user.clerkId),
-        expect.objectContaining({ redirect: "error", headers: { authorization: "Bearer fixture" } }));
+        expect.objectContaining({ redirect: "manual", headers: { authorization: "Bearer fixture" } }));
       clock.mockReturnValue(start + 80_000);
       expect((await h.call("GET", "/api/me", { headers })).status).toBe(200);
       expect((await h.call("POST", "/mcp", { key: cli.secret, json: mcp })).status).toBe(200);

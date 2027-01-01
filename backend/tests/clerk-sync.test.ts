@@ -131,6 +131,15 @@ describe("Clerk signed account lifecycle", () => {
     expect(wrongHost.data.error.code).toBe("invalid_destination");
   });
 
+  it("refuses redirects without sending the provider key to another destination", async () => {
+    const h = setup();
+    const lookup = vi.fn().mockResolvedValue(Response.redirect("https://example.test/other", 307));
+    vi.stubGlobal("fetch", lookup);
+    expect(await h.send("user.created", { id: "absent" })).toBe(503);
+    expect(lookup).toHaveBeenCalledExactlyOnceWith("https://api.clerk.com/v1/users/absent", expect.objectContaining({ redirect: "manual" }));
+    expect(await h.read()).toEqual([]);
+  });
+
   it("returns 5xx for an unavailable provider or failed write, without acknowledging partial state", async () => {
     const h = setup();
     vi.stubGlobal("fetch", async () => new Response(null, { status: 429 }));

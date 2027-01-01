@@ -32,8 +32,10 @@ export function identityFrom(data: unknown): Identity {
 async function read(secret: string, path: string, individual = false) {
   try {
     const res = await fetch("https://api.clerk.com/v1/" + path, {
-      headers: { authorization: "Bearer " + secret }, signal: AbortSignal.timeout(5000), redirect: "error",
+      headers: { authorization: "Bearer " + secret }, signal: AbortSignal.timeout(5000), redirect: "manual",
     });
+    // Workers handle manual redirects without following a Location with our secret.
+    if (res.status !== 200 && !(individual && res.status === 404)) throw unavailable();
     const data = await res.json() as { errors?: {code?: string}[] };
     if (individual && res.status === 404 && Array.isArray(data.errors) && data.errors.length === 1 &&
       data.errors[0]?.code === "resource_not_found") return null;
