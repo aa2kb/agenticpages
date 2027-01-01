@@ -1301,19 +1301,6 @@
       "unicorn/no-await-expression-member": 3,
       "unicorn/no-nested-ternary": 1
     },
-    "cli/src/run.ts": {
-      "complexity runCli": 10,
-      "max-lines": 50,
-      "max-lines-per-function runCli": 59,
-      "standard/documented-exports": 4,
-      "standard/one-main-export": 4,
-      "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/strict-boolean-expressions": 5,
-      "unicorn/no-nested-ternary": 1,
-      "unicorn/prefer-single-call": 2
-    },
     "cli/src/types.ts": {
       "max-classes-per-file": 1,
       "standard/documented-exports": 1,

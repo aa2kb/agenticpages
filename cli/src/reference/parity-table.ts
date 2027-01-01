@@ -1,5 +1,5 @@
 import { COMMANDS } from "../commands";
-import { BIN } from "../run";
+import { BIN } from "../help/identity";
 import { argLabel } from "./arg-label";
 import { cell } from "./cell";
 

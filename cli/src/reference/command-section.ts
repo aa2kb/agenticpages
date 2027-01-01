@@ -1,4 +1,6 @@
-import { BIN, flagLabel, usageLine } from "../run";
+import { flagLabel } from "../help/flag-label";
+import { BIN } from "../help/identity";
+import { usageLine } from "../help/usage-line";
 import type { Command } from "../types";
 import { argLabel } from "./arg-label";
 import { cell } from "./cell";
