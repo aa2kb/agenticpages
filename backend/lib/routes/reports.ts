@@ -1,5 +1,6 @@
-import { parameters } from "../helpers/db";
 import type { OpenAPIHono } from "@hono/zod-openapi";
+
+import { parameters } from "../helpers/db";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
@@ -74,7 +75,15 @@ const report = defineOp({
   cliExample: "agenticpages analytics report --group site --days 30",
   request: { params: wsParam, query },
   responses: {
-    200: jsonResponse(z.object({ enabled: z.boolean(), days: z.number(), asOf: z.number(), items: z.array(row), nextCursor: z.string().nullable() })),
+    200: jsonResponse(
+      z.object({
+        enabled: z.boolean(),
+        days: z.number(),
+        asOf: z.number(),
+        items: z.array(row),
+        nextCursor: z.string().nullable(),
+      }),
+    ),
   },
 });
 
@@ -87,24 +96,36 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);
     const { cursor, limit, ...q } = c.req.valid("query");
     const { group: g, site, folder, visitor, session } = q;
-    const detail = visitor || session || ["visitor", "timeline", "browserId", "session", "city", "region"].includes(g);
+    const detail =
+      visitor ||
+      session ||
+      ["visitor", "timeline", "browserId", "session", "city", "region"].includes(g);
     const geo = ["city", "region"].includes(g);
-    if ((geo || g === "country") && (visitor || session)) throw badRequest("Location details are available for groups only");
+    if ((geo || g === "country") && (visitor || session)) {
+      throw badRequest("Location details are available for groups only");
+    }
     const days = Math.min(Number(q.days), detail ? 30 : 90);
     const secret = c.env.TOKEN_ENCRYPTION_KEY;
     if (!secret) throw new HttpError(503, "not_configured", "Reporting is unavailable");
     const scope = await sha256Hex(JSON.stringify([w.id, c.get("user").id, q]));
     const resume = cursor ? await verifyToken<Cursor>(secret, cursor) : null;
-    if (cursor && (!resume || resume.t !== "reports" || resume.scope !== scope)) throw badRequest("Expired or mismatched report cursor");
-    const at = resume?.at ?? Date.now(),
-      start = (Math.floor(at / 86400000) + 1 - days) * 86400000;
+    if (cursor && (!resume || resume.t !== "reports" || resume.scope !== scope)) {
+      throw badRequest("Expired or mismatched report cursor");
+    }
+    const at = resume?.at ?? Date.now();
+    const start = (Math.floor(at / 86_400_000) + 1 - days) * 86_400_000;
     const params: (number | string)[] = [at, at, at, at, at, w.id, start, at];
-    const where = ["o.workspace_id=?", "o.at>=?", "o.at<=?", "s.status='active'",
-      "NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=s.folder_id AND f.personal=1 AND f.owner_id<>?)"];
+    const where = [
+      "o.workspace_id=?",
+      "o.at>=?",
+      "o.at<=?",
+      "s.status='active'",
+      "NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=s.folder_id AND f.personal=1 AND f.owner_id<>?)",
+    ];
     params.push(c.get("user").id);
     function add(column: string, value?: string) {
       if (value) {
-        where.push(column + "=?");
+        where.push(`${column}=?`);
         params.push(value);
       }
     }
@@ -148,13 +169,12 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     const labels: Partial<typeof keys> = {
       site: "s.name",
       auth: "s.name",
-      page: "s.name||' · v'||o.version||' /'||" + path,
+      page: `s.name||' · v'||o.version||' /'||${path}`,
       version: "s.name||' · v'||o.version",
-      target: "s.name||' · v'||o.version||' /'||" + path + "||' · '||o.target",
-      timeline:
-        "s.name||CASE WHEN o.file_id IS NULL THEN '' ELSE ' /'||" +
-        path +
-        " END||' · '||CASE o.kind WHEN 'auth' THEN 'Sign-in attempt' WHEN 'click' THEN o.target ELSE 'View' END||' · '||o.browser",
+      target: `s.name||' · v'||o.version||' /'||${path}||' · '||o.target`,
+      timeline: `s.name||CASE WHEN o.file_id IS NULL THEN '' ELSE ' /'||${
+        path
+      } END||' · '||CASE o.kind WHEN 'auth' THEN 'Sign-in attempt' WHEN 'click' THEN o.target ELSE 'View' END||' · '||o.browser`,
       session: "s.name||' · '||o.browser||' · '||o.platform",
       browserId: "s.name||' · '||o.device||' · '||o.browser||' · '||o.platform",
     };
@@ -187,7 +207,17 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     const more = results.length > limit;
     if (more) results.pop();
     const last = results.at(-1);
-    const nextCursor = more && last ? await signToken(secret, { t: "reports", scope, at, rank: last.rank, key: last.key, exp: at + 900000 }) : null;
+    const nextCursor =
+      more && last
+        ? await signToken(secret, {
+            t: "reports",
+            scope,
+            at,
+            rank: last.rank,
+            key: last.key,
+            exp: at + 900_000,
+          })
+        : null;
     const items = results.map(({ rank: _rank, ...r }) => ({
       ...r,
       ...(geo ? { firstAt: start, lastAt: at, firstView: null, verifiedAt: null } : {}),
@@ -195,6 +225,9 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
       signInRate: rate(r.successes, r.attempts),
     }));
     c.header("cache-control", "private, no-store");
-    return c.json({ enabled: w.analyticsEnabled && w.detailedAnalytics, days, asOf: at, items, nextCursor }, 200);
+    return c.json(
+      { enabled: w.analyticsEnabled && w.detailedAnalytics, days, asOf: at, items, nextCursor },
+      200,
+    );
   });
 }

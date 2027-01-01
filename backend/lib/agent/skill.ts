@@ -1,4 +1,5 @@
-import { DEFAULT_URLS, type Urls } from "./urls";
+import { DEFAULT_URLS } from "./urls";
+import type { Urls } from "./urls";
 
 /**
  * The AgenticPages agent skill (`/skill.md`, `agenticpages skill`).

@@ -1,15 +1,16 @@
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { and, desc, eq, isNull, sql } from "drizzle-orm";
+
 import { apiKeys, apps } from "../../db/schema";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { badRequest, notFound } from "../helpers/errors";
-import { newId, randomSecret } from "../helpers/ids";
-import { sha256Hex } from "../helpers/hash";
-import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
-import { whileActive } from "../services/account-access";
-import { API_KEY_PREFIX } from "../middleware/auth";
-import type { Db } from "../helpers/db";
 import type { ApiKey } from "../../db/schema";
+import type { Db } from "../helpers/db";
+import { badRequest, notFound } from "../helpers/errors";
+import { sha256Hex } from "../helpers/hash";
+import { newId, randomSecret } from "../helpers/ids";
+import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
+import { API_KEY_PREFIX } from "../middleware/auth";
+import { whileActive } from "../services/account-access";
 import type { AppEnv } from "../types";
 
 export const MAX_KEYS_PER_USER = 50;
@@ -37,17 +38,36 @@ export const keyView = (k: ApiKey, appName: string | null = null) => ({
 });
 
 /** Creates a key and returns it with its secret (shown once). Adds to existing keys, never replaces them. */
-export async function issueKey(db: Db, userId: string, name: string, kind: ApiKey["kind"], appRowId: string | null = null) {
-  return whileActive(db, userId, async db => {
+export async function issueKey(
+  db: Db,
+  userId: string,
+  name: string,
+  kind: ApiKey["kind"],
+  appRowId: string | null = null,
+) {
+  return whileActive(db, userId, async (db) => {
     const [{ n } = { n: 0 }] = await db
       .select({ n: sql<number>`count(*)` })
       .from(apiKeys)
       .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)));
-    if (n >= MAX_KEYS_PER_USER) throw badRequest(`You can have up to ${MAX_KEYS_PER_USER} API keys. Revoke one first`, "key_limit");
+    if (n >= MAX_KEYS_PER_USER) {
+      throw badRequest(
+        `You can have up to ${MAX_KEYS_PER_USER} API keys. Revoke one first`,
+        "key_limit",
+      );
+    }
     const secret = `${API_KEY_PREFIX}${randomSecret(24)}`;
     const [row] = await db
       .insert(apiKeys)
-      .values({ id: newId("ak"), userId, name, keyHash: await sha256Hex(secret), keyPrefix: secret.slice(0, 11), kind, appRowId })
+      .values({
+        id: newId("ak"),
+        userId,
+        name,
+        keyHash: await sha256Hex(secret),
+        keyPrefix: secret.slice(0, 11),
+        kind,
+        appRowId,
+      })
       .returning();
     return { secret, row: row! };
   });
@@ -58,13 +78,26 @@ const create = defineOp({
   path: "/api/api-keys",
   operationId: "createApiKey",
   summary: "Create an API key",
-  description: "The key is shown once. You can have many keys; creating one never changes the others.",
+  description:
+    "The key is shown once. You can have many keys; creating one never changes the others.",
   tags: ["API keys"],
   access: "user",
   cli: "keys create",
   cliExample: 'agenticpages keys create "my laptop"',
-  request: { body: jsonBody(z.object({ name: z.string().trim().min(1).max(80).openapi({ example: "my laptop" }) })) },
-  responses: { 201: jsonResponse(z.object({ apiKey: z.string().openapi({ example: "ap_xxxxxxxxxxxxxxxx" }), key: ApiKeySchema }), "Created") },
+  request: {
+    body: jsonBody(
+      z.object({ name: z.string().trim().min(1).max(80).openapi({ example: "my laptop" }) }),
+    ),
+  },
+  responses: {
+    201: jsonResponse(
+      z.object({
+        apiKey: z.string().openapi({ example: "ap_xxxxxxxxxxxxxxxx" }),
+        key: ApiKeySchema,
+      }),
+      "Created",
+    ),
+  },
 });
 
 const list = defineOp({
@@ -117,9 +150,11 @@ export function registerKeys(api: OpenAPIHono<AppEnv>) {
       .get("db")
       .update(apiKeys)
       .set({ revokedAt: new Date() })
-      .where(and(eq(apiKeys.id, id), eq(apiKeys.userId, c.get("user").id), isNull(apiKeys.revokedAt)))
+      .where(
+        and(eq(apiKeys.id, id), eq(apiKeys.userId, c.get("user").id), isNull(apiKeys.revokedAt)),
+      )
       .returning({ id: apiKeys.id });
-    if (!res.length) throw notFound("No such API key");
+    if (res.length === 0) throw notFound("No such API key");
     return c.json({ ok: true as const }, 200);
   });
 }

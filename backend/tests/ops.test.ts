@@ -3,6 +3,7 @@
  * and every CLI command lists the operations it calls. A new endpoint without a command fails here.
  */
 import { describe, expect, it } from "vitest";
+
 import { COMMANDS } from "../../cli/src/commands";
 import { createApi } from "../lib/app";
 import { OPERATIONS } from "../lib/helpers/openapi";
@@ -26,7 +27,9 @@ describe("API and CLI parity", () => {
   });
 
   it("gives every operation with a cli value a command that calls it", () => {
-    const missing = OPERATIONS.filter((o) => o.cli).filter((o) => !byPath.get(o.cli!)?.ops.includes(o.operationId));
+    const missing = OPERATIONS.filter((o) => o.cli).filter(
+      (o) => !byPath.get(o.cli!)?.ops.includes(o.operationId),
+    );
     expect(missing.map((o) => `${o.operationId} -> ${o.cli}`)).toEqual([]);
   });
 
@@ -36,7 +39,9 @@ describe("API and CLI parity", () => {
   });
 
   it("only lists operations that exist", () => {
-    const unknown = COMMANDS.flatMap((c) => c.ops.filter((id) => !opIds.has(id)).map((id) => `${c.path}: ${id}`));
+    const unknown = COMMANDS.flatMap((c) =>
+      c.ops.filter((id) => !opIds.has(id)).map((id) => `${c.path}: ${id}`),
+    );
     expect(unknown).toEqual([]);
   });
 
@@ -49,10 +54,16 @@ describe("API and CLI parity", () => {
     for (const c of COMMANDS) {
       expect(c.summary.length, c.path).toBeGreaterThan(5);
       expect(Array.isArray(c.flags), c.path).toBe(true);
-      for (const f of c.flags) expect(f.description.length, `${c.path} --${f.name}`).toBeGreaterThan(3);
-      for (const a of c.args) expect(a.description.length, `${c.path} <${a.name}>`).toBeGreaterThan(3);
+      for (const f of c.flags) {
+        expect(f.description.length, `${c.path} --${f.name}`).toBeGreaterThan(3);
+      }
+      for (const a of c.args) {
+        expect(a.description.length, `${c.path} <${a.name}>`).toBeGreaterThan(3);
+      }
       expect(c.examples.length, c.path).toBeGreaterThan(0);
-      for (const e of c.examples) expect(e.startsWith(`agenticpages ${c.path}`), `${c.path}: ${e}`).toBe(true);
+      for (const e of c.examples) {
+        expect(e.startsWith(`agenticpages ${c.path}`), `${c.path}: ${e}`).toBe(true);
+      }
     }
   });
 
@@ -61,9 +72,15 @@ describe("API and CLI parity", () => {
     const { status, data } = await h.call("GET", "/api/openapi.json");
     expect(status).toBe(200);
     const seen = new Map<string, string>();
-    for (const item of Object.values(data.paths as Record<string, Record<string, { operationId?: string; "x-cli"?: string }>>)) {
-      for (const op of Object.values(item)) if (op?.operationId && op["x-cli"]) seen.set(op.operationId, op["x-cli"]);
+    for (const item of Object.values(
+      data.paths as Record<string, Record<string, { operationId?: string; "x-cli"?: string }>>,
+    )) {
+      for (const op of Object.values(item)) {
+        if (op?.operationId && op["x-cli"]) seen.set(op.operationId, op["x-cli"]);
+      }
     }
-    for (const o of OPERATIONS.filter((x) => x.cli)) expect(seen.get(o.operationId), o.operationId).toBe(o.cli);
+    for (const o of OPERATIONS.filter((x) => x.cli)) {
+      expect(seen.get(o.operationId), o.operationId).toBe(o.cli);
+    }
   });
 });

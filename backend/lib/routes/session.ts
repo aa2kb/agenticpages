@@ -1,16 +1,17 @@
-import { lockSubject, readClerkUser } from "../services/clerk-sync";
 import { verifyToken } from "@clerk/backend";
+import type { OpenAPIHono } from "@hono/zod-openapi";
 import { eq } from "drizzle-orm";
 import { deleteCookie, getCookie, setCookie } from "hono/cookie";
-import type { OpenAPIHono } from "@hono/zod-openapi";
+
 import { sessions } from "../../db/schema";
-import { defineOp, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { HttpError, unauthorized } from "../helpers/errors";
-import { randomSecret } from "../helpers/ids";
 import { sha256Hex } from "../helpers/hash";
+import { randomSecret } from "../helpers/ids";
+import { defineOp, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { clientIp, limitRequest } from "../helpers/ratelimit";
 import { OkSchema, UserSchema } from "../helpers/schemas";
 import { sessionCookieName } from "../middleware/auth";
+import { lockSubject, readClerkUser } from "../services/clerk-sync";
 import { upsertUser, userView } from "../services/users";
 import type { AppEnv } from "../types";
 
@@ -21,7 +22,8 @@ const exchange = defineOp({
   path: "/api/session/exchange",
   operationId: "exchangeSession",
   summary: "Sign in to the console",
-  description: "Trades a Clerk session token for the console's own host-only session cookie. Used by the sign-in page only.",
+  description:
+    "Trades a Clerk session token for the console's own host-only session cookie. Used by the sign-in page only.",
   tags: ["Account"],
   access: "public",
   noCli: "Browser sign-in. The CLI signs in with `agenticpages login` (device flow) or an API key.",
@@ -49,7 +51,8 @@ const status = defineOp({
     "Answers only whether the browser holds a valid console session on the app host, so the landing page can link straight to the console. Read-only and never cached; it does not extend the session. Only the landing page origin may read it with credentials (docs/decisions/auth-session.md).",
   tags: ["Account"],
   access: "public",
-  noCli: "Browser only, for the landing page's console link. The CLI checks its sign-in with `agenticpages whoami`.",
+  noCli:
+    "Browser only, for the landing page's console link. The CLI checks its sign-in with `agenticpages whoami`.",
   responses: { 200: jsonResponse(z.object({ signedIn: z.boolean() })) },
 });
 
@@ -62,7 +65,9 @@ const me = defineOp({
   access: "user",
   cli: "whoami",
   cliExample: "agenticpages whoami",
-  responses: { 200: jsonResponse(z.object({ user: UserSchema, via: z.enum(["session", "api_key"]) })) },
+  responses: {
+    200: jsonResponse(z.object({ user: UserSchema, via: z.enum(["session", "api_key"]) })),
+  },
 });
 
 export function registerSession(api: OpenAPIHono<AppEnv>) {
@@ -70,11 +75,18 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
     const { token } = c.req.valid("json");
     const db = c.get("db");
     await limitRequest(c, `exchange:${clientIp(c)}`, 30, 10 * 60_000);
-    if (!c.env.CLERK_SECRET_KEY) throw new HttpError(503, "auth_not_configured", "Sign-in isn't configured on this server");
-    const parties = c.env.CLERK_AUTHORIZED_PARTIES?.split(",").map((s) => s.trim()).filter(Boolean);
+    if (!c.env.CLERK_SECRET_KEY) {
+      throw new HttpError(503, "auth_not_configured", "Sign-in isn't configured on this server");
+    }
+    const parties = c.env.CLERK_AUTHORIZED_PARTIES?.split(",")
+      .map((s) => s.trim())
+      .filter(Boolean);
     let clerkId: string;
     try {
-      const payload = await verifyToken(token, { secretKey: c.env.CLERK_SECRET_KEY, ...(parties?.length ? { authorizedParties: parties } : {}) });
+      const payload = await verifyToken(token, {
+        secretKey: c.env.CLERK_SECRET_KEY,
+        ...(parties?.length ? { authorizedParties: parties } : {}),
+      });
       clerkId = payload.sub;
     } catch {
       throw unauthorized("Your sign-in expired. Sign in again");
@@ -82,14 +94,18 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
     const secret = c.env.CLERK_SECRET_KEY;
     const value = randomSecret(32);
     const id = await sha256Hex(value);
-    const user = await db.transaction(async tx => {
+    const user = await db.transaction(async (tx) => {
       await lockSubject(tx, clerkId);
       const identity = await readClerkUser(secret, clerkId);
       if (!identity) return null;
       const account = await upsertUser(tx, c.env, identity);
       // Commit an observed ban and its revocations even when sign-in fails.
       if (account.deletedAt || account.banned || identity.banned) return null;
-      await tx.insert(sessions).values({ id, userId: account.id, expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000) });
+      await tx.insert(sessions).values({
+        id,
+        userId: account.id,
+        expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
+      });
       return account;
     });
     if (!user) throw unauthorized("This account cannot sign in");
@@ -106,7 +122,12 @@ export function registerSession(api: OpenAPIHono<AppEnv>) {
   api.openapi(logout, async (c) => {
     const name = sessionCookieName(c.env.APP_URL);
     const value = getCookie(c, name);
-    if (value) await c.get("db").delete(sessions).where(eq(sessions.id, await sha256Hex(value)));
+    if (value) {
+      await c
+        .get("db")
+        .delete(sessions)
+        .where(eq(sessions.id, await sha256Hex(value)));
+    }
     deleteCookie(c, name, { path: "/", secure: c.env.APP_URL.startsWith("https:") });
     return c.json({ ok: true as const }, 200);
   });

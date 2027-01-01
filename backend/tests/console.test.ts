@@ -1,11 +1,12 @@
 import { describe, expect, it } from "vitest";
 
-import { makeEnv } from "./support/env";
 import { consoleConfig } from "../lib/console";
 import { handleRequest } from "../lib/handle";
 import type { Bindings } from "../lib/types";
+import { makeEnv } from "./support/env";
 
-const INDEX = '<!doctype html><html><head><meta name="robots" content="noindex"></head><body><div id="root"></div></body></html>';
+const INDEX =
+  '<!doctype html><html><head><meta name="robots" content="noindex"></head><body><div id="root"></div></body></html>';
 
 /** A fake static-assets binding holding a built console. */
 function fakeAssets(files: Record<string, { body: string; type: string }>) {
@@ -15,7 +16,9 @@ function fakeAssets(files: Record<string, { body: string; type: string }>) {
       const p = new URL(req.url).pathname;
       seen.push(p);
       const f = files[p];
-      return f ? new Response(f.body, { headers: { "content-type": f.type } }) : new Response("missing", { status: 404 });
+      return f
+        ? new Response(f.body, { headers: { "content-type": f.type } })
+        : new Response("missing", { status: 404 });
     },
   };
   return { fetcher: fetcher as unknown as Fetcher, seen };
@@ -29,7 +32,10 @@ const BUILT = {
 
 const ctx = { waitUntil: () => {}, passThroughOnException: () => {} };
 
-function setup(extra: Partial<Bindings> = {}, files: Record<string, { body: string; type: string }> = BUILT) {
+function setup(
+  extra: Partial<Bindings> = {},
+  files: Record<string, { body: string; type: string }> = BUILT,
+) {
   const assets = fakeAssets(files);
   const { env } = makeEnv({ ASSETS: assets.fetcher, ...extra });
   const get = (url: string, init?: RequestInit) => handleRequest(new Request(url, init), env, ctx);
@@ -73,22 +79,37 @@ describe("console on the app host", () => {
   });
 
   it("serves /config.json with public values only", async () => {
-    const { get } = setup({ CLERK_PUBLISHABLE_KEY: "pk_test_abc", CLERK_SECRET_KEY: "sk_test_secret" } as Partial<Bindings>);
+    const { get } = setup({
+      CLERK_PUBLISHABLE_KEY: "pk_test_abc",
+      CLERK_SECRET_KEY: "sk_test_secret",
+    });
     const res = await get("https://app.agenticpages.test/config.json");
     expect(res!.status).toBe(200);
     expect(res!.headers.get("cache-control")).toBe("no-store");
     const body = await res!.text();
-    expect(JSON.parse(body)).toEqual({ clerkPublishableKey: "pk_test_abc", apiUrl: expect.any(String), appUrl: expect.any(String), publicUrl: expect.any(String) });
+    expect(JSON.parse(body)).toEqual({
+      clerkPublishableKey: "pk_test_abc",
+      apiUrl: expect.any(String),
+      appUrl: expect.any(String),
+      publicUrl: expect.any(String),
+    });
     expect(body).not.toContain("sk_");
   });
 
   it("never serves a secret pasted as the publishable key", () => {
-    const { env } = makeEnv({ CLERK_PUBLISHABLE_KEY: "sk_live_oops" } as Partial<Bindings>);
+    const { env } = makeEnv({ CLERK_PUBLISHABLE_KEY: "sk_live_oops" });
     expect(consoleConfig(env).clerkPublishableKey).toBe("");
   });
 
   it("serves the logo files instead of the SPA index", async () => {
-    const { get } = setup({}, { ...BUILT, "/favicon.svg": { body: "<svg/>", type: "image/svg+xml" }, "/brand/mark.svg": { body: "<svg/>", type: "image/svg+xml" } });
+    const { get } = setup(
+      {},
+      {
+        ...BUILT,
+        "/favicon.svg": { body: "<svg/>", type: "image/svg+xml" },
+        "/brand/mark.svg": { body: "<svg/>", type: "image/svg+xml" },
+      },
+    );
     const fav = await get("https://app.agenticpages.test/favicon.svg");
     expect(fav!.status).toBe(200);
     expect(fav!.headers.get("content-type")).toBe("image/svg+xml");
@@ -125,7 +146,11 @@ describe("other hosts are unaffected", () => {
 
   it("sends removed docs pages to their section with a 301", async () => {
     const { get } = setup();
-    for (const [from, to] of [["/docs/injection", "/docs"], ["/docs/injection/", "/docs"], ["/docs/cli/injection", "/docs/cli"]]) {
+    for (const [from, to] of [
+      ["/docs/injection", "/docs"],
+      ["/docs/injection/", "/docs"],
+      ["/docs/cli/injection", "/docs/cli"],
+    ]) {
       const res = await get(`https://agenticpages.test${from}`);
       expect(res!.status, from).toBe(301);
       expect(res!.headers.get("location"), from).toBe(`https://agenticpages.test${to}`);
@@ -136,7 +161,15 @@ describe("other hosts are unaffected", () => {
   it("answers a real 404 for /app and everything under it on the apex and the app host, with no redirect", async () => {
     const { get } = setup();
     for (const base of ["https://agenticpages.test", "https://app.agenticpages.test"]) {
-      for (const path of ["/app", "/app/", "/app/sites", "/app/dashboard", "/app/pages/abc/files?tab=1", "/app/sign-in", "/APP/"]) {
+      for (const path of [
+        "/app",
+        "/app/",
+        "/app/sites",
+        "/app/dashboard",
+        "/app/pages/abc/files?tab=1",
+        "/app/sign-in",
+        "/APP/",
+      ]) {
         const res = await get(`${base}${path}`);
         expect(res!.status, base + path).toBe(404);
         expect(res!.headers.get("location"), base + path).toBeNull();

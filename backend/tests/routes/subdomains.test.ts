@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
 import { eq } from "drizzle-orm";
+import { describe, expect, it, vi } from "vitest";
+
 import { versions } from "../../db/schema";
 import { makeHarness } from "../support/helpers";
 import { addDomain, fetchHost } from "../support/testkit";
@@ -12,10 +13,13 @@ async function setup() {
     (await h.call("POST", "/api/sites", { key: token, json: { subdomain } })).data.site;
   const site = await create("original");
   const renameWs = (workspaceSubdomain: string, token = key) =>
-    h.call("PATCH", "/api/workspaces/current", { key: token, json: { workspaceSubdomain, confirmSubdomain: workspaceSubdomain } });
+    h.call("PATCH", "/api/workspaces/current", {
+      key: token,
+      json: { workspaceSubdomain, confirmSubdomain: workspaceSubdomain },
+    });
   const renameSite = (siteSubdomain: string, id = site.id, token = key) =>
-    h.call("PATCH", "/api/sites/" + id, { key: token, json: { siteSubdomain } });
-  const read = async () => (await h.call("GET", "/api/sites/" + site.id, { key })).data.site;
+    h.call("PATCH", `/api/sites/${id}`, { key: token, json: { siteSubdomain } });
+  const read = async () => (await h.call("GET", `/api/sites/${site.id}`, { key })).data.site;
   return { h, key, ws, site, create, renameWs, renameSite, read };
 }
 
@@ -24,12 +28,22 @@ describe("workspace site names", () => {
     const { h, key, ws, site, create, renameWs, renameSite, read } = await setup();
     const second = await create("second");
     expect(ws.workspaceSubdomain).toMatch(/^ws-[a-z0-9]{16}$/);
-    expect(site.workspaceSiteUrl).toBe(`https://original.${ws.workspaceSubdomain}.agenticpages.test`);
+    expect(site.workspaceSiteUrl).toBe(
+      `https://original.${ws.workspaceSubdomain}.agenticpages.test`,
+    );
     const updated = await renameWs(" Google ");
     expect(updated.data.workspace).toMatchObject({ workspaceSubdomain: "google", domain: null });
-    expect((await renameSite("Nfotnabcurj")).data.site.workspaceSiteUrl).toBe("https://nfotnabcurj.google.agenticpages.test");
-    expect(await read()).toMatchObject({ subdomain: "original", workspaceSubdomain: "google", workspaceSiteReady: false });
-    expect((await h.call("GET", "/api/sites/" + second.id, { key })).data.site.workspaceSiteUrl).toBe("https://second.google.agenticpages.test");
+    expect((await renameSite("Nfotnabcurj")).data.site.workspaceSiteUrl).toBe(
+      "https://nfotnabcurj.google.agenticpages.test",
+    );
+    expect(await read()).toMatchObject({
+      subdomain: "original",
+      workspaceSubdomain: "google",
+      workspaceSiteReady: false,
+    });
+    expect(
+      (await h.call("GET", `/api/sites/${second.id}`, { key })).data.site.workspaceSiteUrl,
+    ).toBe("https://second.google.agenticpages.test");
     expect((await renameSite("another", second.id)).status).toBe(200);
   });
 
@@ -38,53 +52,81 @@ describe("workspace site names", () => {
     const clock = vi.spyOn(Date, "now").mockReturnValue(Date.now());
     const start = Date.now();
     try {
-      for (const [rename, seconds] of [[renameWs, 86400], [renameSite, 300]] as const) {
+      for (const [rename, seconds] of [
+        [renameWs, 86_400],
+        [renameSite, 300],
+      ] as const) {
         const results = await Promise.all([rename("alpha"), rename("bravo")]);
-        expect(results.map(r => r.status).sort()).toEqual([200, 429]);
-        expect(results.find(r => r.status === 429)?.headers.get("Retry-After")).toBe(String(seconds));
+        expect(results.map((r) => r.status).sort()).toEqual([200, 429]);
+        expect(results.find((r) => r.status === 429)?.headers.get("Retry-After")).toBe(
+          String(seconds),
+        );
       }
       const before = await read();
-      expect(before.subdomainChangeAllowedAt).toBe(new Date(start + 300000).toISOString());
-      clock.mockReturnValue(start + 299999);
+      expect(before.subdomainChangeAllowedAt).toBe(new Date(start + 300_000).toISOString());
+      clock.mockReturnValue(start + 299_999);
       expect((await renameSite(before.siteSubdomain)).status).toBe(200);
       expect((await renameWs(before.workspaceSubdomain)).status).toBe(200);
       expect((await renameWs("charlie")).headers.get("Retry-After")).toBe("86101");
-      const early = await h.call("PATCH", "/api/sites/" + site.id, { key, json: { siteSubdomain: "charlie", name: "Blocked" } });
+      const early = await h.call("PATCH", `/api/sites/${site.id}`, {
+        key,
+        json: { siteSubdomain: "charlie", name: "Blocked" },
+      });
       expect(early.status).toBe(429);
       expect((await read()).name).toBe(before.name);
-      clock.mockReturnValue(start + 300000);
+      clock.mockReturnValue(start + 300_000);
       expect((await renameSite("charlie")).status).toBe(200);
       expect((await renameWs("charlie")).status).toBe(429);
       clock.mockReturnValue(start + 86_399_999);
       expect((await renameWs("charlie")).headers.get("Retry-After")).toBe("1");
       clock.mockReturnValue(start + 86_400_000);
       expect((await renameWs("charlie")).status).toBe(200);
-    } finally { clock.mockRestore(); }
+    } finally {
+      clock.mockRestore();
+    }
   });
 
   it("requires confirmation before applying any part of a rename and keeps the original deadline on retries", async () => {
     const { h, key, ws } = await setup();
     const update = (json: object) => h.call("PATCH", "/api/workspaces/current", { key, json });
     for (const confirmSubdomain of [undefined, "different"]) {
-      const denied = await update({ workspaceSubdomain: "brand-new", confirmSubdomain, headerText: "#DEDDEF" });
+      const denied = await update({
+        workspaceSubdomain: "brand-new",
+        confirmSubdomain,
+        headerText: "#DEDDEF",
+      });
       expect(denied.status).toBe(400);
       expect(denied.data.error.code).toBe("confirmation_required");
     }
     expect((await h.call("GET", "/api/workspaces/current", { key })).data.workspace).toMatchObject({
-      workspaceSubdomain: ws.workspaceSubdomain, subdomainChangeAllowedAt: null, settings: { headerText: null },
+      workspaceSubdomain: ws.workspaceSubdomain,
+      subdomainChangeAllowedAt: null,
+      settings: { headerText: null },
     });
     const start = Date.now();
-    const saved = await update({ workspaceSubdomain: " Brand-New ", confirmSubdomain: "brand-new" });
+    const saved = await update({
+      workspaceSubdomain: " Brand-New ",
+      confirmSubdomain: "brand-new",
+    });
     expect(saved.status).toBe(200);
     const until = saved.data.workspace.subdomainChangeAllowedAt;
     expect(Date.parse(until)).toBeGreaterThanOrEqual(start + 86_400_000);
     expect(Date.parse(until)).toBeLessThanOrEqual(Date.now() + 86_400_000);
     const retry = await update({ workspaceSubdomain: "brand-new", headerText: "#FFFFFF" });
-    expect(retry.data.workspace).toMatchObject({ subdomainChangeAllowedAt: until, settings: { headerText: "#FFFFFF" } });
-    const early = await update({ workspaceSubdomain: "brand-next", confirmSubdomain: "brand-next", headerText: null });
+    expect(retry.data.workspace).toMatchObject({
+      subdomainChangeAllowedAt: until,
+      settings: { headerText: "#FFFFFF" },
+    });
+    const early = await update({
+      workspaceSubdomain: "brand-next",
+      confirmSubdomain: "brand-next",
+      headerText: null,
+    });
     expect(early.status).toBe(429);
     expect(early.data.error.code).toBe("subdomain_cooldown");
-    expect((await h.call("GET", "/api/workspaces/current", { key })).data.workspace.settings.headerText).toBe("#FFFFFF");
+    expect(
+      (await h.call("GET", "/api/workspaces/current", { key })).data.workspace.settings.headerText,
+    ).toBe("#FFFFFF");
   });
 
   it("shares the expanded allocation rules and keeps display titles independent", async () => {
@@ -93,11 +135,23 @@ describe("workspace site names", () => {
     const { reserved } = (await h.call("GET", "/api/sites/reserved-subdomains")).data;
     expect(reserved.length).toBeGreaterThan(500);
     expect(reserved).toEqual([...new Set(reserved)].sort());
-    for (const subdomain of ["sso", "cdn7", "api-v2", "abuse", "account", "oauth2", "webhook", "invoice", "tenant-dns"]) {
+    for (const subdomain of [
+      "sso",
+      "cdn7",
+      "api-v2",
+      "abuse",
+      "account",
+      "oauth2",
+      "webhook",
+      "invoice",
+      "tenant-dns",
+    ]) {
       expect(reserved).toContain(subdomain);
       expect((await renameWs(subdomain.toUpperCase())).data.error.code).toBe("invalid_subdomain");
       expect((await renameSite(subdomain)).status).toBe(400);
-      expect((await h.call("POST", "/api/sites", { key, json: { subdomain } })).data.error.code).toBe("invalid_subdomain");
+      expect(
+        (await h.call("POST", "/api/sites", { key, json: { subdomain } })).data.error.code,
+      ).toBe("invalid_subdomain");
     }
     const created = await h.call("POST", "/api/sites", { key, json: { name: "Roadmap" } });
     expect(created.data.site).toMatchObject({ name: "Roadmap", subdomain: "page-roadmap" });
@@ -125,11 +179,28 @@ describe("workspace site names", () => {
 
   it("forbids a member from changing the workspace or another owner's site", async () => {
     const { h, key, ws, site, renameSite } = await setup();
-    await h.call("POST", "/api/workspaces/" + ws.id + "/members", { key, json: { emails: ["member@example.com"] } });
+    await h.call("POST", `/api/workspaces/${ws.id}/members`, {
+      key,
+      json: { emails: ["member@example.com"] },
+    });
     const member = await h.user("member@example.com");
-    expect((await h.call("PATCH", "/api/workspaces/" + ws.id, { key: member.key, json: { workspaceSubdomain: "acme" } })).status).toBe(403);
+    expect(
+      (
+        await h.call("PATCH", `/api/workspaces/${ws.id}`, {
+          key: member.key,
+          json: { workspaceSubdomain: "acme" },
+        })
+      ).status,
+    ).toBe(403);
     expect((await renameSite("acme", site.id, member.key)).status).toBe(404);
-    expect((await h.call("POST", "/api/sites/" + site.id + "/shares", { key, json: { email: "member@example.com", notify: false } })).status).toBe(201);
+    expect(
+      (
+        await h.call("POST", `/api/sites/${site.id}/shares`, {
+          key,
+          json: { email: "member@example.com", notify: false },
+        })
+      ).status,
+    ).toBe(201);
     expect((await renameSite("acme", site.id, member.key)).status).toBe(403);
   });
 
@@ -143,15 +214,20 @@ describe("workspace site names", () => {
     expect((await fetchHost(h, host)).status).toBe(404);
     const other = await h.user();
     await create("unrelated", other.key);
-    h.env.WORKSPACE_HTTPS = ws.id + ":acme.agenticpages.test";
-    expect(await read()).toMatchObject({ workspaceSiteReady: true, activeDomainUrl: "https://" + host });
-    expect((await fetchHost(h, host, "/path?a=1")).headers.get("location")).toBe("https://original.agenticpages.test/path?a=1");
+    h.env.WORKSPACE_HTTPS = `${ws.id}:acme.agenticpages.test`;
+    expect(await read()).toMatchObject({
+      workspaceSiteReady: true,
+      activeDomainUrl: `https://${host}`,
+    });
+    expect((await fetchHost(h, host, "/path?a=1")).headers.get("location")).toBe(
+      "https://original.agenticpages.test/path?a=1",
+    );
     expect((await fetchHost(h, "unrelated.acme.agenticpages.test")).status).toBe(404);
     expect((await fetchHost(h, host, "/__ap/gate")).status).toBe(404);
     expect((await fetchHost(h, host, "/", { method: "POST" })).status).toBe(405);
     await addDomain(h, site.id, "guides.example.org", { sslStatus: "active" });
     expect((await read()).activeDomainUrl).toBe("https://guides.example.org");
-    await h.call("DELETE", "/api/sites/" + site.id, { key });
+    await h.call("DELETE", `/api/sites/${site.id}`, { key });
     expect((await fetchHost(h, host)).status).toBe(404);
   });
 });

@@ -1,15 +1,16 @@
-import { hasAccountAccess, whileActive } from "../services/account-access";
-import { and, desc, eq, inArray, isNull } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { and, desc, eq, inArray, isNull } from "drizzle-orm";
+
 import { apiKeys, apps, connectCodes, deviceSessions, users } from "../../db/schema";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { HttpError, badRequest, notFound } from "../helpers/errors";
-import { newId, randomSecret } from "../helpers/ids";
 import { decryptText, encryptText, sha256Hex, timingSafeEqual } from "../helpers/hash";
+import { newId, randomSecret } from "../helpers/ids";
+import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { clientIp, limitRequest, rateLimit } from "../helpers/ratelimit";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
-import { ApiKeySchema, issueKey, keyView } from "./keys";
+import { hasAccountAccess, whileActive } from "../services/account-access";
 import type { AppEnv } from "../types";
+import { ApiKeySchema, issueKey, keyView } from "./keys";
 
 const CODE_MINUTES = 5;
 const DEVICE_MINUTES = 10;
@@ -17,13 +18,22 @@ const USER_CODE_ALPHABET = "BCDFGHJKLMNPQRSTVWXZ23456789";
 
 const userCode = () => {
   const bytes = crypto.getRandomValues(new Uint8Array(8));
-  const chars = Array.from(bytes, (b) => USER_CODE_ALPHABET[b % USER_CODE_ALPHABET.length]).join("");
+  const chars = Array.from(bytes, (b) => USER_CODE_ALPHABET[b % USER_CODE_ALPHABET.length]).join(
+    "",
+  );
   return `${chars.slice(0, 4)}-${chars.slice(4)}`;
 };
-const normalizeUserCode = (v: string) => v.toUpperCase().replace(/[^A-Z0-9]/g, "").replace(/^(.{4})(.{4})$/, "$1-$2");
+const normalizeUserCode = (v: string) =>
+  v
+    .toUpperCase()
+    .replaceAll(/[^A-Z0-9]/g, "")
+    .replace(/^(.{4})(.{4})$/, "$1-$2");
 
-const AppInfo = z.object({ name: z.string(), appId: z.string(), callbackUrl: z.string().url() }).openapi("ConnectAppInfo");
-const err = (code: string, message: string, status: 400 | 401 | 404 | 410 = 400) => new HttpError(status, code, message);
+const AppInfo = z
+  .object({ name: z.string(), appId: z.string(), callbackUrl: z.string().url() })
+  .openapi("ConnectAppInfo");
+const err = (code: string, message: string, status: 400 | 401 | 404 | 410 = 400) =>
+  new HttpError(status, code, message);
 
 const appInfo = defineOp({
   method: "get",
@@ -47,7 +57,8 @@ const authorizeRedirect = defineOp({
   description: "Redirects to the consent screen in the console.",
   tags: ["Connect"],
   access: "public",
-  noCli: "Browser redirect to the consent screen. `agenticpages connect authorize` does the approval itself.",
+  noCli:
+    "Browser redirect to the consent screen. `agenticpages connect authorize` does the approval itself.",
   request: { query: z.object({ app_id: z.string().min(1).max(64) }) },
   responses: { 302: { description: "Redirect to the console consent screen" } },
 });
@@ -63,7 +74,11 @@ const authorize = defineOp({
   cli: "connect authorize",
   cliExample: "agenticpages connect authorize app_example",
   request: { body: jsonBody(z.object({ appId: z.string().min(1).max(64) })) },
-  responses: { 200: jsonResponse(z.object({ code: z.string(), callbackUrl: z.string(), redirectUrl: z.string() })) },
+  responses: {
+    200: jsonResponse(
+      z.object({ code: z.string(), callbackUrl: z.string(), redirectUrl: z.string() }),
+    ),
+  },
 });
 
 const exchange = defineOp({
@@ -71,13 +86,26 @@ const exchange = defineOp({
   path: "/api/connect/exchange",
   operationId: "exchangeConnectCode",
   summary: "Trade a code for an API key",
-  description: "Called by the app's server with its app secret. Adds a new key; the user's other keys are not touched.",
+  description:
+    "Called by the app's server with its app secret. Adds a new key; the user's other keys are not touched.",
   tags: ["Connect"],
   access: "public",
   cli: "connect exchange",
   cliExample: "agenticpages connect exchange --app-id app_example --app-secret $SECRET --code CODE",
-  request: { body: jsonBody(z.object({ appId: z.string().min(1).max(64), appSecret: z.string().min(1).max(128), code: z.string().min(1).max(128) })) },
-  responses: { 200: jsonResponse(z.object({ apiKey: z.string(), user: z.object({ id: z.string(), email: z.string() }) })) },
+  request: {
+    body: jsonBody(
+      z.object({
+        appId: z.string().min(1).max(64),
+        appSecret: z.string().min(1).max(128),
+        code: z.string().min(1).max(128),
+      }),
+    ),
+  },
+  responses: {
+    200: jsonResponse(
+      z.object({ apiKey: z.string(), user: z.object({ id: z.string(), email: z.string() }) }),
+    ),
+  },
 });
 
 const deviceStart = defineOp({
@@ -85,15 +113,28 @@ const deviceStart = defineOp({
   path: "/api/connect/device",
   operationId: "startDeviceConnect",
   summary: "Start the device flow for an agent tool",
-  description: "The tool shows `userCode` and `verificationUri` to the user, then polls `/api/connect/device/poll`.",
+  description:
+    "The tool shows `userCode` and `verificationUri` to the user, then polls `/api/connect/device/poll`.",
   tags: ["Connect"],
   access: "public",
   cli: "login",
   cliExample: "agenticpages login",
-  request: { body: jsonBody(z.object({ clientName: z.string().trim().min(1).max(60).default("agent tool") }), false) },
+  request: {
+    body: jsonBody(
+      z.object({ clientName: z.string().trim().min(1).max(60).default("agent tool") }),
+      false,
+    ),
+  },
   responses: {
     200: jsonResponse(
-      z.object({ deviceCode: z.string(), userCode: z.string().openapi({ example: "BCDF-GH23" }), verificationUri: z.string(), verificationUriComplete: z.string(), expiresIn: z.number(), interval: z.number() }),
+      z.object({
+        deviceCode: z.string(),
+        userCode: z.string().openapi({ example: "BCDF-GH23" }),
+        verificationUri: z.string(),
+        verificationUriComplete: z.string(),
+        expiresIn: z.number(),
+        interval: z.number(),
+      }),
     ),
   },
 });
@@ -109,7 +150,15 @@ const devicePoll = defineOp({
   cli: "login",
   cliExample: "agenticpages login",
   request: { body: jsonBody(z.object({ deviceCode: z.string().min(1).max(128) })) },
-  responses: { 200: jsonResponse(z.object({ status: z.enum(["pending", "approved", "denied", "expired"]), apiKey: z.string().optional(), user: z.object({ email: z.string() }).optional() })) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        status: z.enum(["pending", "approved", "denied", "expired"]),
+        apiKey: z.string().optional(),
+        user: z.object({ email: z.string() }).optional(),
+      }),
+    ),
+  },
 });
 
 const deviceLookup = defineOp({
@@ -122,7 +171,16 @@ const deviceLookup = defineOp({
   cli: "connect device show",
   cliExample: "agenticpages connect device show BCDF-GH23",
   request: { query: z.object({ userCode: z.string().min(4).max(32) }) },
-  responses: { 200: jsonResponse(z.object({ clientName: z.string(), userCode: z.string(), status: z.string(), expiresAt: z.string().datetime() })) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        clientName: z.string(),
+        userCode: z.string(),
+        status: z.string(),
+        expiresAt: z.string().datetime(),
+      }),
+    ),
+  },
 });
 
 const deviceApprove = defineOp({
@@ -134,7 +192,11 @@ const deviceApprove = defineOp({
   access: "user",
   cli: "connect device approve",
   cliExample: "agenticpages connect device approve BCDF-GH23",
-  request: { body: jsonBody(z.object({ userCode: z.string().min(4).max(32), approve: z.boolean().default(true) })) },
+  request: {
+    body: jsonBody(
+      z.object({ userCode: z.string().min(4).max(32), approve: z.boolean().default(true) }),
+    ),
+  },
   responses: { 200: jsonResponse(OkSchema) },
 });
 
@@ -149,7 +211,9 @@ const listConnections = defineOp({
   access: "user",
   cli: "connect list",
   request: { query: OptionalPageQuery },
-  responses: { 200: jsonResponse(z.object({ connections: z.array(Connection), page: PageMetaSchema })) },
+  responses: {
+    200: jsonResponse(z.object({ connections: z.array(Connection), page: PageMetaSchema })),
+  },
 });
 
 const removeConnection = defineOp({
@@ -180,7 +244,10 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
 
   api.openapi(authorizeRedirect, async (c) => {
     const appId = c.req.valid("query").app_id;
-    return c.redirect(`${c.env.APP_URL}/connect/authorize?app_id=${encodeURIComponent(appId)}`, 302);
+    return c.redirect(
+      `${c.env.APP_URL}/connect/authorize?app_id=${encodeURIComponent(appId)}`,
+      302,
+    );
   });
 
   api.openapi(authorize, async (c) => {
@@ -188,8 +255,14 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
     const app = await findApp(db, c.req.valid("json").appId);
     if (!app) throw notFound("Unknown app");
     const code = randomSecret(24);
-    await whileActive(db, c.get("user").id, async db => {
-      await db.insert(connectCodes).values({ id: newId("cc"), codeHash: await sha256Hex(code), appRowId: app.id, userId: c.get("user").id, expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+    await whileActive(db, c.get("user").id, async (db) => {
+      await db.insert(connectCodes).values({
+        id: newId("cc"),
+        codeHash: await sha256Hex(code),
+        appRowId: app.id,
+        userId: c.get("user").id,
+        expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000),
+      });
     });
     const redirect = new URL(app.callbackUrl);
     redirect.searchParams.set("code", code);
@@ -202,17 +275,29 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
     await limitRequest(c, `connect-exchange-ip:${clientIp(c)}`, 30, 10 * 60_000);
     await rateLimit(db, `connect-exchange:${appId}`, 60, 60_000);
     const app = await findApp(db, appId);
-    if (!app || !timingSafeEqual(await sha256Hex(appSecret), app.appSecretHash)) throw err("invalid_app_credentials", "App id or secret is wrong", 401);
+    if (!app || !timingSafeEqual(await sha256Hex(appSecret), app.appSecretHash)) {
+      throw err("invalid_app_credentials", "App id or secret is wrong", 401);
+    }
     const hash = await sha256Hex(code);
     // Claim the code in one statement so it can only be used once.
     const [claimed] = await db
       .update(connectCodes)
       .set({ usedAt: new Date() })
-      .where(and(eq(connectCodes.codeHash, hash), eq(connectCodes.appRowId, app.id), isNull(connectCodes.usedAt)))
+      .where(
+        and(
+          eq(connectCodes.codeHash, hash),
+          eq(connectCodes.appRowId, app.id),
+          isNull(connectCodes.usedAt),
+        ),
+      )
       .returning();
-    if (!claimed || claimed.expiresAt.getTime() < Date.now()) throw err("invalid_code", "This code is not valid or has expired");
+    if (!claimed || claimed.expiresAt.getTime() < Date.now()) {
+      throw err("invalid_code", "This code is not valid or has expired");
+    }
     const [user] = await db.select().from(users).where(eq(users.id, claimed.userId)).limit(1);
-    if (!user || !hasAccountAccess(user)) throw err("invalid_code", "This code is not valid or has expired");
+    if (!user || !hasAccountAccess(user)) {
+      throw err("invalid_code", "This code is not valid or has expired");
+    }
     const { secret } = await issueKey(db, user.id, app.name, "app", app.id);
     return c.json({ apiKey: secret, user: { id: user.id, email: user.email } }, 200);
   });
@@ -231,7 +316,17 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
       expiresAt: new Date(Date.now() + DEVICE_MINUTES * 60_000),
     });
     const uri = `${c.env.APP_URL}/connect/device`;
-    return c.json({ deviceCode, userCode: code, verificationUri: uri, verificationUriComplete: `${uri}?code=${code}`, expiresIn: DEVICE_MINUTES * 60, interval: 3 }, 200);
+    return c.json(
+      {
+        deviceCode,
+        userCode: code,
+        verificationUri: uri,
+        verificationUriComplete: `${uri}?code=${code}`,
+        expiresIn: DEVICE_MINUTES * 60,
+        interval: 3,
+      },
+      200,
+    );
   });
 
   api.openapi(devicePoll, async (c) => {
@@ -240,8 +335,14 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
     const hash = await sha256Hex(deviceCode);
     await rateLimit(db, `device-poll-ip:${clientIp(c)}`, 1200, 10 * 60_000);
     await limitRequest(c, `device-poll:${hash}`, 120, 10 * 60_000);
-    const [session] = await db.select().from(deviceSessions).where(eq(deviceSessions.deviceCodeHash, hash)).limit(1);
-    if (!session || session.expiresAt.getTime() < Date.now() || session.status === "claimed") return c.json({ status: "expired" as const }, 200);
+    const [session] = await db
+      .select()
+      .from(deviceSessions)
+      .where(eq(deviceSessions.deviceCodeHash, hash))
+      .limit(1);
+    if (!session || session.expiresAt.getTime() < Date.now() || session.status === "claimed") {
+      return c.json({ status: "expired" as const }, 200);
+    }
     if (session.status === "pending") return c.json({ status: "pending" as const }, 200);
     if (session.status === "denied") return c.json({ status: "denied" as const }, 200);
     // Approved: hand the key over once.
@@ -250,9 +351,13 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
       .set({ status: "claimed", keyCipher: null })
       .where(and(eq(deviceSessions.id, session.id), eq(deviceSessions.status, "approved")))
       .returning({ id: deviceSessions.id });
-    if (!claimed || !session.keyCipher || !c.env.TOKEN_ENCRYPTION_KEY) return c.json({ status: "expired" as const }, 200);
+    if (!claimed || !session.keyCipher || !c.env.TOKEN_ENCRYPTION_KEY) {
+      return c.json({ status: "expired" as const }, 200);
+    }
     const apiKey = await decryptText(c.env.TOKEN_ENCRYPTION_KEY, session.keyCipher);
-    const [user] = session.userId ? await db.select().from(users).where(eq(users.id, session.userId)).limit(1) : [];
+    const [user] = session.userId
+      ? await db.select().from(users).where(eq(users.id, session.userId)).limit(1)
+      : [];
     if (!user || !hasAccountAccess(user)) return c.json({ status: "denied" as const }, 200);
     return c.json({ status: "approved" as const, apiKey, user: { email: user.email } }, 200);
   });
@@ -260,9 +365,24 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
   api.openapi(deviceLookup, async (c) => {
     await limitRequest(c, `device-lookup:${c.get("user").id}`, 60, 10 * 60_000);
     const code = normalizeUserCode(c.req.valid("query").userCode);
-    const [session] = await c.get("db").select().from(deviceSessions).where(eq(deviceSessions.userCode, code)).limit(1);
-    if (!session || session.expiresAt.getTime() < Date.now()) throw notFound("This code is not valid or has expired");
-    return c.json({ clientName: session.clientName, userCode: session.userCode, status: session.status, expiresAt: session.expiresAt.toISOString() }, 200);
+    const [session] = await c
+      .get("db")
+      .select()
+      .from(deviceSessions)
+      .where(eq(deviceSessions.userCode, code))
+      .limit(1);
+    if (!session || session.expiresAt.getTime() < Date.now()) {
+      throw notFound("This code is not valid or has expired");
+    }
+    return c.json(
+      {
+        clientName: session.clientName,
+        userCode: session.userCode,
+        status: session.status,
+        expiresAt: session.expiresAt.toISOString(),
+      },
+      200,
+    );
   });
 
   api.openapi(deviceApprove, async (c) => {
@@ -270,19 +390,38 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
     const user = c.get("user");
     const { userCode: raw, approve } = c.req.valid("json");
     await limitRequest(c, `device-approve:${user.id}`, 30, 10 * 60_000);
-    const [session] = await db.select().from(deviceSessions).where(eq(deviceSessions.userCode, normalizeUserCode(raw))).limit(1);
-    if (!session || session.expiresAt.getTime() < Date.now() || session.status !== "pending") throw notFound("This code is not valid or has expired");
+    const [session] = await db
+      .select()
+      .from(deviceSessions)
+      .where(eq(deviceSessions.userCode, normalizeUserCode(raw)))
+      .limit(1);
+    if (!session || session.expiresAt.getTime() < Date.now() || session.status !== "pending") {
+      throw notFound("This code is not valid or has expired");
+    }
     if (!approve) {
-      await db.update(deviceSessions).set({ status: "denied" }).where(eq(deviceSessions.id, session.id));
+      await db
+        .update(deviceSessions)
+        .set({ status: "denied" })
+        .where(eq(deviceSessions.id, session.id));
       return c.json({ ok: true as const }, 200);
     }
-    if (!c.env.TOKEN_ENCRYPTION_KEY) throw new HttpError(503, "not_configured", "Connecting tools isn't configured on this server");
+    if (!c.env.TOKEN_ENCRYPTION_KEY) {
+      throw new HttpError(
+        503,
+        "not_configured",
+        "Connecting tools isn't configured on this server",
+      );
+    }
     const encryptionKey = c.env.TOKEN_ENCRYPTION_KEY;
-    await whileActive(db, user.id, async db => {
+    await whileActive(db, user.id, async (db) => {
       const { secret } = await issueKey(db, user.id, session.clientName, "device");
       const [updated] = await db
         .update(deviceSessions)
-        .set({ status: "approved", userId: user.id, keyCipher: await encryptText(encryptionKey, secret) })
+        .set({
+          status: "approved",
+          userId: user.id,
+          keyCipher: await encryptText(encryptionKey, secret),
+        })
         .where(and(eq(deviceSessions.id, session.id), eq(deviceSessions.status, "pending")))
         .returning({ id: deviceSessions.id });
       if (!updated) throw badRequest("This request was already answered", "already_answered");
@@ -296,7 +435,13 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
       .select({ key: apiKeys, appName: apps.name })
       .from(apiKeys)
       .leftJoin(apps, eq(apps.id, apiKeys.appRowId))
-      .where(and(eq(apiKeys.userId, c.get("user").id), isNull(apiKeys.revokedAt), inArray(apiKeys.kind, ["app", "device"])))
+      .where(
+        and(
+          eq(apiKeys.userId, c.get("user").id),
+          isNull(apiKeys.revokedAt),
+          inArray(apiKeys.kind, ["app", "device"]),
+        ),
+      )
       .orderBy(desc(apiKeys.createdAt));
     const { items, page } = pageOf(rows, c.req.valid("query"));
     return c.json({ connections: items.map((r) => keyView(r.key, r.appName)), page }, 200);
@@ -307,9 +452,16 @@ export function registerConnect(api: OpenAPIHono<AppEnv>) {
       .get("db")
       .update(apiKeys)
       .set({ revokedAt: new Date() })
-      .where(and(eq(apiKeys.id, c.req.valid("param").id), eq(apiKeys.userId, c.get("user").id), isNull(apiKeys.revokedAt), inArray(apiKeys.kind, ["app", "device"])))
+      .where(
+        and(
+          eq(apiKeys.id, c.req.valid("param").id),
+          eq(apiKeys.userId, c.get("user").id),
+          isNull(apiKeys.revokedAt),
+          inArray(apiKeys.kind, ["app", "device"]),
+        ),
+      )
       .returning({ id: apiKeys.id });
-    if (!res.length) throw notFound("No such connection");
+    if (res.length === 0) throw notFound("No such connection");
     return c.json({ ok: true as const }, 200);
   });
 }

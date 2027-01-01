@@ -1,16 +1,22 @@
+import { defineScheduled } from "void";
+
+import { createDb, withDatabase } from "../lib/helpers/db";
 import { paused } from "../lib/helpers/read-only";
 import { syncRoutes } from "../lib/hosting/sync";
-import { defineScheduled } from "void";
-import { createDb } from "../lib/helpers/db";
 import { processPendingCerts } from "../lib/services/domains";
-import { withDatabase } from "../lib/helpers/db";
 
 /** Every minute: moves custom domains that wait for DNS or a certificate one step forward. */
 export const cron = "* * * * *";
 
-export default defineScheduled((_controller, env) => withDatabase(env, async bindings => {
-  if (paused(bindings)) return;
-  await syncRoutes(bindings);
-  const run = await processPendingCerts({ env: bindings, db: createDb(bindings.DB) });
-  if (run.processed) console.log(`process-pending-certs: ${run.processed} checked, ${run.activated} active, ${run.failed} failed, ${run.errors.length} errors`);
-}));
+export default defineScheduled((_controller, env) =>
+  withDatabase(env, async (bindings) => {
+    if (paused(bindings)) return;
+    await syncRoutes(bindings);
+    const run = await processPendingCerts({ env: bindings, db: createDb(bindings.DB) });
+    if (run.processed) {
+      console.log(
+        `process-pending-certs: ${run.processed} checked, ${run.activated} active, ${run.failed} failed, ${run.errors.length} errors`,
+      );
+    }
+  }),
+);

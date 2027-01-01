@@ -1,12 +1,38 @@
 import { readFile, stat } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
-import { errorFromResponse, resolveSite } from "./client";
-import { IGNORE_FILE, MAX_FILES_PER_REQUEST, MAX_FILES_PER_VERSION, MAX_FILE_BYTES, detectDefaultPage, pool, sha256File, walk, type LocalFile } from "./files";
-import { bytes } from "./output";
-import { CliError, UsageError, type Ctx } from "./types";
 
-type Version = { id: string; version: number; defaultPage: string | null; fileCount: number; totalSize: number; active: boolean };
-type Site = { id: string; name: string; subdomain: string; host: string; url: string; activeVersion: number | null };
+import { errorFromResponse, resolveSite } from "./client";
+import {
+  IGNORE_FILE,
+  MAX_FILES_PER_REQUEST,
+  MAX_FILES_PER_VERSION,
+  MAX_FILE_BYTES,
+  detectDefaultPage,
+  pool,
+  sha256File,
+  walk,
+} from "./files";
+import type { LocalFile } from "./files";
+import { bytes } from "./output";
+import { CliError, UsageError } from "./types";
+import type { Ctx } from "./types";
+
+type Version = {
+  id: string;
+  version: number;
+  defaultPage: string | null;
+  fileCount: number;
+  totalSize: number;
+  active: boolean;
+};
+type Site = {
+  id: string;
+  name: string;
+  subdomain: string;
+  host: string;
+  url: string;
+  activeVersion: number | null;
+};
 type Hashed = LocalFile & { sha256: string };
 
 /** A name publish may turn into a new site: the subdomain rule, never an id (st_...). */
@@ -46,10 +72,21 @@ export type DryRunResult = {
   ignored: string[];
   /** False when no API key was found: only the local checks ran. */
   checkedWithServer: boolean;
-  paths: Array<{ path: string; size: number; sha256: string; status: "new" | "changed" | "unchanged" }>;
+  paths: {
+    path: string;
+    size: number;
+    sha256: string;
+    status: "new" | "changed" | "unchanged";
+  }[];
 };
 
-type Collected = { root: string; files: Hashed[]; skipped: number; ignored: string[]; defaultPage: string | null };
+type Collected = {
+  root: string;
+  files: Hashed[];
+  skipped: number;
+  ignored: string[];
+  defaultPage: string | null;
+};
 
 /** Walks, checks limits and hashes the folder. Nothing leaves the machine. */
 async function collect(ctx: Ctx): Promise<Collected> {
@@ -57,15 +94,51 @@ async function collect(ctx: Ctx): Promise<Collected> {
   const info = await stat(target).catch(() => null);
   if (!info) throw new UsageError(`${ctx.arg("dir")} does not exist`);
   const root = info.isDirectory() ? target : dirname(target);
-  const found = info.isDirectory() ? await walk(root) : { files: [{ path: basename(target), abs: target, size: info.size }], skipped: 0, ignored: [], ignoreFile: false };
-  if (found.ignoreFile) ctx.out.info(`Using ${IGNORE_FILE}: ${found.ignored.length} entr${found.ignored.length === 1 ? "y" : "ies"} left out.`);
-  if (found.files.length === 0) throw new CliError(`There are no files to publish in ${ctx.arg("dir")}`, { code: "no_files", hint: `Hidden files, node_modules, .git and entries in ${IGNORE_FILE} are skipped.` });
-  if (found.files.length > MAX_FILES_PER_VERSION) throw new CliError(`A version holds up to ${MAX_FILES_PER_VERSION} files; ${ctx.arg("dir")} has ${found.files.length}`, { code: "too_many_files", status: 413, exit: 1, hint: `Leave files out with ${IGNORE_FILE}.` });
+  const found = info.isDirectory()
+    ? await walk(root)
+    : {
+        files: [{ path: basename(target), abs: target, size: info.size }],
+        skipped: 0,
+        ignored: [],
+        ignoreFile: false,
+      };
+  if (found.ignoreFile) {
+    ctx.out.info(
+      `Using ${IGNORE_FILE}: ${found.ignored.length} entr${found.ignored.length === 1 ? "y" : "ies"} left out.`,
+    );
+  }
+  if (found.files.length === 0) {
+    throw new CliError(`There are no files to publish in ${ctx.arg("dir")}`, {
+      code: "no_files",
+      hint: `Hidden files, node_modules, .git and entries in ${IGNORE_FILE} are skipped.`,
+    });
+  }
+  if (found.files.length > MAX_FILES_PER_VERSION) {
+    throw new CliError(
+      `A version holds up to ${MAX_FILES_PER_VERSION} files; ${ctx.arg("dir")} has ${found.files.length}`,
+      {
+        code: "too_many_files",
+        status: 413,
+        exit: 1,
+        hint: `Leave files out with ${IGNORE_FILE}.`,
+      },
+    );
+  }
   const tooBig = found.files.filter((f) => f.size > MAX_FILE_BYTES);
-  if (tooBig.length) throw new CliError(`Files over ${MAX_FILE_BYTES / 1024 / 1024} MB can't be hosted: ${tooBig.slice(0, 3).map((f) => f.path).join(", ")}`, { code: "file_too_large", status: 413, exit: 1, hint: `Leave them out with ${IGNORE_FILE}.` });
+  if (tooBig.length > 0) {
+    throw new CliError(
+      `Files over ${MAX_FILE_BYTES / 1024 / 1024} MB can't be hosted: ${tooBig
+        .slice(0, 3)
+        .map((f) => f.path)
+        .join(", ")}`,
+      { code: "file_too_large", status: 413, exit: 1, hint: `Leave them out with ${IGNORE_FILE}.` },
+    );
+  }
   const paths = found.files.map((f) => f.path);
   const wanted = ctx.str("default-page");
-  if (wanted !== undefined && !paths.includes(wanted)) throw new UsageError(`--default-page ${wanted} is not one of the files being published`);
+  if (wanted !== undefined && !paths.includes(wanted)) {
+    throw new UsageError(`--default-page ${wanted} is not one of the files being published`);
+  }
 
   ctx.out.info(`Hashing ${found.files.length} file${found.files.length === 1 ? "" : "s"} ...`);
   const files: Hashed[] = Array.from({ length: found.files.length });
@@ -75,33 +148,58 @@ async function collect(ctx: Ctx): Promise<Collected> {
     ctx.out.progress(`Hashing ${++done}/${found.files.length} files`);
   });
   ctx.out.progressDone();
-  return { root, files, skipped: found.skipped, ignored: found.ignored, defaultPage: wanted ?? detectDefaultPage(paths) };
+  return {
+    root,
+    files,
+    skipped: found.skipped,
+    ignored: found.ignored,
+    defaultPage: wanted ?? detectDefaultPage(paths),
+  };
 }
 
 /** The site named by --site, or null with the name and address publish would create it with. Changes nothing. */
-async function findSite(ctx: Ctx, root: string): Promise<{ site: Site | null; name: string; subdomain: string | null }> {
+async function findSite(
+  ctx: Ctx,
+  root: string,
+): Promise<{ site: Site | null; name: string; subdomain: string | null }> {
   const siteRef = ctx.str("site");
-  if (siteRef && ctx.has("subdomain")) throw new UsageError("Use either --site or --subdomain", "--site <name> updates that site, or creates it at <name> when you have no site of that name.");
+  if (siteRef && ctx.has("subdomain")) {
+    throw new UsageError(
+      "Use either --site or --subdomain",
+      "--site <name> updates that site, or creates it at <name> when you have no site of that name.",
+    );
+  }
   if (siteRef) {
     try {
       const id = await resolveSite(ctx.api, siteRef);
-      return { site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site, name: siteRef, subdomain: siteRef };
-    } catch (e) {
+      return {
+        site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site,
+        name: siteRef,
+        subdomain: siteRef,
+      };
+    } catch (error) {
       // Only a plain name can become a new site; an id (st_...) or an address must already exist.
-      if (!(e instanceof CliError && e.code === "not_found" && NEW_SITE_NAME.test(siteRef))) throw e;
+      if (!(error instanceof CliError && error.code === "not_found" && NEW_SITE_NAME.test(siteRef)))
+        throw error;
     }
   }
   const name = (ctx.str("name") ?? siteRef ?? basename(root)).trim() || "site";
   const subdomain = siteRef ?? ctx.str("subdomain") ?? null;
   // An explicit --name or --subdomain that already names one of your sites updates it, so the same command
   // can be run again. The folder name alone never picks an existing site: two "dist" folders must not collide.
-  const explicit = !siteRef ? (ctx.str("subdomain") ?? ctx.str("name"))?.trim() : undefined;
+  const explicit = siteRef ? undefined : (ctx.str("subdomain") ?? ctx.str("name"))?.trim();
   if (explicit) {
-    const id = await resolveSite(ctx.api, explicit).catch((e) => {
-      if (e instanceof CliError && e.code === "not_found") return null;
-      throw e;
+    const id = await resolveSite(ctx.api, explicit).catch((error) => {
+      if (error instanceof CliError && error.code === "not_found") return null;
+      throw error;
     });
-    if (id) return { site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site, name, subdomain };
+    if (id) {
+      return {
+        site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site,
+        name,
+        subdomain,
+      };
+    }
   }
   return { site: null, name, subdomain };
 }
@@ -116,11 +214,20 @@ export async function dryRun(ctx: Ctx): Promise<DryRunResult> {
   if (checkedWithServer) {
     found = await findSite(ctx, c.root);
     if (found.site) {
-      const listed = await ctx.api.request<{ versions: Version[]; activeVersion: number | null }>("GET", `/api/sites/${found.site.id}/versions`);
+      const listed = await ctx.api.request<{ versions: Version[]; activeVersion: number | null }>(
+        "GET",
+        `/api/sites/${found.site.id}/versions`,
+      );
       const published = listed.versions.filter((v) => v.version > 0);
-      comparedWith = listed.activeVersion && listed.activeVersion > 0 ? listed.activeVersion : (published.sort((a, b) => b.version - a.version)[0]?.version ?? null);
+      comparedWith =
+        listed.activeVersion && listed.activeVersion > 0
+          ? listed.activeVersion
+          : (published.sort((a, b) => b.version - a.version)[0]?.version ?? null);
       if (comparedWith !== null) {
-        const res = await ctx.api.request<{ files: Array<{ path: string; hash: string }> }>("GET", `/api/sites/${found.site.id}/versions/${comparedWith}/files`);
+        const res = await ctx.api.request<{ files: { path: string; hash: string }[] }>(
+          "GET",
+          `/api/sites/${found.site.id}/versions/${comparedWith}/files`,
+        );
         for (const f of res.files) known.set(f.path, f.hash);
       }
     }
@@ -130,7 +237,12 @@ export async function dryRun(ctx: Ctx): Promise<DryRunResult> {
     path: f.path,
     size: f.size,
     sha256: f.sha256,
-    status: known.get(f.path) === f.sha256 ? ("unchanged" as const) : known.has(f.path) ? ("changed" as const) : ("new" as const),
+    status:
+      known.get(f.path) === f.sha256
+        ? ("unchanged" as const)
+        : known.has(f.path)
+          ? ("changed" as const)
+          : ("new" as const),
   }));
   const toUpload = c.files.filter((f) => !hashes.has(f.sha256));
   const site = found?.site ?? null;
@@ -164,15 +276,27 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
   let created = false;
   if (!site) {
     try {
-      site = (await ctx.api.request<{ site: Site }>("POST", "/api/sites", {
-        json: {
-          name: found.name, ...(found.subdomain ? { subdomain: found.subdomain } : {}),
-          accessLevel: ctx.str("access"), folderId: ctx.str("folder"), kind: ctx.str("kind"), source: ctx.str("source") ?? "cli", workspaceId: ctx.str("workspace"),
-        },
-      })).site;
-    } catch (e) {
-      if (e instanceof CliError && e.code === "name_taken") throw new CliError(e.message, { code: e.code, status: e.status, hint: "That address belongs to another site. To update a site of yours, pass its id or address with --site. To make a new one, pick another name." });
-      throw e;
+      site = (
+        await ctx.api.request<{ site: Site }>("POST", "/api/sites", {
+          json: {
+            name: found.name,
+            ...(found.subdomain ? { subdomain: found.subdomain } : {}),
+            accessLevel: ctx.str("access"),
+            folderId: ctx.str("folder"),
+            kind: ctx.str("kind"),
+            source: ctx.str("source") ?? "cli",
+            workspaceId: ctx.str("workspace"),
+          },
+        })
+      ).site;
+    } catch (error) {
+      if (error instanceof CliError && error.code === "name_taken")
+        throw new CliError(error.message, {
+          code: error.code,
+          status: error.status,
+          hint: "That address belongs to another site. To update a site of yours, pass its id or address with --site. To make a new one, pick another name.",
+        });
+      throw error;
     }
     created = true;
     ctx.out.info(`Created site ${site.name} (${site.id}) at ${site.url}`);
@@ -182,24 +306,37 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
   let versionNumber: number | null = null;
   try {
     // Empty start: the new version is exactly the folder, not the folder plus the old files.
-    const made = await ctx.api.request<{ version: Version }>("POST", `/api/sites/${site.id}/versions`, { query: { empty: true } });
+    const made = await ctx.api.request<{ version: Version }>(
+      "POST",
+      `/api/sites/${site.id}/versions`,
+      { query: { empty: true } },
+    );
     versionNumber = made.version.version;
     const base = `/api/sites/${site.id}/versions/${versionNumber}`;
 
-    const manifest = await ctx.api.request<{ registered: string[]; missing: Array<{ path: string; sha256: string; size: number }> }>("POST", `${base}/manifest`, {
+    const manifest = await ctx.api.request<{
+      registered: string[];
+      missing: { path: string; sha256: string; size: number }[];
+    }>("POST", `${base}/manifest`, {
       json: { files: c.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size })) },
     });
     const byPath = new Map(c.files.map((f) => [f.path, f]));
-    const missing = manifest.missing.map((m) => byPath.get(m.path)).filter((f): f is Hashed => Boolean(f));
+    const missing = manifest.missing
+      .map((m) => byPath.get(m.path))
+      .filter((f): f is Hashed => Boolean(f));
 
-    if (missing.length) {
+    if (missing.length > 0) {
       const total = missing.reduce((n, f) => n + f.size, 0);
       ctx.out.info(`Uploading ${missing.length} of ${c.files.length} files (${bytes(total)}) ...`);
       const links = new Map<string, string>();
       for (let i = 0; i < missing.length; i += MAX_FILES_PER_REQUEST) {
         const chunk = missing.slice(i, i + MAX_FILES_PER_REQUEST);
         // Asking for links twice is harmless, so this POST may be retried.
-        const signed = await ctx.api.request<{ urls: Array<{ path: string; url: string }> }>("POST", `${base}/presign`, { json: { files: chunk.map((f) => ({ path: f.path })) }, idempotent: true });
+        const signed = await ctx.api.request<{ urls: { path: string; url: string }[] }>(
+          "POST",
+          `${base}/presign`,
+          { json: { files: chunk.map((f) => ({ path: f.path })) }, idempotent: true },
+        );
         for (const u of signed.urls) links.set(u.path, u.url);
       }
       let done = 0;
@@ -210,25 +347,33 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
           const url = links.get(file.path);
           if (!url) throw new CliError("The server gave no upload link", { code: "no_upload_url" });
           // Only send the signed link. The client retries this PUT independently.
-          const res = await ctx.api.external(url, { method: "PUT", headers: { "x-content-sha256": file.sha256 }, body: await readFile(file.abs) });
+          const res = await ctx.api.external(url, {
+            method: "PUT",
+            headers: { "x-content-sha256": file.sha256 },
+            body: await readFile(file.abs),
+          });
           if (!res.ok) throw await errorFromResponse(res);
           await res.arrayBuffer().catch(() => null);
           sent += file.size;
-        } catch (err) {
+        } catch (error) {
           // Keep this worker available for the next file. Never activate an incomplete draft.
-          const message = err instanceof Error ? err.message : "Upload interrupted";
-          failures.push(new CliError(`Uploading ${file.path} failed: ${message}`, {
-            code: err instanceof CliError ? err.code : "upload_failed",
-            status: err instanceof CliError ? err.status : null,
-            hint: err instanceof CliError ? err.hint : null,
-            exit: 1,
-          }));
+          const message = error instanceof Error ? error.message : "Upload interrupted";
+          failures.push(
+            new CliError(`Uploading ${file.path} failed: ${message}`, {
+              code: error instanceof CliError ? error.code : "upload_failed",
+              status: error instanceof CliError ? error.status : null,
+              hint: error instanceof CliError ? error.hint : null,
+              exit: 1,
+            }),
+          );
         }
-        ctx.out.progress(`Uploading ${++done}/${missing.length} files, ${bytes(sent)} of ${bytes(total)}`);
+        ctx.out.progress(
+          `Uploading ${++done}/${missing.length} files, ${bytes(sent)} of ${bytes(total)}`,
+        );
       });
-      if (failures.length) {
+      if (failures.length > 0) {
         const first = failures[0]!;
-        const messages = failures.slice(0, 5).map(e => e.message);
+        const messages = failures.slice(0, 5).map((e) => e.message);
         if (failures.length > 5) messages.push(`${failures.length - 5} more files failed.`);
         first.message = messages.join("\n");
         throw first;
@@ -237,14 +382,21 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
     }
 
     const defaultPage = ctx.str("default-page");
-    if (defaultPage) await ctx.api.request("PUT", `${base}/default-page`, { json: { defaultPage } });
+    if (defaultPage) {
+      await ctx.api.request("PUT", `${base}/default-page`, { json: { defaultPage } });
+    }
 
     let activated = false;
     if (ctx.bool("activate") !== false) {
-      await ctx.api.request("PUT", `/api/sites/${site.id}/active-version`, { json: { version: versionNumber } });
+      await ctx.api.request("PUT", `/api/sites/${site.id}/active-version`, {
+        json: { version: versionNumber },
+      });
       activated = true;
     }
-    const listed = await ctx.api.request<{ versions: Version[] }>("GET", `/api/sites/${site.id}/versions`);
+    const listed = await ctx.api.request<{ versions: Version[] }>(
+      "GET",
+      `/api/sites/${site.id}/versions`,
+    );
     const version = listed.versions.find((v) => v.version === versionNumber) ?? made.version;
     return {
       site: { id: site.id, name: site.name, url: site.url },
@@ -259,12 +411,18 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
       activated,
       url: site.url,
     };
-  } catch (e) {
+  } catch (error) {
     ctx.out.progressDone();
-    if (e instanceof CliError) {
+    if (error instanceof CliError) {
       const where = `Site ${site.id}${versionNumber === null ? "" : `, version ${versionNumber} (not live)`}.`;
-      e.hint = [e.hint, where, `Run the same command with \`--site ${site.id}\` to try again; files already stored are not uploaded twice.`].filter(Boolean).join(" ");
+      error.hint = [
+        error.hint,
+        where,
+        `Run the same command with \`--site ${site.id}\` to try again; files already stored are not uploaded twice.`,
+      ]
+        .filter(Boolean)
+        .join(" ");
     }
-    throw e;
+    throw error;
   }
 }

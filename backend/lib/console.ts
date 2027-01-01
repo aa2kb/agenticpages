@@ -14,19 +14,34 @@ export const CONSOLE_BASE = "/_console/";
 const NOINDEX = "noindex, nofollow";
 /** Logo files written by scripts/brand-assets.ts into public/, shared with the apex host. */
 export const BRAND_FILES = ["/favicon.svg", "/favicon.ico", "/apple-touch-icon.png"];
-const isBrandFile = (path: string) => BRAND_FILES.includes(path) || /^\/brand\/[a-z-]+\.svg$/.test(path);
+const isBrandFile = (path: string) =>
+  BRAND_FILES.includes(path) || /^\/brand\/[a-z-]+\.svg$/.test(path);
 
 /** Public runtime config for the SPA. Only publishable values belong here. */
-export type ConsoleConfig = { clerkPublishableKey: string; apiUrl: string; appUrl: string; publicUrl: string };
+export type ConsoleConfig = {
+  clerkPublishableKey: string;
+  apiUrl: string;
+  appUrl: string;
+  publicUrl: string;
+};
 
 export function consoleConfig(env: Bindings): ConsoleConfig {
   const key = env.CLERK_PUBLISHABLE_KEY ?? "";
   // A publishable key always starts with pk_; anything else (a secret pasted by mistake) is never served.
-  return { clerkPublishableKey: key.startsWith("pk_") ? key : "", apiUrl: env.APP_URL, appUrl: env.APP_URL, publicUrl: env.PUBLIC_URL };
+  return {
+    clerkPublishableKey: key.startsWith("pk_") ? key : "",
+    apiUrl: env.APP_URL,
+    appUrl: env.APP_URL,
+    publicUrl: env.PUBLIC_URL,
+  };
 }
 
 async function asset(env: Bindings, path: string, method: string): Promise<Response | null> {
-  const res = await env.ASSETS.fetch(new Request(new URL(path, "https://assets.invalid"), { method: method === "HEAD" ? "HEAD" : "GET" }));
+  const res = await env.ASSETS.fetch(
+    new Request(new URL(path, "https://assets.invalid"), {
+      method: method === "HEAD" ? "HEAD" : "GET",
+    }),
+  );
   return res.ok ? res : null;
 }
 
@@ -38,7 +53,10 @@ function withHeaders(res: Response, headers: Record<string, string>): Response {
 
 /** The local dev server (scripts/dev.sh): plain http on *.localhost. Never true in production. */
 function isLocalDev(url: URL): boolean {
-  return url.protocol === "http:" && (url.hostname === "localhost" || url.hostname.endsWith(".localhost"));
+  return (
+    url.protocol === "http:" &&
+    (url.hostname === "localhost" || url.hostname.endsWith(".localhost"))
+  );
 }
 
 /** In local dev, read the built index from Vite on plain localhost (the apex host there, so it does not come back here). */
@@ -51,24 +69,44 @@ async function devIndex(url: URL): Promise<Response | null> {
   }
 }
 
-export async function handleConsoleRequest(request: Request, env: Bindings): Promise<Response | null> {
+export async function handleConsoleRequest(
+  request: Request,
+  env: Bindings,
+): Promise<Response | null> {
   const url = new URL(request.url);
   const path = url.pathname;
   const base = { "x-robots-tag": NOINDEX };
 
   if (path === "/config.json") {
     return new Response(request.method === "HEAD" ? null : JSON.stringify(consoleConfig(env)), {
-      headers: { ...base, "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+      headers: {
+        ...base,
+        "content-type": "application/json; charset=utf-8",
+        "cache-control": "no-store",
+      },
     });
   }
   if (path === "/robots.txt") {
-    return new Response(request.method === "HEAD" ? null : "User-agent: *\nDisallow: /\n", { headers: { ...base, "content-type": "text/plain; charset=utf-8", "cache-control": "public, max-age=3600" } });
+    return new Response(request.method === "HEAD" ? null : "User-agent: *\nDisallow: /\n", {
+      headers: {
+        ...base,
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "public, max-age=3600",
+      },
+    });
   }
   if (isBrandFile(path)) {
     const found = await asset(env, path, request.method);
     if (!found && isLocalDev(url)) return null;
     if (!found || (found.headers.get("content-type") ?? "").includes("text/html")) {
-      return new Response("Not found", { status: 404, headers: { ...base, "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
+      return new Response("Not found", {
+        status: 404,
+        headers: {
+          ...base,
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      });
     }
     return withHeaders(found, { ...base, "cache-control": "public, max-age=86400" });
   }
@@ -76,15 +114,36 @@ export async function handleConsoleRequest(request: Request, env: Bindings): Pro
     const hashed = path.startsWith(`${CONSOLE_BASE}assets/`);
     const found = await asset(env, path, request.method);
     // A missing hashed file must not come back as some HTML fallback page.
-    const res = found && hashed && (found.headers.get("content-type") ?? "").includes("text/html") ? null : found;
+    const res =
+      found && hashed && (found.headers.get("content-type") ?? "").includes("text/html")
+        ? null
+        : found;
     // Local dev: the Worker's assets binding does not see public/, so let Vite serve the file.
     if (!res && isLocalDev(url)) return null;
-    if (!res) return new Response("Not found", { status: 404, headers: { ...base, "content-type": "text/plain; charset=utf-8", "cache-control": "no-store" } });
-    return withHeaders(res, { ...base, "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache" });
+    if (!res) {
+      return new Response("Not found", {
+        status: 404,
+        headers: {
+          ...base,
+          "content-type": "text/plain; charset=utf-8",
+          "cache-control": "no-store",
+        },
+      });
+    }
+    return withHeaders(res, {
+      ...base,
+      "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+    });
   }
   // Workers static assets may redirect /index.html to the folder path, so ask for the folder first.
   const index =
-    (await asset(env, CONSOLE_BASE, request.method)) ?? (await asset(env, `${CONSOLE_BASE}index.html`, request.method)) ?? (isLocalDev(url) ? await devIndex(url) : null);
+    (await asset(env, CONSOLE_BASE, request.method)) ??
+    (await asset(env, `${CONSOLE_BASE}index.html`, request.method)) ??
+    (isLocalDev(url) ? await devIndex(url) : null);
   if (!index || !(index.headers.get("content-type") ?? "").includes("text/html")) return null;
-  return withHeaders(index, { ...base, "content-type": "text/html; charset=utf-8", "cache-control": "no-cache" });
+  return withHeaders(index, {
+    ...base,
+    "content-type": "text/html; charset=utf-8",
+    "cache-control": "no-cache",
+  });
 }

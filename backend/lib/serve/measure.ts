@@ -1,6 +1,8 @@
 import { and, eq, sql } from "drizzle-orm";
 import { z } from "zod";
-import { observations, workspaces, type Site } from "../../db/schema";
+
+import { observations, workspaces } from "../../db/schema";
+import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { sha256Hex } from "../helpers/hash";
 import { rateLimit } from "../helpers/ratelimit";
@@ -18,7 +20,7 @@ export async function policy(db: Db, site: Site, req: Request) {
     .select({ enabled: workspaces.analyticsEnabled, detail: workspaces.detailedAnalytics })
     .from(workspaces)
     .where(eq(workspaces.id, site.workspaceId));
-  return { enabled: !!ws?.enabled, detail: !!ws?.enabled && ws.detail };
+  return { enabled: Boolean(ws?.enabled), detail: Boolean(ws?.enabled) && ws.detail };
 }
 
 export function dimensions(req: Request) {
@@ -27,7 +29,9 @@ export function dimensions(req: Request) {
   const mobile = /Mobi|iPhone|iPod|Windows Phone/i.test(ua);
   const desktop = /Windows|Macintosh|X11|Linux|CrOS/i.test(ua);
   const match = /(Edg(?:A|iOS)?|OPR|Firefox|FxiOS|Chrome|CriOS|Version)\/(\d{1,3})/;
-  const found = /(?:Edg(?:A|iOS)?|OPR)\//.test(ua) ? ua.match(/(Edg(?:A|iOS)?|OPR)\/(\d{1,3})/) : ua.match(match);
+  const found = /(?:Edg(?:A|iOS)?|OPR)\//.test(ua)
+    ? /(Edg(?:A|iOS)?|OPR)\/(\d{1,3})/.exec(ua)
+    : match.exec(ua);
   const names: Record<string, string> = {
     Edg: "Edge",
     EdgA: "Edge",
@@ -40,7 +44,7 @@ export function dimensions(req: Request) {
   const cf = (req as Request & { cf?: { country?: string; region?: string; city?: string } }).cf;
   return {
     device: tablet ? "Tablet" : mobile ? "Mobile" : desktop ? "Desktop" : "Unknown",
-    browser: found ? (names[found[1]!] || found[1]) + " " + found[2] : "Other",
+    browser: found ? `${names[found[1]!] || found[1]} ${found[2]}` : "Other",
     platform: /iPhone|iPad|iPod|Macintosh.*Mobile/i.test(ua)
       ? "iOS"
       : /Android/.test(ua)
@@ -104,7 +108,12 @@ document.addEventListener('click',e=>{
 },true);
 })();`;
 
-const ids = z.object({ view: z.string().uuid(), session: z.string().uuid(), browser: z.string().uuid(), version: z.number().int() });
+const ids = z.object({
+  view: z.string().uuid(),
+  session: z.string().uuid(),
+  browser: z.string().uuid(),
+  version: z.number().int(),
+});
 const body = z.discriminatedUnion("kind", [
   ids
     .extend({
@@ -117,38 +126,75 @@ const body = z.discriminatedUnion("kind", [
       source: z.enum(["Direct", "Embedded", "Internal", "Search", "Referral"]),
     })
     .strict(),
-  ids.extend({ kind: z.literal("click"), id: z.string().uuid(), target: z.string().regex(/^(Link|Button) #[1-9]\d{0,4}$/) }).strict(),
+  ids
+    .extend({
+      kind: z.literal("click"),
+      id: z.string().uuid(),
+      target: z.string().regex(/^(Link|Button) #[1-9]\d{0,4}$/),
+    })
+    .strict(),
 ]);
 
 // An isolated frame has already passed sourceAccess, including current site membership.
-export async function collect(req: Request, env: Bindings, db: Db, site: Site, frame?: {em:string|null;challenge?:string}) {
-  const end = (status: number) => new Response(null, { status, headers: { "cache-control": "no-store" } });
-  if (req.method !== "POST" || req.headers.get("origin") !== new URL(req.url).origin || req.headers.get("content-type") !== "application/json")
+export async function collect(
+  req: Request,
+  env: Bindings,
+  db: Db,
+  site: Site,
+  frame?: { em: string | null; challenge?: string },
+) {
+  const end = (status: number) =>
+    new Response(null, { status, headers: { "cache-control": "no-store" } });
+  if (
+    req.method !== "POST" ||
+    req.headers.get("origin") !== new URL(req.url).origin ||
+    req.headers.get("content-type") !== "application/json"
+  ) {
     return end(403);
-  if (!(Number(req.headers.get("content-length")) > 0 && Number(req.headers.get("content-length")) <= 1024)) return end(413);
+  }
+  if (!(
+    Number(req.headers.get("content-length")) > 0 &&
+    Number(req.headers.get("content-length")) <= 1024
+  )) {
+    return end(413);
+  }
   const result = body.safeParse(await req.json().catch(() => null));
   if (!result.success || result.data.version !== site.activeVersion) return end(400);
-  if (!site.workspaceId || site.sandbox || !(await policy(db, site, req)).detail || (!frame && (await decide(env, db, req, site)) !== "allow")) return end(403);
+  if (
+    !site.workspaceId ||
+    site.sandbox ||
+    !(await policy(db, site, req)).detail ||
+    (!frame && (await decide(env, db, req, site)) !== "allow")
+  ) {
+    return end(403);
+  }
   const ip = req.headers.get("cf-connecting-ip") || "unknown";
-  const key = await sha256Hex([env.TOKEN_ENCRYPTION_KEY, site.id, Math.floor(Date.now() / 60000), ip].join("|"));
+  const key = await sha256Hex(
+    [env.TOKEN_ENCRYPTION_KEY, site.id, Math.floor(Date.now() / 60_000), ip].join("|"),
+  );
   try {
-    await rateLimit(db, "measure:" + key, 180, 60000);
+    await rateLimit(db, `measure:${key}`, 180, 60_000);
   } catch {
     return end(429);
   }
   const event = result.data;
-  const proof = site.accessLevel === "public" ? null : frame ?? await viewerProof(env, req, site);
+  const proof =
+    site.accessLevel === "public" ? null : (frame ?? (await viewerProof(env, req, site)));
   const email = proof?.em ?? null;
   const scope = [site.workspaceId, site.id, email, event.browser].join("|");
   const browserId = (await sha256Hex(scope)).slice(0, 24);
-  const session = (await sha256Hex(scope + "|" + event.session)).slice(0, 24);
-  const viewId = await sha256Hex(session + "|" + event.view);
+  const session = (await sha256Hex(`${scope}|${event.session}`)).slice(0, 24);
+  const viewId = await sha256Hex(`${session}|${event.view}`);
   if (event.kind === "view") {
     if (
       event.file &&
-      !(await env.DB.query("SELECT 1 FROM files f JOIN versions v ON v.id=f.version_id WHERE f.id=$1 AND v.site_id=$2 AND v.version=$3", [event.file, site.id, event.version]).then(r => r.rows[0]))
-    )
+      !(await env.DB.query(
+        "SELECT 1 FROM files f JOIN versions v ON v.id=f.version_id WHERE f.id=$1 AND v.site_id=$2 AND v.version=$3",
+        [event.file, site.id, event.version],
+      ).then((r) => r.rows[0]))
+    ) {
       return end(400);
+    }
     await db
       .insert(observations)
       .values({
@@ -171,20 +217,28 @@ export async function collect(req: Request, env: Bindings, db: Db, site: Site, f
       })
       .onConflictDoNothing();
   } else {
-    const id = await sha256Hex(viewId + "|" + event.id);
+    const id = await sha256Hex(`${viewId}|${event.id}`);
     await db.execute(sql`INSERT INTO observations
       (id,workspace_id,site_id,version,kind,at,view_id,session,browser_id,reader,known,target,file_id,device,browser,platform,country,region,city,language,viewport,source)
       SELECT ${id},workspace_id,site_id,version,'click',${Date.now()},id,session,browser_id,reader,known,${event.target},file_id,device,browser,platform,country,region,city,language,viewport,source
-      FROM observations WHERE id=${viewId} AND kind='view' AND site_id=${site.id} AND version=${event.version} AND at>=${Date.now() - 86400000} ON CONFLICT DO NOTHING`);
+      FROM observations WHERE id=${viewId} AND kind='view' AND site_id=${site.id} AND version=${event.version} AND at>=${Date.now() - 86_400_000} ON CONFLICT DO NOTHING`);
   }
   return end(204);
 }
 
 export async function challenge(db: Db, site: Site, req: Request, id: string) {
-  if (!site.workspaceId || site.accessLevel === "public" || !(await policy(db, site, req)).detail) return;
-  await db
-    .insert(observations)
-    .values({ id, kind: "auth", at: Date.now(), workspaceId: site.workspaceId, siteId: site.id, version: site.activeVersion, ...dimensions(req) });
+  if (!site.workspaceId || site.accessLevel === "public" || !(await policy(db, site, req)).detail) {
+    return;
+  }
+  await db.insert(observations).values({
+    id,
+    kind: "auth",
+    at: Date.now(),
+    workspaceId: site.workspaceId,
+    siteId: site.id,
+    version: site.activeVersion,
+    ...dimensions(req),
+  });
 }
 
 export async function verified(db: Db, req: Request, id: string, email: string) {

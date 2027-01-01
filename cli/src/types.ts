@@ -44,9 +44,20 @@ export type Io = {
   hostname: string;
 };
 
-export type Style = { bold: (s: string) => string; dim: (s: string) => string; red: (s: string) => string; green: (s: string) => string; yellow: (s: string) => string; cyan: (s: string) => string };
+export type Style = {
+  bold: (s: string) => string;
+  dim: (s: string) => string;
+  red: (s: string) => string;
+  green: (s: string) => string;
+  yellow: (s: string) => string;
+  cyan: (s: string) => string;
+};
 
-export type Config = { apiUrl: string; key: string | null; keySource: "flag" | "env" | "file" | null };
+export type Config = {
+  apiUrl: string;
+  key: string | null;
+  keySource: "flag" | "env" | "file" | null;
+};
 
 /** Calls the API. See `client.ts`. */
 export type Api = {
@@ -133,7 +144,16 @@ export class CliError extends Error {
   hint: string | null;
   /** The command already printed its result (e.g. `doctor`): only set the exit code, print nothing more. */
   reported: boolean;
-  constructor(message: string, opts: { code?: string; exit?: number; status?: number | null; hint?: string | null; reported?: boolean } = {}) {
+  constructor(
+    message: string,
+    opts: {
+      code?: string;
+      exit?: number;
+      status?: number | null;
+      hint?: string | null;
+      reported?: boolean;
+    } = {},
+  ) {
     super(message);
     this.name = "CliError";
     this.code = opts.code ?? "error";

@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { afterEach, describe, expect, it, vi } from "vitest";
+
 import { apiKeys, sessions, users, workspaces, workspaceMembers } from "../db/schema";
 import { sha256Hex } from "../lib/helpers/hash";
 import { issueKey } from "../lib/routes/keys";
@@ -16,8 +17,15 @@ async function disable(h: ReturnType<typeof makeHarness>, id: string, status: st
   h.env.CLERK_SECRET_KEY = "fixture";
   if (status === "deleted") return applyEvent(h.db, h.env, "user.deleted", { id }, at);
   const data = {
-    id, primary_email_address_id: "main", email_addresses: [{ id: "main", email_address: "person1@example.com" }],
-    first_name: "One", last_name: "Example", image_url: null, updated_at: at, locked: false, banned: true,
+    id,
+    primary_email_address_id: "main",
+    email_addresses: [{ id: "main", email_address: "person1@example.com" }],
+    first_name: "One",
+    last_name: "Example",
+    image_url: null,
+    updated_at: at,
+    locked: false,
+    banned: true,
   };
   return applyEvent(h.db, h.env, "user.updated", data, at);
 }
@@ -33,7 +41,11 @@ describe("account status after local authentication", () => {
       const cli = await issueKey(h.db, user.id, "CLI", "device");
       const app = await issueKey(h.db, user.id, "App", "app");
       const headers = { cookie: "__Host-ap_session=local" };
-      await h.db.insert(sessions).values({ id: await sha256Hex("local"), userId: user.id, expiresAt: new Date(Date.now() + 600_000) });
+      await h.db.insert(sessions).values({
+        id: await sha256Hex("local"),
+        userId: user.id,
+        expiresAt: new Date(Date.now() + 600_000),
+      });
       const teams = () => h.db.select().from(workspaces).orderBy(workspaces.id);
       const members = () => h.db.select().from(workspaceMembers).orderBy(workspaceMembers.id);
       const before = [await teams(), await members()];
@@ -55,9 +67,11 @@ describe("account status after local authentication", () => {
       expect(lookup).not.toHaveBeenCalled();
       const keys = await h.db.select().from(apiKeys).where(eq(apiKeys.userId, user.id));
       expect(keys).toHaveLength(3);
-      expect(keys.every(k => k.revokedAt)).toBe(true);
+      expect(keys.every((k) => k.revokedAt)).toBe(true);
       expect(await h.db.select().from(sessions)).toHaveLength(1);
-      expect(await h.db.select().from(users).where(eq(users.id, user.id))).toMatchObject([{ deletedAt: status === "deleted" ? expect.any(Date) : null, banned: status === "banned" }]);
+      expect(await h.db.select().from(users).where(eq(users.id, user.id))).toMatchObject([
+        { deletedAt: status === "deleted" ? expect.any(Date) : null, banned: status === "banned" },
+      ]);
       expect([await teams(), await members()]).toEqual(before);
     });
   }
@@ -65,13 +79,18 @@ describe("account status after local authentication", () => {
   it("checks an outstanding authorization code before issuing a new key", async () => {
     const h = makeHarness();
     const admin = await h.user("admin@example.com");
-    const { data } = await h.call("POST", "/api/apps", { key: admin.key, json: { name: "Tool", callbackUrl: "https://tool.example/cb" } });
+    const { data } = await h.call("POST", "/api/apps", {
+      key: admin.key,
+      json: { name: "Tool", callbackUrl: "https://tool.example/cb" },
+    });
     const { key, user } = await h.user();
     const appId = data.app.appId;
     const auth = await h.call("POST", "/api/connect/authorize", { key, json: { appId } });
     expect(auth.status).toBe(200);
     await disable(h, user.clerkId, "deleted");
-    const result = await h.call("POST", "/api/connect/exchange", { json: { appId, appSecret: data.appSecret, code: auth.data.code } });
+    const result = await h.call("POST", "/api/connect/exchange", {
+      json: { appId, appSecret: data.appSecret, code: auth.data.code },
+    });
     expect(result.data.error.code).toBe("invalid_code");
     expect(result.data.apiKey).toBeUndefined();
     expect(await h.db.select().from(apiKeys)).toHaveLength(2);
@@ -81,9 +100,18 @@ describe("account status after local authentication", () => {
     const h = makeHarness();
     const { key, user } = await h.user();
     const { data } = await h.call("POST", "/api/connect/device", { json: { clientName: "CLI" } });
-    expect((await h.call("POST", "/api/connect/device/approve", { key, json: { userCode: data.userCode } })).status).toBe(200);
+    expect(
+      (
+        await h.call("POST", "/api/connect/device/approve", {
+          key,
+          json: { userCode: data.userCode },
+        })
+      ).status,
+    ).toBe(200);
     await disable(h, user.clerkId, "banned");
-    const result = await h.call("POST", "/api/connect/device/poll", { json: { deviceCode: data.deviceCode } });
+    const result = await h.call("POST", "/api/connect/device/poll", {
+      json: { deviceCode: data.deviceCode },
+    });
     expect(result.data).toEqual({ status: "denied" });
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
   });
@@ -97,7 +125,9 @@ describe("account status after local authentication", () => {
     expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
     await h.db.update(users).set({ banned: true }).where(eq(users.id, user.id));
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
-    expect(await h.db.select().from(apiKeys)).toMatchObject([{ revokedAt: null, lastUsedAt: null }]);
+    expect(await h.db.select().from(apiKeys)).toMatchObject([
+      { revokedAt: null, lastUsedAt: null },
+    ]);
     expect(lookup).not.toHaveBeenCalled();
   });
 });

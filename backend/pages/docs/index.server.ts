@@ -1,7 +1,7 @@
 import "../../lib/site-docs";
+import { docHead, loadDoc } from "@site/docs/doc-server";
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
-import { docHead, loadDoc } from "@site/docs/doc-server";
 
 export const prerender = true;
 

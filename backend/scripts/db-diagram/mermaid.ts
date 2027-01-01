@@ -17,8 +17,19 @@ function keysOf(table: PgTable, column: string): string[] {
   const composite = cfg.primaryKeys.some((pk) => pk.columns.some((c) => c.name === column));
   const fk = cfg.foreignKeys.some((f) => f.reference().columns.some((c) => c.name === column));
   const unique =
-    col.isUnique || cfg.indexes.some((i) => i.config.unique && i.config.columns.length === 1 && "name" in i.config.columns[0] && i.config.columns[0].name === column);
-  return [col.primary || composite ? "PK" : "", fk ? "FK" : "", unique && !col.primary ? "UK" : ""].filter(Boolean);
+    col.isUnique ||
+    cfg.indexes.some(
+      (i) =>
+        i.config.unique &&
+        i.config.columns.length === 1 &&
+        "name" in i.config.columns[0] &&
+        i.config.columns[0].name === column,
+    );
+  return [
+    col.primary || composite ? "PK" : "",
+    fk ? "FK" : "",
+    unique && !col.primary ? "UK" : "",
+  ].filter(Boolean);
 }
 
 /** One Mermaid entity block. */
@@ -51,7 +62,9 @@ function relations(tables: PgTable[]): Relation[] {
 
 /** Renders a Mermaid erDiagram for the given tables. */
 export function toMermaid(tables: PgTable[]): string {
-  const rels = relations(tables).map((r) => `    ${r.from} ||--o{ ${r.to} : "${r.label}${r.optional ? " (optional)" : ""}"`);
+  const rels = relations(tables).map(
+    (r) => `    ${r.from} ||--o{ ${r.to} : "${r.label}${r.optional ? " (optional)" : ""}"`,
+  );
   return ["erDiagram", ...rels, "", ...tables.map(entity)].join("\n");
 }
 

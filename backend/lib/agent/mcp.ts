@@ -10,18 +10,28 @@ export const SERVER_INFO = { name: "agenticpages", title: "AgenticPages", versio
 export const MCP_MAX_BODY_BYTES = 25 * 1024 * 1024;
 
 export const ERR = {
-  parse: -32700,
-  invalidRequest: -32600,
-  methodNotFound: -32601,
-  invalidParams: -32602,
-  internal: -32603,
+  parse: -32_700,
+  invalidRequest: -32_600,
+  methodNotFound: -32_601,
+  invalidParams: -32_602,
+  internal: -32_603,
   /** Application error: a tool needs a key and none was sent. */
-  authRequired: -32001,
+  authRequired: -32_001,
 } as const;
 
 type RpcId = string | number | null;
-export type RpcRequest = { jsonrpc: "2.0"; id?: RpcId; method: string; params?: Record<string, unknown> };
-export type RpcResponse = { jsonrpc: "2.0"; id: RpcId; result?: unknown; error?: { code: number; message: string; data?: unknown } };
+export type RpcRequest = {
+  jsonrpc: "2.0";
+  id?: RpcId;
+  method: string;
+  params?: Record<string, unknown>;
+};
+export type RpcResponse = {
+  jsonrpc: "2.0";
+  id: RpcId;
+  result?: unknown;
+  error?: { code: number; message: string; data?: unknown };
+};
 
 export type McpContext = {
   tools: Tool[];
@@ -31,10 +41,15 @@ export type McpContext = {
   urls: { publicUrl: string; appUrl: string };
 };
 
-const rpcError = (id: RpcId, code: number, message: string, data?: unknown): RpcResponse => ({ jsonrpc: "2.0", id, error: { code, message, ...(data !== undefined ? { data } : {}) } });
+const rpcError = (id: RpcId, code: number, message: string, data?: unknown): RpcResponse => ({
+  jsonrpc: "2.0",
+  id,
+  error: { code, message, ...(data === undefined ? {} : { data }) },
+});
 const rpcResult = (id: RpcId, result: unknown): RpcResponse => ({ jsonrpc: "2.0", id, result });
 
-const isObject = (v: unknown): v is Record<string, unknown> => typeof v === "object" && v !== null && !Array.isArray(v);
+const isObject = (v: unknown): v is Record<string, unknown> =>
+  typeof v === "object" && v !== null && !Array.isArray(v);
 
 export const NO_KEY_MESSAGE = (urls: { publicUrl: string; appUrl: string }) =>
   `This tool needs an AgenticPages API key. Send it as "Authorization: Bearer ap_...". Get one by running "agenticpages login" or by creating a key at ${urls.appUrl}/keys. Details: ${urls.publicUrl}/llms.txt`;
@@ -42,13 +57,23 @@ export const NO_KEY_MESSAGE = (urls: { publicUrl: string; appUrl: string }) =>
 /** The tool result for an API answer: the JSON text, flagged as an error for status 400 and above. */
 export function toolResult(res: ApiResult) {
   const text = typeof res.data === "string" ? res.data : JSON.stringify(res.data, null, 2);
-  return { content: [{ type: "text", text }], ...(res.data && typeof res.data === "object" && !Array.isArray(res.data) ? { structuredContent: res.data } : {}), isError: res.status >= 400 };
+  return {
+    content: [{ type: "text", text }],
+    ...(res.data && typeof res.data === "object" && !Array.isArray(res.data)
+      ? { structuredContent: res.data }
+      : {}),
+    isError: res.status >= 400,
+  };
 }
 
 /** Handles one JSON-RPC message. Returns null for notifications (no answer is sent). */
 export async function handleMessage(msg: unknown, ctx: McpContext): Promise<RpcResponse | null> {
   if (!isObject(msg) || msg.jsonrpc !== "2.0" || typeof msg.method !== "string") {
-    return rpcError(isObject(msg) && (typeof msg.id === "string" || typeof msg.id === "number") ? msg.id : null, ERR.invalidRequest, "Invalid JSON-RPC request");
+    return rpcError(
+      isObject(msg) && (typeof msg.id === "string" || typeof msg.id === "number") ? msg.id : null,
+      ERR.invalidRequest,
+      "Invalid JSON-RPC request",
+    );
   }
   const req = msg as unknown as RpcRequest;
   const isNotification = !("id" in req) || req.id === undefined;
@@ -60,7 +85,9 @@ export async function handleMessage(msg: unknown, ctx: McpContext): Promise<RpcR
   switch (req.method) {
     case "initialize": {
       const asked = typeof params.protocolVersion === "string" ? params.protocolVersion : "";
-      const protocolVersion = (MCP_PROTOCOLS as readonly string[]).includes(asked) ? asked : MCP_PROTOCOLS[0];
+      const protocolVersion = (MCP_PROTOCOLS as readonly string[]).includes(asked)
+        ? asked
+        : MCP_PROTOCOLS[0];
       return rpcResult(id, {
         protocolVersion,
         capabilities: { tools: { listChanged: false } },
@@ -68,28 +95,50 @@ export async function handleMessage(msg: unknown, ctx: McpContext): Promise<RpcR
         instructions: `Publish and manage static websites on AgenticPages. Use publish_site to put a folder of files online at https://<workspace>.agenticpages.dev/<name>. A key is needed for tool calls: ${ctx.urls.appUrl}/keys.`,
       });
     }
-    case "ping":
+    case "ping": {
       return rpcResult(id, {});
-    case "tools/list":
-      return rpcResult(id, { tools: ctx.tools.map(({ name, description, inputSchema, annotations }) => ({ name, description, inputSchema, ...(annotations ? { annotations } : {}) })) });
+    }
+    case "tools/list": {
+      return rpcResult(id, {
+        tools: ctx.tools.map(({ name, description, inputSchema, annotations }) => ({
+          name,
+          description,
+          inputSchema,
+          ...(annotations ? { annotations } : {}),
+        })),
+      });
+    }
     case "tools/call": {
       const name = params.name;
-      if (typeof name !== "string") return rpcError(id, ERR.invalidParams, "tools/call needs a tool name");
+      if (typeof name !== "string") {
+        return rpcError(id, ERR.invalidParams, "tools/call needs a tool name");
+      }
       const tool = ctx.tools.find((t) => t.name === name);
       if (!tool) return rpcError(id, ERR.invalidParams, `Unknown tool: ${name}`);
       if (!ctx.call) return rpcError(id, ERR.authRequired, NO_KEY_MESSAGE(ctx.urls));
       const args = isObject(params.arguments) ? params.arguments : {};
       try {
         return rpcResult(id, toolResult(await tool.run(args, ctx.call)));
-      } catch (e) {
+      } catch (error) {
         // Composite tools throw ToolFailure for answers from the API that stopped them.
-        if (e instanceof ToolFailure) return rpcResult(id, toolResult(e.result));
-        console.error("mcp tool failed", name, e);
-        return rpcResult(id, { content: [{ type: "text", text: JSON.stringify({ error: { code: "internal_error", message: "Something went wrong" } }) }], isError: true });
+        if (error instanceof ToolFailure) return rpcResult(id, toolResult(error.result));
+        console.error("mcp tool failed", name, error);
+        return rpcResult(id, {
+          content: [
+            {
+              type: "text",
+              text: JSON.stringify({
+                error: { code: "internal_error", message: "Something went wrong" },
+              }),
+            },
+          ],
+          isError: true,
+        });
       }
     }
-    default:
+    default: {
       return rpcError(id, ERR.methodNotFound, `Method not found: ${req.method}`);
+    }
   }
 }
 

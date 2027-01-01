@@ -1,30 +1,49 @@
-import { transaction } from "../helpers/db";
-import { publishBuild } from "../hosting/publish";
-import { and, desc, eq } from "drizzle-orm";
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { and, desc, eq } from "drizzle-orm";
+
 import { files, versions } from "../../db/schema";
-import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { transaction } from "../helpers/db";
 import { conflict, notFound } from "../helpers/errors";
+import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
+import { publishBuild } from "../hosting/publish";
 import { requireSiteAccess } from "../services/sites";
 import { VersionSchema, versionView } from "../services/siteviews";
 import { createVersion, getVersion } from "../services/versions";
 import type { AppEnv } from "../types";
 
 const siteParam = z.object({ id: idParam("id") });
-const versionParam = siteParam.extend({ version: z.coerce.number().int().min(0).openapi({ param: { name: "version", in: "path" }, example: 1 }) });
+const versionParam = siteParam.extend({
+  version: z.coerce
+    .number()
+    .int()
+    .min(0)
+    .openapi({ param: { name: "version", in: "path" }, example: 1 }),
+});
 
 const create = defineOp({
   method: "post",
   path: "/api/sites/{id}/versions",
   operationId: "createVersion",
   summary: "Create a new version",
-  description: "Starts with the files and default page of the newest version, so you only upload what changed. Pass `empty=true` to start with nothing. The new version is not live until you activate it.",
+  description:
+    "Starts with the files and default page of the newest version, so you only upload what changed. Pass `empty=true` to start with nothing. The new version is not live until you activate it.",
   tags: ["Versions"],
   access: "user",
   cli: "versions create",
   cliExample: "agenticpages versions create st_a1b2c3d4e5f6g7h8 --empty",
-  request: { params: siteParam, query: z.object({ baseVersion: z.coerce.number().int().min(0).optional().openapi({ description: "Copy this live revision for a file edit." }), empty: z.enum(["true", "false"]).optional().openapi({ description: "Start with no files." }) }) },
+  request: {
+    params: siteParam,
+    query: z.object({
+      baseVersion: z.coerce
+        .number()
+        .int()
+        .min(0)
+        .optional()
+        .openapi({ description: "Copy this live revision for a file edit." }),
+      empty: z.enum(["true", "false"]).optional().openapi({ description: "Start with no files." }),
+    }),
+  },
   responses: { 201: jsonResponse(z.object({ version: VersionSchema }), "Created") },
 });
 
@@ -38,7 +57,15 @@ const list = defineOp({
   cli: "versions list",
   cliExample: "agenticpages versions list st_a1b2c3d4e5f6g7h8",
   request: { params: siteParam, query: OptionalPageQuery },
-  responses: { 200: jsonResponse(z.object({ versions: z.array(VersionSchema), activeVersion: z.number().int().nullable(), page: PageMetaSchema })) },
+  responses: {
+    200: jsonResponse(
+      z.object({
+        versions: z.array(VersionSchema),
+        activeVersion: z.number().int().nullable(),
+        page: PageMetaSchema,
+      }),
+    ),
+  },
 });
 
 const activate = defineOp({
@@ -46,13 +73,29 @@ const activate = defineOp({
   path: "/api/sites/{id}/active-version",
   operationId: "setActiveVersion",
   summary: "Make a version live",
-  description: "Also the way to roll back: activate an older version. The CLI's `versions rollback` activates the version before the live one.",
+  description:
+    "Also the way to roll back: activate an older version. The CLI's `versions rollback` activates the version before the live one.",
   tags: ["Versions"],
   access: "user",
   cli: "versions activate",
   cliExample: "agenticpages versions activate st_a1b2c3d4e5f6g7h8 3",
-  request: { params: siteParam, body: jsonBody(z.object({ expectedActive: z.number().int().min(0).optional().openapi({ description: "Reject edits if the live site changed." }), version: z.number().int().min(0).openapi({ example: 3 }) })) },
-  responses: { 200: jsonResponse(z.object({ activeVersion: z.number().int(), version: VersionSchema })) },
+  request: {
+    params: siteParam,
+    body: jsonBody(
+      z.object({
+        expectedActive: z
+          .number()
+          .int()
+          .min(0)
+          .optional()
+          .openapi({ description: "Reject edits if the live site changed." }),
+        version: z.number().int().min(0).openapi({ example: 3 }),
+      }),
+    ),
+  },
+  responses: {
+    200: jsonResponse(z.object({ activeVersion: z.number().int(), version: VersionSchema })),
+  },
 });
 
 const defaultPage = defineOp({
@@ -65,7 +108,12 @@ const defaultPage = defineOp({
   access: "user",
   cli: "versions default-page",
   cliExample: "agenticpages versions default-page st_a1b2c3d4e5f6g7h8 3 about.html",
-  request: { params: versionParam, body: jsonBody(z.object({ defaultPage: z.string().min(1).max(1024).openapi({ example: "index.html" }) })) },
+  request: {
+    params: versionParam,
+    body: jsonBody(
+      z.object({ defaultPage: z.string().min(1).max(1024).openapi({ example: "index.html" }) }),
+    ),
+  },
   responses: { 200: jsonResponse(z.object({ version: VersionSchema })) },
 });
 
@@ -73,29 +121,52 @@ export function registerVersions(api: OpenAPIHono<AppEnv>) {
   api.openapi(create, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const { empty, baseVersion } = c.req.valid("query");
-    if (baseVersion !== undefined && site.activeVersion !== baseVersion) throw conflict("Site changed. Refresh before editing.");
-    const v = await createVersion(c.get("db"), site, c.get("user").id, empty === "true", baseVersion);
+    if (baseVersion !== undefined && site.activeVersion !== baseVersion) {
+      throw conflict("Site changed. Refresh before editing.");
+    }
+    const v = await createVersion(
+      c.get("db"),
+      site,
+      c.get("user").id,
+      empty === "true",
+      baseVersion,
+    );
     return c.json({ version: versionView(v, site.activeVersion) }, 201);
   });
 
   api.openapi(list, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
-    const rows = await c.get("db").select().from(versions).where(eq(versions.siteId, site.id)).orderBy(desc(versions.version));
+    const rows = await c
+      .get("db")
+      .select()
+      .from(versions)
+      .where(eq(versions.siteId, site.id))
+      .orderBy(desc(versions.version));
     const { items, page } = pageOf(rows, c.req.valid("query"));
-    return c.json({ versions: items.map((v) => versionView(v, site.activeVersion)), activeVersion: site.activeVersion, page }, 200);
+    return c.json(
+      {
+        versions: items.map((v) => versionView(v, site.activeVersion)),
+        activeVersion: site.activeVersion,
+        page,
+      },
+      200,
+    );
   });
 
   api.openapi(activate, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
     const { version, expectedActive } = c.req.valid("json");
-    if (expectedActive !== undefined && expectedActive !== site.activeVersion) throw conflict("Site changed. Refresh before publishing.");
+    if (expectedActive !== undefined && expectedActive !== site.activeVersion) {
+      throw conflict("Site changed. Refresh before publishing.");
+    }
     const v = await getVersion(c.get("db"), site.id, version);
     const published = await publishBuild(c.env, site, v, c.get("user").id, expectedActive);
     if (!published) {
-      await transaction(c.env.DB, async client => {
+      await transaction(c.env.DB, async (client) => {
         const result = await client.query(
           "UPDATE sites SET active_version=$1, updated_at=$2 WHERE id=$3 AND ($4::integer IS NULL OR active_version=$4)",
-          [version, Date.now(), site.id, expectedActive ?? null]);
+          [version, Date.now(), site.id, expectedActive ?? null],
+        );
         if (!result.rowCount) throw conflict("Site changed. Refresh before publishing.");
         await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [v.id]);
       });
@@ -108,9 +179,19 @@ export function registerVersions(api: OpenAPIHono<AppEnv>) {
     const site = await requireSiteAccess(c, id);
     const v = await getVersion(c.get("db"), site.id, version);
     const path = c.req.valid("json").defaultPage.replace(/^\/+/, "");
-    const [file] = await c.get("db").select({ id: files.id }).from(files).where(and(eq(files.versionId, v.id), eq(files.path, path))).limit(1);
+    const [file] = await c
+      .get("db")
+      .select({ id: files.id })
+      .from(files)
+      .where(and(eq(files.versionId, v.id), eq(files.path, path)))
+      .limit(1);
     if (!file) throw notFound(`${path} isn't in version ${version}`);
-    const [row] = await c.get("db").update(versions).set({ defaultPage: path }).where(eq(versions.id, v.id)).returning();
+    const [row] = await c
+      .get("db")
+      .update(versions)
+      .set({ defaultPage: path })
+      .where(eq(versions.id, v.id))
+      .returning();
     return c.json({ version: versionView(row!, site.activeVersion) }, 200);
   });
 }

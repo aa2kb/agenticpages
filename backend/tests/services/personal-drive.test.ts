@@ -1,6 +1,7 @@
-import { DatabaseSync } from "node:sqlite";
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import { DatabaseSync } from "node:sqlite";
+
 import { expect, it } from "vitest";
 
 it("repairs renamed solo defaults in place and preserves shared defaults and their grants", () => {
@@ -10,7 +11,9 @@ it("repairs renamed solo defaults in place and preserves shared defaults and the
   const run = (name: string) => db.exec(readFileSync(join(dir, name), "utf8"));
   try {
     db.exec("PRAGMA foreign_keys = ON");
-    for (const file of readdirSync(dir).sort()) if (file.endsWith(".sql") && file < upgrade) run(file);
+    for (const file of readdirSync(dir).sort()) {
+      if (file.endsWith(".sql") && file < upgrade) run(file);
+    }
     db.exec(`
       INSERT INTO users(id,clerk_id,email,created_at,updated_at) VALUES
         ('a','ca','a@example.com',1,1),('b','cb','b@example.com',1,1);
@@ -34,18 +37,34 @@ it("repairs renamed solo defaults in place and preserves shared defaults and the
     run(upgrade);
     const rows = (sql: string) => db.prepare(sql).all();
     expect(rows("SELECT id,name FROM folders WHERE personal=1 AND kind='drive'")).toHaveLength(4);
-    expect(rows("SELECT id,name FROM folders WHERE personal=1 AND workspace_id='solo' ORDER BY id")).toEqual([
-      { id: "dr_solo", name: "Personal Drive" }, { id: "fd_child", name: "Drafts" },
+    expect(
+      rows("SELECT id,name FROM folders WHERE personal=1 AND workspace_id='solo' ORDER BY id"),
+    ).toEqual([
+      { id: "dr_solo", name: "Personal Drive" },
+      { id: "fd_child", name: "Drafts" },
     ]);
     expect(rows("SELECT id,name FROM folders WHERE personal=0 ORDER BY id")).toEqual([
-      { id: "dr_team", name: "Team Library" }, { id: "dr_used", name: "Main drive" },
+      { id: "dr_team", name: "Team Library" },
+      { id: "dr_used", name: "Main drive" },
     ]);
     expect(rows("SELECT folder_id FROM folder_members")).toEqual([{ folder_id: "dr_used" }]);
-    expect(rows("SELECT folder_id,subdomain FROM sites")).toEqual([{ folder_id: "dr_solo", subdomain: "stable" }]);
-    expect(JSON.stringify(rows("EXPLAIN QUERY PLAN SELECT id FROM folders WHERE workspace_id='solo' AND owner_id='a' AND personal=1 AND kind='drive'"))).toContain("folders_personal_idx");
+    expect(rows("SELECT folder_id,subdomain FROM sites")).toEqual([
+      { folder_id: "dr_solo", subdomain: "stable" },
+    ]);
+    expect(
+      JSON.stringify(
+        rows(
+          "EXPLAIN QUERY PLAN SELECT id FROM folders WHERE workspace_id='solo' AND owner_id='a' AND personal=1 AND kind='drive'",
+        ),
+      ),
+    ).toContain("folders_personal_idx");
     expect(() => db.exec("UPDATE folders SET name='New' WHERE id='dr_solo'")).toThrow(/fixed/);
     expect(() => db.exec("DELETE FROM folders WHERE id='dr_solo'")).toThrow(/fixed/);
-    expect(() => db.exec("INSERT INTO folder_members(id,folder_id,user_id,created_at) VALUES ('bad','fd_child','b',2)")).toThrow(/cannot be shared/);
+    expect(() =>
+      db.exec(
+        "INSERT INTO folder_members(id,folder_id,user_id,created_at) VALUES ('bad','fd_child','b',2)",
+      ),
+    ).toThrow(/cannot be shared/);
     db.exec("DELETE FROM workspaces WHERE id='team'");
     expect(rows("SELECT id FROM folders WHERE workspace_id='team'")).toHaveLength(0);
   } finally {

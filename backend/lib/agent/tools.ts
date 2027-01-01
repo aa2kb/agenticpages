@@ -20,7 +20,13 @@ export type Tool = {
   name: string;
   description: string;
   inputSchema: JsonSchema;
-  annotations?: { title?: string; readOnlyHint?: boolean; destructiveHint?: boolean; idempotentHint?: boolean; openWorldHint?: boolean };
+  annotations?: {
+    title?: string;
+    readOnlyHint?: boolean;
+    destructiveHint?: boolean;
+    idempotentHint?: boolean;
+    openWorldHint?: boolean;
+  };
   run: (args: Record<string, unknown>, call: ApiCall) => Promise<ApiResult>;
 };
 
@@ -50,7 +56,13 @@ type Doc = {
   paths?: Record<string, Record<string, Operation>>;
   components?: { schemas?: Record<string, JsonSchema> };
 };
-type Parameter = { name: string; in: "path" | "query" | "header" | "cookie"; required?: boolean; description?: string; schema?: JsonSchema };
+type Parameter = {
+  name: string;
+  in: "path" | "query" | "header" | "cookie";
+  required?: boolean;
+  description?: string;
+  schema?: JsonSchema;
+};
 type Operation = {
   operationId?: string;
   summary?: string;
@@ -63,14 +75,16 @@ type Operation = {
 
 export const toSnake = (id: string) =>
   id
-    .replace(/([a-z0-9])([A-Z])/g, "$1_$2")
-    .replace(/[^a-zA-Z0-9]+/g, "_")
+    .replaceAll(/([a-z0-9])([A-Z])/g, "$1_$2")
+    .replaceAll(/[^a-zA-Z0-9]+/g, "_")
     .toLowerCase();
 
 /** Inlines `$ref`s into a schema so tool input schemas stand alone. Cycles stop at MAX_DEPTH. */
 export function inline(schema: unknown, doc: Doc, depth = 0): JsonSchema {
   if (!schema || typeof schema !== "object") return {};
-  if (Array.isArray(schema)) return schema.map((s) => inline(s, doc, depth)) as unknown as JsonSchema;
+  if (Array.isArray(schema)) {
+    return schema.map((s) => inline(s, doc, depth)) as unknown as JsonSchema;
+  }
   const s = schema as JsonSchema;
   if (typeof s.$ref === "string") {
     const name = s.$ref.replace("#/components/schemas/", "");
@@ -79,7 +93,9 @@ export function inline(schema: unknown, doc: Doc, depth = 0): JsonSchema {
     return inline(target, doc, depth + 1);
   }
   const out: JsonSchema = {};
-  for (const [k, v] of Object.entries(s)) out[k] = v && typeof v === "object" ? inline(v, doc, depth) : v;
+  for (const [k, v] of Object.entries(s)) {
+    out[k] = v && typeof v === "object" ? inline(v, doc, depth) : v;
+  }
   return out;
 }
 
@@ -100,13 +116,18 @@ export function toolsFromOpenApi(doc: Doc): Tool[] {
       const queryParams: string[] = [];
       for (const p of op.parameters ?? []) {
         if (p.in !== "path" && p.in !== "query") continue;
-        properties[p.name] = { ...inline(p.schema, doc), ...(p.description ? { description: p.description } : {}) };
+        properties[p.name] = {
+          ...inline(p.schema, doc),
+          ...(p.description ? { description: p.description } : {}),
+        };
         (p.in === "path" ? pathParams : queryParams).push(p.name);
         if (p.required || p.in === "path") required.push(p.name);
       }
       let bodyKeys: string[] | null = null;
       let bodyKey: string | null = null;
-      const bodySchema = content?.["application/json"]?.schema ? inline(content["application/json"].schema, doc) : null;
+      const bodySchema = content?.["application/json"]?.schema
+        ? inline(content["application/json"].schema, doc)
+        : null;
       if (bodySchema) {
         const props = (bodySchema.properties ?? null) as Record<string, JsonSchema> | null;
         if (props && !Object.keys(props).some((k) => k in properties)) {
@@ -124,8 +145,15 @@ export function toolsFromOpenApi(doc: Doc): Tool[] {
       const cli = op["x-cli"];
       tools.push({
         name,
-        description: [op.summary, op.description, cli ? `CLI: agenticpages ${cli}` : null].filter(Boolean).join(". "),
-        inputSchema: { type: "object", properties, ...(required.length ? { required: [...new Set(required)] } : {}), additionalProperties: false },
+        description: [op.summary, op.description, cli ? `CLI: agenticpages ${cli}` : null]
+          .filter(Boolean)
+          .join(". "),
+        inputSchema: {
+          type: "object",
+          properties,
+          ...(required.length > 0 ? { required: [...new Set(required)] } : {}),
+          additionalProperties: false,
+        },
         annotations: {
           title: op.summary,
           readOnlyHint: method === "get",
@@ -134,15 +162,24 @@ export function toolsFromOpenApi(doc: Doc): Tool[] {
         },
         run: (args, call) => {
           let finalPath = path;
-          for (const p of pathParams) finalPath = finalPath.replace(`{${p}}`, encodeURIComponent(String(args[p] ?? "")));
+          for (const p of pathParams) {
+            finalPath = finalPath.replace(`{${p}}`, encodeURIComponent(String(args[p] ?? "")));
+          }
           const query: Record<string, unknown> = {};
           for (const q of queryParams) if (args[q] !== undefined) query[q] = args[q];
           let json: unknown;
           if (bodyKeys) {
             json = {};
-            for (const k of bodyKeys) if (args[k] !== undefined) (json as Record<string, unknown>)[k] = args[k];
+            for (const k of bodyKeys) {
+              if (args[k] !== undefined) (json as Record<string, unknown>)[k] = args[k];
+            }
           } else if (bodyKey) json = args[bodyKey];
-          return call({ method: method.toUpperCase(), path: finalPath, query, ...(json !== undefined ? { json } : {}) });
+          return call({
+            method: method.toUpperCase(),
+            path: finalPath,
+            query,
+            ...(json === undefined ? {} : { json }),
+          });
         },
       });
     }

@@ -39,7 +39,9 @@ type Fetch = typeof fetch;
 const FAILED = /timed_out|expired|deleted|inactive|blocked|moved/;
 
 /** Turns Cloudflare's two statuses into the one status the product shows. */
-export function dnsStatusFor(state: Pick<SaasState, "hostnameStatus" | "sslStatus">): DomainDnsStatus {
+export function dnsStatusFor(
+  state: Pick<SaasState, "hostnameStatus" | "sslStatus">,
+): DomainDnsStatus {
   if (FAILED.test(state.hostnameStatus) || FAILED.test(state.sslStatus)) return "failed";
   if (state.hostnameStatus !== "active") return "pending_dns";
   if (state.sslStatus !== "active") return "pending_cert";
@@ -61,7 +63,10 @@ const SIM_STEPS: SaasState[] = [
 ];
 
 function simulated(): SaasClient {
-  const at = (id: string, step: number): SaasState => ({ ...SIM_STEPS[Math.min(step, SIM_STEPS.length - 1)]!, id });
+  const at = (id: string, step: number): SaasState => ({
+    ...SIM_STEPS[Math.min(step, SIM_STEPS.length - 1)]!,
+    id,
+  });
   return {
     async create() {
       return at(`sim_${randomId(16)}`, 0);
@@ -77,7 +82,11 @@ function simulated(): SaasClient {
 type CfHostname = {
   id: string;
   status?: string;
-  ssl?: { status?: string; validation_records?: { txt_name?: string; txt_value?: string }[]; validation_errors?: { message?: string }[] };
+  ssl?: {
+    status?: string;
+    validation_records?: { txt_name?: string; txt_value?: string }[];
+    validation_errors?: { message?: string }[];
+  };
   ownership_verification?: { type?: string; name?: string; value?: string };
   verification_errors?: string[];
 };
@@ -86,28 +95,58 @@ function fromCloudflare(h: CfHostname): SaasState {
   const records: DnsRecord[] = [];
   const own = h.ownership_verification;
   if (own?.name && own.value) records.push({ type: "TXT", name: own.name, value: own.value });
-  for (const v of h.ssl?.validation_records ?? []) if (v.txt_name && v.txt_value) records.push({ type: "TXT", name: v.txt_name, value: v.txt_value });
-  const errors = [...(h.verification_errors ?? []), ...(h.ssl?.validation_errors ?? []).map((e) => e.message ?? "").filter(Boolean)];
-  return { id: h.id, hostnameStatus: h.status ?? "pending", sslStatus: h.ssl?.status ?? "initializing", records, errors };
+  for (const v of h.ssl?.validation_records ?? []) {
+    if (v.txt_name && v.txt_value)
+      records.push({ type: "TXT", name: v.txt_name, value: v.txt_value });
+  }
+  const errors = [
+    ...(h.verification_errors ?? []),
+    ...(h.ssl?.validation_errors ?? []).map((e) => e.message ?? "").filter(Boolean),
+  ];
+  return {
+    id: h.id,
+    hostnameStatus: h.status ?? "pending",
+    sslStatus: h.ssl?.status ?? "initializing",
+    records,
+    errors,
+  };
 }
 
 function real(env: Bindings, doFetch: Fetch): SaasClient {
   const token = env.CF_SAAS_TOKEN;
   const zone = env.CF_ZONE_ID;
-  if (!token || !zone) throw new HttpError(503, "saas_not_configured", "Custom domains are not set up on this server yet");
+  if (!token || !zone) {
+    throw new HttpError(
+      503,
+      "saas_not_configured",
+      "Custom domains are not set up on this server yet",
+    );
+  }
   const base = `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(zone)}/custom_hostnames`;
 
-  async function call(path: string, init: RequestInit & { allowMissing?: boolean } = {}): Promise<CfHostname | null> {
+  async function call(
+    path: string,
+    init: RequestInit & { allowMissing?: boolean } = {},
+  ): Promise<CfHostname | null> {
     let res: Response;
     try {
-      res = await doFetch(`${base}${path}`, { ...init, headers: { authorization: `Bearer ${token}`, "content-type": "application/json" } });
+      res = await doFetch(`${base}${path}`, {
+        ...init,
+        headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
+      });
     } catch {
       throw saasError("Could not reach Cloudflare. Try again in a minute.");
     }
     if (res.status === 404 && init.allowMissing) return null;
-    const body = (await res.json().catch(() => null)) as { success?: boolean; result?: CfHostname; errors?: { message?: string }[] } | null;
+    const body = (await res.json().catch(() => null)) as {
+      success?: boolean;
+      result?: CfHostname;
+      errors?: { message?: string }[];
+    } | null;
     if (!res.ok || !body || body.success === false) {
-      throw saasError(`Cloudflare refused the request: ${body?.errors?.[0]?.message ?? `HTTP ${res.status}`}`);
+      throw saasError(
+        `Cloudflare refused the request: ${body?.errors?.[0]?.message ?? `HTTP ${res.status}`}`,
+      );
     }
     return body.result ?? null;
   }
@@ -116,7 +155,10 @@ function real(env: Bindings, doFetch: Fetch): SaasClient {
     async create(hostname) {
       const result = await call("", {
         method: "POST",
-        body: JSON.stringify({ hostname, ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } } }),
+        body: JSON.stringify({
+          hostname,
+          ssl: { method: "http", type: "dv", settings: { min_tls_version: "1.2" } },
+        }),
       });
       if (!result) throw saasError("Cloudflare returned no hostname");
       return fromCloudflare(result);
@@ -140,13 +182,20 @@ export function saasClient(env: Bindings, doFetch: Fetch = fetch): SaasClient {
  * True when `hostname` already has a DNS record on our zone (a name we must not hand out).
  * Fails open when the token cannot read DNS (403) or is missing, and fails closed on network errors and 5xx.
  */
-export async function dnsRecordExists(env: Bindings, hostname: string, doFetch: Fetch = fetch): Promise<boolean> {
+export async function dnsRecordExists(
+  env: Bindings,
+  hostname: string,
+  doFetch: Fetch = fetch,
+): Promise<boolean> {
   if (isSimulated(env) || !env.CF_SAAS_TOKEN || !env.CF_ZONE_ID) return false;
   let res: Response;
   try {
-    res = await doFetch(`https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(env.CF_ZONE_ID)}/dns_records?name=${encodeURIComponent(hostname)}&per_page=1`, {
-      headers: { authorization: `Bearer ${env.CF_SAAS_TOKEN}` },
-    });
+    res = await doFetch(
+      `https://api.cloudflare.com/client/v4/zones/${encodeURIComponent(env.CF_ZONE_ID)}/dns_records?name=${encodeURIComponent(hostname)}&per_page=1`,
+      {
+        headers: { authorization: `Bearer ${env.CF_SAAS_TOKEN}` },
+      },
+    );
   } catch {
     throw saasError("Could not check the name with Cloudflare. Try again in a minute.");
   }

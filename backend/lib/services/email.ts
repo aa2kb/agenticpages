@@ -1,4 +1,5 @@
 import { sql } from "drizzle-orm";
+
 import { emailQuota } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
@@ -13,7 +14,11 @@ const monthKey = (d = new Date()) => d.toISOString().slice(0, 7);
  * EMAIL_MONTHLY_CAP (default 2,500) stops us before any extra cost (docs/costs.md).
  * EMAIL_DELIVERY=log writes the message to the log instead (local development). Tests use a recording binding.
  */
-export async function sendEmail(env: Pick<Bindings, "EMAIL" | "EMAIL_FROM" | "EMAIL_DELIVERY" | "EMAIL_MONTHLY_CAP">, db: Db, mail: Mail): Promise<void> {
+export async function sendEmail(
+  env: Pick<Bindings, "EMAIL" | "EMAIL_FROM" | "EMAIL_DELIVERY" | "EMAIL_MONTHLY_CAP">,
+  db: Db,
+  mail: Mail,
+): Promise<void> {
   const cap = Number(env.EMAIL_MONTHLY_CAP ?? 2500);
   const month = monthKey();
   const [row] = await db
@@ -22,11 +27,21 @@ export async function sendEmail(env: Pick<Bindings, "EMAIL" | "EMAIL_FROM" | "EM
     .onConflictDoUpdate({ target: emailQuota.month, set: { sent: sql`${emailQuota.sent} + 1` } })
     .returning({ sent: emailQuota.sent });
   if ((row?.sent ?? 1) > cap) {
-    throw new HttpError(503, "email_limit_reached", "We can't send more email this month. Try again next month or contact support");
+    throw new HttpError(
+      503,
+      "email_limit_reached",
+      "We can't send more email this month. Try again next month or contact support",
+    );
   }
   if (env.EMAIL_DELIVERY === "log") {
     console.log(`[email:log] to=${mail.to} subject=${mail.subject}\n${mail.text}`);
     return;
   }
-  await env.EMAIL.send({ to: mail.to, from: env.EMAIL_FROM, subject: mail.subject, text: mail.text, ...(mail.html ? { html: mail.html } : {}) });
+  await env.EMAIL.send({
+    to: mail.to,
+    from: env.EMAIL_FROM,
+    subject: mail.subject,
+    text: mail.text,
+    ...(mail.html ? { html: mail.html } : {}),
+  });
 }

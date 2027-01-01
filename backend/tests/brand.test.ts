@@ -1,13 +1,30 @@
 import { readFileSync } from "node:fs";
+
 import { describe, expect, it } from "vitest";
-import { faviconSvg, logoHorizontalSvg, logoSvg, markBody, markSvg, wordmarkSvg } from "../lib/brand/brand";
+
+import {
+  faviconSvg,
+  logoHorizontalSvg,
+  logoSvg,
+  markBody,
+  markSvg,
+  wordmarkSvg,
+} from "../lib/brand/brand";
 import { errorPage } from "../lib/serve/templates";
 
-const asset = (path: string) => readFileSync(new URL("../public/" + path, import.meta.url), "utf8");
+const asset = (path: string) => readFileSync(new URL(`../public/${path}`, import.meta.url), "utf8");
 
 describe("AgenticPages artwork", () => {
-  it.each([["", "#0E1833"], ["-white", "#FFFFFF"]])("keeps shipped SVGs in sync with the boxed mark (%s)", (suffix, fill) => {
-    for (const [name, render] of Object.entries({ mark: markSvg, logo: logoSvg, "logo-horizontal": logoHorizontalSvg, wordmark: wordmarkSvg })) {
+  it.each([
+    ["", "#0E1833"],
+    ["-white", "#FFFFFF"],
+  ])("keeps shipped SVGs in sync with the boxed mark (%s)", (suffix, fill) => {
+    for (const [name, render] of Object.entries({
+      mark: markSvg,
+      logo: logoSvg,
+      "logo-horizontal": logoHorizontalSvg,
+      wordmark: wordmarkSvg,
+    })) {
       const svg = asset(`brand/${name}${suffix}.svg`);
       expect(svg).toBe(render(fill));
       if (name !== "wordmark") {

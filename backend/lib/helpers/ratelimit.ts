@@ -1,7 +1,8 @@
-import { paused } from "../helpers/read-only";
-import { rateLimits } from "../../db/schema";
 import { sql } from "drizzle-orm";
 import type { Context } from "hono";
+
+import { rateLimits } from "../../db/schema";
+import { paused } from "../helpers/read-only";
 import type { Db } from "./db";
 import { HttpError } from "./errors";
 
@@ -15,7 +16,9 @@ export function rateHeaders(info: RateInfo, exceeded = false): Record<string, st
     "X-RateLimit-Remaining": String(Math.max(0, info.remaining)),
     "X-RateLimit-Reset": String(Math.ceil(info.resetAt / 1000)),
   };
-  if (exceeded) headers["Retry-After"] = String(Math.max(1, Math.ceil((info.resetAt - Date.now()) / 1000)));
+  if (exceeded) {
+    headers["Retry-After"] = String(Math.max(1, Math.ceil((info.resetAt - Date.now()) / 1000)));
+  }
   return headers;
 }
 
@@ -23,7 +26,13 @@ export function rateHeaders(info: RateInfo, exceeded = false): Record<string, st
  * Fixed-window counter in PostgreSQL. Throws 429 `rate_limited` (with `Retry-After` and `X-RateLimit-*`) when `limit` is
  * exceeded within `windowMs` for `key`. Returns where the counter stands.
  */
-export async function rateLimit(db: Db, key: string, limit: number, windowMs: number, message = "Too many attempts. Try again in a few minutes"): Promise<RateInfo> {
+export async function rateLimit(
+  db: Db,
+  key: string,
+  limit: number,
+  windowMs: number,
+  message = "Too many attempts. Try again in a few minutes",
+): Promise<RateInfo> {
   const now = Date.now();
   const resetAt = now + windowMs;
   // Reset an expired window, otherwise count up. One statement, so it is atomic in PostgreSQL.
@@ -39,13 +48,23 @@ export async function rateLimit(db: Db, key: string, limit: number, windowMs: nu
     })
     .returning({ count: rateLimits.count, resetAt: rateLimits.resetAt });
   const count = row?.count ?? 1;
-  const info: RateInfo = { limit, remaining: limit - count, resetAt: row?.resetAt ? new Date(row.resetAt).getTime() : resetAt };
+  const info: RateInfo = {
+    limit,
+    remaining: limit - count,
+    resetAt: row?.resetAt ? new Date(row.resetAt).getTime() : resetAt,
+  };
   if (count > limit) throw new HttpError(429, "rate_limited", message, rateHeaders(info, true));
   return info;
 }
 
 /** `rateLimit` that also puts the `X-RateLimit-*` headers on the response. */
-export async function limitRequest(c: Context, key: string, limit: number, windowMs: number, message?: string): Promise<RateInfo> {
+export async function limitRequest(
+  c: Context,
+  key: string,
+  limit: number,
+  windowMs: number,
+  message?: string,
+): Promise<RateInfo> {
   if (paused(c.env)) return { limit, remaining: limit, resetAt: Date.now() + windowMs };
   const info = await rateLimit(c.get("db") as Db, key, limit, windowMs, message);
   for (const [k, v] of Object.entries(rateHeaders(info))) c.header(k, v);

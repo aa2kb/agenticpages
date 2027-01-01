@@ -3,7 +3,9 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdir, mkdtemp, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import { GLOBAL_FLAGS } from "../src/args";
 import { MAX_RETRIES, backoff, createApi, parseRetryAfter, retryable } from "../src/client";
 import { COMMANDS } from "../src/commands";
@@ -11,7 +13,8 @@ import { completionScript } from "../src/completion";
 import { checkClock, checkNode } from "../src/doctor";
 import { compileIgnore, walk } from "../src/files";
 import { makeOut } from "../src/output";
-import { CliError, EXIT, UsageError, exitForStatus, type Io } from "../src/types";
+import { CliError, EXIT, UsageError, exitForStatus } from "../src/types";
+import type { Io } from "../src/types";
 
 const has = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`]).status === 0;
 
@@ -60,27 +63,50 @@ describe("retries", () => {
         const r = replies.shift() ?? 200;
         if (r === "network") throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
         const { status, headers = {} } = typeof r === "number" ? { status: r } : r;
-        return new Response(JSON.stringify(status < 400 ? { ok: true } : { error: { code: `e${status}`, message: `failed ${status}` } }), { status, headers: { "content-type": "application/json", ...headers } });
+        return new Response(
+          JSON.stringify(
+            status < 400
+              ? { ok: true }
+              : { error: { code: `e${status}`, message: `failed ${status}` } },
+          ),
+          { status, headers: { "content-type": "application/json", ...headers } },
+        );
       }) as typeof fetch,
       sleep: async (ms: number) => void waits.push(ms),
       now: () => 0,
     };
-    const api = createApi(io, "https://api.test", "ap_k", { onRetry: (t) => notes.push(t), random: () => 0.5 });
+    const api = createApi(io, "https://api.test", "ap_k", {
+      onRetry: (t) => notes.push(t),
+      random: () => 0.5,
+    });
     return { api, calls, waits, notes };
   }
 
   it("immediately reports maintenance even on idempotent writes", async () => {
     let calls = 0;
     const message = "AgenticPages is temporarily read-only for maintenance.";
-    const api = createApi({
-      now: Date.now,
-      sleep: async () => { throw new Error("Unexpected retry"); },
-      fetch: (async () => {
-        calls++;
-        return Response.json({ error: { code: "read_only", message } }, { status: 503, headers: { "Retry-After": "60" } });
-      }) as typeof fetch,
-    }, "https://api.test", "ap_k");
-    await expect(api.request("POST", "/api/api-keys", { json: {} })).rejects.toMatchObject({ status: 503, message, code: "read_only" });
+    const api = createApi(
+      {
+        now: Date.now,
+        sleep: async () => {
+          throw new Error("Unexpected retry");
+        },
+        fetch: async () => {
+          calls++;
+          return Response.json(
+            { error: { code: "read_only", message } },
+            { status: 503, headers: { "Retry-After": "60" } },
+          );
+        },
+      },
+      "https://api.test",
+      "ap_k",
+    );
+    await expect(api.request("POST", "/api/api-keys", { json: {} })).rejects.toMatchObject({
+      status: 503,
+      message,
+      code: "read_only",
+    });
     expect(calls).toBe(1);
   });
 
@@ -94,7 +120,7 @@ describe("retries", () => {
 
   it("does not wait for a Retry-After over a minute: the error says when to try again", async () => {
     const f = fake([{ status: 429, headers: { "retry-after": "120" } }]);
-    const err = await f.api.request("GET", "/api/sites").catch((e: CliError) => e);
+    const err = await f.api.request("GET", "/api/sites").catch((error: CliError) => error);
     expect(err).toBeInstanceOf(CliError);
     expect((err as CliError).hint).toContain("Try again in 120 s");
     expect(f.waits).toEqual([]);
@@ -102,7 +128,9 @@ describe("retries", () => {
 
   it("retries 5xx and network errors only when sending twice is safe", async () => {
     const post = fake([503]);
-    await expect(post.api.request("POST", "/api/sites/st_1/shares", { json: {} })).rejects.toMatchObject({ status: 503, exit: 1 });
+    await expect(
+      post.api.request("POST", "/api/sites/st_1/shares", { json: {} }),
+    ).rejects.toMatchObject({ status: 503, exit: 1 });
     expect(post.calls).toHaveLength(1);
 
     const marked = fake([503, 200]);
@@ -120,7 +148,10 @@ describe("retries", () => {
 
   it("does not retry client errors", async () => {
     const f = fake([404]);
-    await expect(f.api.request("GET", "/api/sites/st_1")).rejects.toMatchObject({ status: 404, exit: 4 });
+    await expect(f.api.request("GET", "/api/sites/st_1")).rejects.toMatchObject({
+      status: 404,
+      exit: 4,
+    });
     expect(f.calls).toHaveLength(1);
   });
 
@@ -137,7 +168,14 @@ describe("output", () => {
     const out: string[] = [];
     const err: string[] = [];
     let t = 0;
-    const base = { env: {}, stdout: (s: string) => void out.push(s), stderr: (s: string) => void err.push(s), stderrTTY: true, now: () => (t += 50), ...over } as unknown as Io;
+    const base = {
+      env: {},
+      stdout: (s: string) => void out.push(s),
+      stderr: (s: string) => void err.push(s),
+      stderrTTY: true,
+      now: () => (t += 50),
+      ...over,
+    } as unknown as Io;
     return { io: base, out, err };
   }
 
@@ -145,7 +183,11 @@ describe("output", () => {
     const x = io();
     const o = makeOut(x.io, { json: false, color: false, quiet: true });
     o.info("status line");
-    o.data({ id: "st_1" }, () => "Created st_1", () => "st_1");
+    o.data(
+      { id: "st_1" },
+      () => "Created st_1",
+      () => "st_1",
+    );
     o.data({}, () => "Done.");
     expect(x.out).toEqual(["st_1\n"]);
     expect(x.err).toEqual([]);
@@ -158,7 +200,7 @@ describe("output", () => {
     o.progress("2/3"); // 50 ms later: skipped
     o.progress("3/3"); // 100 ms after the first: drawn
     o.data({}, () => "done");
-    expect(x.err).toEqual(["\r\u001b[2K1/3", "\r\u001b[2K3/3", "\r\u001b[2K"]);
+    expect(x.err).toEqual(["\r\u001B[2K1/3", "\r\u001B[2K3/3", "\r\u001B[2K"]);
     expect(x.out).toEqual(["done\n"]);
 
     const piped = io({ stderrTTY: false });
@@ -169,7 +211,21 @@ describe("output", () => {
 
 describe(".agenticpagesignore", () => {
   it("follows .gitignore rules", () => {
-    const ignored = compileIgnore(["# comment", "*.log", "!keep.log", "drafts/", "/root-only.txt", "**/cache", "src/*.map", "\\#hash.txt", "file?.tmp", "[ab].bak", ""].join("\n"));
+    const ignored = compileIgnore(
+      [
+        "# comment",
+        "*.log",
+        "!keep.log",
+        "drafts/",
+        "/root-only.txt",
+        "**/cache",
+        "src/*.map",
+        String.raw`\#hash.txt`,
+        "file?.tmp",
+        "[ab].bak",
+        "",
+      ].join("\n"),
+    );
     const check = (p: string, dir = false) => ignored(p, dir);
     expect(check("debug.log")).toBe(true);
     expect(check("deep/x/debug.log")).toBe(true);
@@ -193,7 +249,13 @@ describe(".agenticpagesignore", () => {
 
   it("is applied by walk, which skips ignored folders without entering them", async () => {
     const root = await mkdtemp(join(tmpdir(), "ap-ignore-"));
-    for (const [p, body] of Object.entries({ ".agenticpagesignore": "drafts/\n*.psd\n", "index.html": "x", "art.psd": "x", "drafts/a.html": "x", "img/b.png": "x" })) {
+    for (const [p, body] of Object.entries({
+      ".agenticpagesignore": "drafts/\n*.psd\n",
+      "index.html": "x",
+      "art.psd": "x",
+      "drafts/a.html": "x",
+      "img/b.png": "x",
+    })) {
       await mkdir(join(root, p, ".."), { recursive: true });
       await writeFile(join(root, p), body);
     }
@@ -220,12 +282,15 @@ describe("doctor checks", () => {
 });
 
 describe("shell completion", () => {
-  const script = (shell: "bash" | "zsh" | "fish") => completionScript(shell, COMMANDS, GLOBAL_FLAGS);
+  const script = (shell: "bash" | "zsh" | "fish") =>
+    completionScript(shell, COMMANDS, GLOBAL_FLAGS);
 
   it("covers every command in every shell", () => {
     for (const shell of ["bash", "zsh", "fish"] as const) {
       const s = script(shell);
-      for (const c of COMMANDS) expect(s, `${shell}: ${c.path}`).toContain(c.path.split(" ").at(-1)!);
+      for (const c of COMMANDS) {
+        expect(s, `${shell}: ${c.path}`).toContain(c.path.split(" ").at(-1)!);
+      }
     }
   });
 
@@ -235,7 +300,12 @@ describe("shell completion", () => {
     execFileSync("sh", ["-c", `cat > "${file}"`], { input: script("bash") });
     expect(spawnSync("bash", ["-n", file]).status).toBe(0);
     const complete = (words: string[]) =>
-      execFileSync("bash", ["-c", `source "$1"; COMP_WORDS=(${words.map((w) => `'${w}'`).join(" ")}); COMP_CWORD=${words.length - 1}; _agenticpages; printf '%s\\n' "\${COMPREPLY[@]}"`, "x", file])
+      execFileSync("bash", [
+        "-c",
+        `source "$1"; COMP_WORDS=(${words.map((w) => `'${w}'`).join(" ")}); COMP_CWORD=${words.length - 1}; _agenticpages; printf '%s\\n' "\${COMPREPLY[@]}"`,
+        "x",
+        file,
+      ])
         .toString()
         .trim()
         .split("\n")
@@ -247,7 +317,10 @@ describe("shell completion", () => {
     expect(complete(["agenticpages", "publish", "--dry"])).toEqual(["--dry-run"]);
     expect(complete(["agenticpages", "publish", "--no-act"])).toEqual(["--no-activate"]);
     // A flag's value is not taken for a command word.
-    expect(complete(["agenticpages", "--api-url", "sites", "sites", "l"]).sort()).toEqual(["links", "list"]);
+    expect(complete(["agenticpages", "--api-url", "sites", "sites", "l"]).sort()).toEqual([
+      "links",
+      "list",
+    ]);
     // After a flag that takes a value, nothing is offered.
     expect(complete(["agenticpages", "publish", "./dist", "--site", ""])).toEqual([]);
   });
@@ -257,7 +330,19 @@ describe("shell completion", () => {
     const file = join(dir, "_agenticpages");
     execFileSync("sh", ["-c", `cat > "${file}"`], { input: script("zsh") });
     expect(spawnSync("zsh", ["-n", file]).status).toBe(0);
-    const out = execFileSync("zsh", ["-f", "-c", `autoload -U compinit; compinit -D -u; source "$1"; print -r -- "$_comps[agenticpages] $_comps[ap]"`, "x", file], { env: { ...process.env, ZDOTDIR: dir, HOME: dir } }).toString().trim();
+    const out = execFileSync(
+      "zsh",
+      [
+        "-f",
+        "-c",
+        `autoload -U compinit; compinit -D -u; source "$1"; print -r -- "$_comps[agenticpages] $_comps[ap]"`,
+        "x",
+        file,
+      ],
+      { env: { ...process.env, ZDOTDIR: dir, HOME: dir } },
+    )
+      .toString()
+      .trim();
     expect(out).toBe("_agenticpages _agenticpages");
   });
 
@@ -271,23 +356,29 @@ describe("idempotent creates", () => {
   it("matches exactly the server's Idempotency-Key operations", async () => {
     const { IDEMPOTENT_CREATES } = await import("../src/client");
     const { IDEMPOTENT_OPERATIONS } = await import("../../backend/lib/middleware/idempotency");
-    expect(IDEMPOTENT_CREATES.map(String).sort()).toEqual(IDEMPOTENT_OPERATIONS.map((o) => String(o.pattern)).sort());
+    expect(IDEMPOTENT_CREATES.map(String).sort()).toEqual(
+      IDEMPOTENT_OPERATIONS.map((o) => String(o.pattern)).sort(),
+    );
   });
 
   it("retries a create after a 503 with the same Idempotency-Key", async () => {
     const { createApi } = await import("../src/client");
-    const seen: Array<string | null> = [];
+    const seen: (string | null)[] = [];
     let n = 0;
     const io = {
       fetch: async (_u: string | URL | Request, init?: RequestInit) => {
         seen.push(new Headers(init?.headers).get("idempotency-key"));
-        return ++n === 1 ? new Response("{}", { status: 503 }) : new Response(JSON.stringify({ site: { id: "st_1" } }), { status: 201 });
+        return ++n === 1
+          ? new Response("{}", { status: 503 })
+          : new Response(JSON.stringify({ site: { id: "st_1" } }), { status: 201 });
       },
       sleep: async () => {},
       now: () => 0,
     };
-    const api = createApi(io as never, "https://example.test", "ap_x");
-    const out = await api.request<{ site: { id: string } }>("POST", "/api/sites", { json: { name: "a" } });
+    const api = createApi(io, "https://example.test", "ap_x");
+    const out = await api.request<{ site: { id: string } }>("POST", "/api/sites", {
+      json: { name: "a" },
+    });
     expect(out.site.id).toBe("st_1");
     expect(seen).toHaveLength(2);
     expect(seen[0]).toMatch(/^[0-9a-f-]{36}$/);

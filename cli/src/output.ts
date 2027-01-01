@@ -1,11 +1,20 @@
 import type { Io, Out, Style } from "./types";
 
-const wrap = (open: number, close: number) => (s: string) => `\u001b[${open}m${s}\u001b[${close}m`;
+const wrap = (open: number, close: number) => (s: string) => `\u001B[${open}m${s}\u001B[${close}m`;
 const plain = (s: string) => s;
 
 export function makeStyle(color: boolean): Style {
-  if (!color) return { bold: plain, dim: plain, red: plain, green: plain, yellow: plain, cyan: plain };
-  return { bold: wrap(1, 22), dim: wrap(2, 22), red: wrap(31, 39), green: wrap(32, 39), yellow: wrap(33, 39), cyan: wrap(36, 39) };
+  if (!color) {
+    return { bold: plain, dim: plain, red: plain, green: plain, yellow: plain, cyan: plain };
+  }
+  return {
+    bold: wrap(1, 22),
+    dim: wrap(2, 22),
+    red: wrap(31, 39),
+    green: wrap(32, 39),
+    yellow: wrap(33, 39),
+    cyan: wrap(36, 39),
+  };
 }
 
 export function colorEnabled(io: Io, noColorFlag: boolean): boolean {
@@ -21,7 +30,7 @@ export function makeOut(io: Io, opts: { json: boolean; color: boolean; quiet?: b
   let showing = false;
   let last = 0;
   const clear = () => {
-    if (showing) io.stderr("\r\u001b[2K");
+    if (showing) io.stderr("\r\u001B[2K");
     showing = false;
   };
   return {
@@ -48,7 +57,7 @@ export function makeOut(io: Io, opts: { json: boolean; color: boolean; quiet?: b
       if (showing && t - last < 80) return;
       last = t;
       const width = Number(io.env.COLUMNS) > 20 ? Number(io.env.COLUMNS) - 1 : 79;
-      io.stderr(`\r\u001b[2K${text.length > width ? `${text.slice(0, width - 1)}…` : text}`);
+      io.stderr(`\r\u001B[2K${text.length > width ? `${text.slice(0, width - 1)}…` : text}`);
       showing = true;
     },
     progressDone: clear,
@@ -56,21 +65,30 @@ export function makeOut(io: Io, opts: { json: boolean; color: boolean; quiet?: b
 }
 
 // oxlint-disable-next-line no-control-regex -- strips the colour codes this file adds
-const ANSI = /\u001b\[[0-9;]*m/g;
-const width = (s: string) => s.replace(ANSI, "").length;
+const ANSI = /\u001B\[[0-9;]*m/g;
+const width = (s: string) => s.replaceAll(ANSI, "").length;
 
 /** Left-aligned columns separated by two spaces. */
 export function table(headers: string[], rows: string[][], style: Style): string {
   const widths = headers.map((h, i) => Math.max(width(h), ...rows.map((r) => width(r[i] ?? ""))));
-  const line = (cells: string[]) => cells.map((c, i) => (i === cells.length - 1 ? c : c + " ".repeat(widths[i]! - width(c)))).join("  ").replace(/\s+$/, "");
+  const line = (cells: string[]) =>
+    cells
+      .map((c, i) => (i === cells.length - 1 ? c : c + " ".repeat(widths[i]! - width(c))))
+      .join("  ")
+      .replace(/\s+$/, "");
   return [style.dim(line(headers)), ...rows.map(line)].join("\n");
 }
 
 /** `label:  value` lines with aligned values. */
-export function details(pairs: Array<[string, string | number | boolean | null | undefined]>, style: Style): string {
+export function details(
+  pairs: [string, string | number | boolean | null | undefined][],
+  style: Style,
+): string {
   const shown = pairs.filter(([, v]) => v !== undefined);
   const w = Math.max(0, ...shown.map(([k]) => k.length));
-  return shown.map(([k, v]) => `${style.dim(`${k}:`.padEnd(w + 1))} ${v === null ? "-" : String(v)}`).join("\n");
+  return shown
+    .map(([k, v]) => `${style.dim(`${k}:`.padEnd(w + 1))} ${v === null ? "-" : String(v)}`)
+    .join("\n");
 }
 
 export function bytes(n: number): string {
@@ -90,7 +108,12 @@ export function when(iso: string | null | undefined): string {
   return iso.slice(0, 16).replace("T", " ");
 }
 
-export function pageLine(page: { total: number; page: number; limit: number; pages: number } | undefined, style: Style): string {
+export function pageLine(
+  page: { total: number; page: number; limit: number; pages: number } | undefined,
+  style: Style,
+): string {
   if (!page) return "";
-  return style.dim(`Page ${page.page} of ${page.pages} (${page.total} in total). Use --page and --limit to move.`);
+  return style.dim(
+    `Page ${page.page} of ${page.pages} (${page.total} in total). Use --page and --limit to move.`,
+  );
 }

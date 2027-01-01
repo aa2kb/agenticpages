@@ -1,22 +1,27 @@
 import type { Site } from "../../db/schema";
 import { faviconSvg } from "../brand/brand";
-import { randomSecret } from "../helpers/ids";
 import { signToken, verifyToken } from "../helpers/hash";
+import { randomSecret } from "../helpers/ids";
 import type { Bindings } from "../types";
 
-export function usesSource(env: Pick<Bindings, "SOURCE_SITES" | "WORKSPACE_VIEWER">, label: string) {
-  return env.WORKSPACE_VIEWER === "1" || !!env.SOURCE_SITES?.split(",").includes(label);
+export function usesSource(
+  env: Pick<Bindings, "SOURCE_SITES" | "WORKSPACE_VIEWER">,
+  label: string,
+) {
+  return env.WORKSPACE_VIEWER === "1" || Boolean(env.SOURCE_SITES?.split(",").includes(label));
 }
 
 // Embed our tab icon without fetching anything from the page owner's files.
-const icon = "data:image/svg+xml," + encodeURIComponent(faviconSvg());
+const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
 
 type Shell = { t: "viewer-shell"; sid: string; host: string; ep: number; exp: number };
 
 /** A host may embed exactly one trusted viewer. Site HTML is never served from this origin. */
 export async function viewerShell(request: Request, env: Bindings, site: Site) {
   const url = new URL(request.url);
-  if (!env.TOKEN_ENCRYPTION_KEY || url.protocol !== "https:") return new Response(null, { status: 503 });
+  if (!env.TOKEN_ENCRYPTION_KEY || url.protocol !== "https:") {
+    return new Response(null, { status: 503 });
+  }
   const app = new URL(env.APP_URL).origin;
   const nonce = randomSecret(20);
   const proof = await signToken(env.TOKEN_ENCRYPTION_KEY, {
@@ -30,7 +35,7 @@ export async function viewerShell(request: Request, env: Bindings, site: Site) {
 <title>AgenticPages</title><link rel="icon" href="${icon}"><style nonce="${nonce}">html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe allow="fullscreen; clipboard-write" title="AgenticPages"></iframe><script nonce="${nonce}">
 const viewer=document.querySelector('iframe'), app=${JSON.stringify(app)};
-const prefix=${JSON.stringify(env.WORKSPACE_VIEWER === "1" ? "/" + site.subdomain : "")};
+const prefix=${JSON.stringify(env.WORKSPACE_VIEWER === "1" ? `/${site.subdomain}` : "")};
 const path=()=>(location.pathname.slice(prefix.length)||'/')+location.search+location.hash;
 viewer.src=app+'/viewer/${encodeURIComponent(site.subdomain)}#'+new URLSearchParams({proof:'${proof}',path:path()});
 addEventListener('message',e=>{
@@ -58,5 +63,7 @@ addEventListener('message',e=>{
 export async function viewerParent(env: Bindings, site: Site, proof: string) {
   if (!env.TOKEN_ENCRYPTION_KEY) return null;
   const shell = await verifyToken<Shell>(env.TOKEN_ENCRYPTION_KEY, proof);
-  return shell?.t === "viewer-shell" && shell.sid === site.id && shell.ep === site.viewerEpoch ? shell.host : null;
+  return shell?.t === "viewer-shell" && shell.sid === site.id && shell.ep === site.viewerEpoch
+    ? shell.host
+    : null;
 }

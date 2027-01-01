@@ -13,15 +13,28 @@ const outDir = join(root, "public", "_cli");
 
 // esbuild is not a direct dependency: use the copy Vite ships with.
 const rootRequire = createRequire(join(root, "package.json"));
-const esbuild = createRequire(rootRequire.resolve("vite/package.json"))("esbuild") as typeof import("esbuild");
+const esbuild = createRequire(rootRequire.resolve("vite/package.json"))(
+  "esbuild",
+) as typeof import("esbuild");
 
 /** Loads a TypeScript module from backend/ (which uses extensionless imports) by bundling it in memory. */
 async function loadCore<T>(entry: string): Promise<T> {
-  const out = await esbuild.build({ entryPoints: [join(coreDir, entry)], bundle: true, format: "esm", platform: "node", write: false, logLevel: "silent" });
-  return (await import(`data:text/javascript;base64,${Buffer.from(out.outputFiles[0]!.text).toString("base64")}`)) as T;
+  const out = await esbuild.build({
+    entryPoints: [join(coreDir, entry)],
+    bundle: true,
+    format: "esm",
+    platform: "node",
+    write: false,
+    logLevel: "silent",
+  });
+  return (await import(
+    `data:text/javascript;base64,${Buffer.from(out.outputFiles[0]!.text).toString("base64")}`
+  )) as T;
 }
 
-const { CLI_ASSETS, buildInstallScript } = await loadCore<typeof import("../../backend/lib/agent/install.ts")>("backend/lib/agent/install.ts");
+const { CLI_ASSETS, buildInstallScript } = await loadCore<
+  typeof import("../../backend/lib/agent/install.ts")
+>("backend/lib/agent/install.ts");
 const fileFor = (asset: { assetPath: string }) => join(root, "public", asset.assetPath);
 
 mkdirSync(outDir, { recursive: true });
@@ -46,8 +59,14 @@ const result = await esbuild.build({
 });
 
 // The CLI has no dependencies: anything outside cli/ and the shared backend/lib/ files in the bundle means a stray import.
-const outside = Object.keys(result.metafile.inputs).filter((p) => !p.startsWith("cli/") && !p.startsWith("backend/lib/"));
-if (outside.length) throw new Error(`The CLI bundle must only contain cli/ and backend/lib/ code, found: ${outside.join(", ")}`);
+const outside = Object.keys(result.metafile.inputs).filter(
+  (p) => !p.startsWith("cli/") && !p.startsWith("backend/lib/"),
+);
+if (outside.length > 0) {
+  throw new Error(
+    `The CLI bundle must only contain cli/ and backend/lib/ code, found: ${outside.join(", ")}`,
+  );
+}
 chmodSync(bundlePath, 0o755);
 
 const installPath = fileFor(CLI_ASSETS["install.sh"]);
@@ -55,4 +74,6 @@ writeFileSync(installPath, buildInstallScript());
 chmodSync(installPath, 0o755);
 
 const kb = (p: string) => `${(statSync(p).size / 1024).toFixed(1)} KB`;
-console.log(`CLI: ${bundlePath.slice(root.length + 1)} (${kb(bundlePath)}), ${installPath.slice(root.length + 1)} (${kb(installPath)})`);
+console.log(
+  `CLI: ${bundlePath.slice(root.length + 1)} (${kb(bundlePath)}), ${installPath.slice(root.length + 1)} (${kb(installPath)})`,
+);

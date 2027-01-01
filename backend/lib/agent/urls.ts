@@ -7,7 +7,11 @@ export const DEFAULT_URLS: Urls = {
   baseDomain: "agenticpages.dev",
 };
 
-export const urlsFromEnv = (env: { PUBLIC_URL: string; APP_URL: string; BASE_DOMAIN: string }): Urls => ({
+export const urlsFromEnv = (env: {
+  PUBLIC_URL: string;
+  APP_URL: string;
+  BASE_DOMAIN: string;
+}): Urls => ({
   publicUrl: env.PUBLIC_URL.replace(/\/$/, ""),
   appUrl: env.APP_URL.replace(/\/$/, ""),
   baseDomain: env.BASE_DOMAIN,

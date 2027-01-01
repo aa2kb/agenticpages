@@ -7,7 +7,11 @@ import type { Command, FlagSpec } from "./types";
 export const SHELLS = ["bash", "zsh", "fish"] as const;
 export type Shell = (typeof SHELLS)[number];
 
-type Node = { path: string; children: Array<{ word: string; summary: string }>; leaf: Command | null };
+type Node = {
+  path: string;
+  children: { word: string; summary: string }[];
+  leaf: Command | null;
+};
 
 /** Every command path and every group prefix (`sites`, `connect device`), with the words that can follow it. */
 function tree(commands: Command[]): Map<string, Node> {
@@ -24,7 +28,12 @@ function tree(commands: Command[]): Map<string, Node> {
       const parent = node(words.slice(0, i).join(" "));
       const word = words[i]!;
       const isLast = i === words.length - 1;
-      if (!parent.children.some((ch) => ch.word === word)) parent.children.push({ word, summary: isLast ? c.summary : `${words.slice(0, i + 1).join(" ")} commands` });
+      if (!parent.children.some((ch) => ch.word === word)) {
+        parent.children.push({
+          word,
+          summary: isLast ? c.summary : `${words.slice(0, i + 1).join(" ")} commands`,
+        });
+      }
       if (isLast) node(c.path).leaf = c;
       else node(words.slice(0, i + 1).join(" "));
     }
@@ -34,18 +43,28 @@ function tree(commands: Command[]): Map<string, Node> {
 
 /** First sentence, without markdown backticks, short enough for a completion menu. */
 const short = (text: string) => {
-  const first = text.replace(/`/g, "").split(/(?<=\.)\s/)[0]!.replace(/\.$/, "");
+  const first = text
+    .replaceAll("`", "")
+    .split(/(?<=\.)\s/)[0]!
+    .replace(/\.$/, "");
   return first.length > 70 ? `${first.slice(0, 69)}…` : first;
 };
 
-const flagsOf = (leaf: Command | null, globals: FlagSpec[]) => [...(leaf?.flags ?? []), ...globals.filter((g) => !leaf?.flags.some((f) => f.name === g.name))];
-const longs = (flags: FlagSpec[]) => flags.flatMap((f) => (f.negatable ? [`--${f.name}`, `--no-${f.name}`] : [`--${f.name}`]));
+const flagsOf = (leaf: Command | null, globals: FlagSpec[]) => [
+  ...(leaf?.flags ?? []),
+  ...globals.filter((g) => !leaf?.flags.some((f) => f.name === g.name)),
+];
+const longs = (flags: FlagSpec[]) =>
+  flags.flatMap((f) => (f.negatable ? [`--${f.name}`, `--no-${f.name}`] : [`--${f.name}`]));
 const takesFile = (f: FlagSpec) => f.value === "<file>" || f.value === "<path>";
 
 function bash(nodes: Map<string, Node>, globals: FlagSpec[]): string {
   const known = [...nodes.keys()].filter(Boolean);
   const cases = [...nodes.values()].map((n) => {
-    const words = [...n.children.map((c) => c.word), ...(n.leaf || n.path === "" ? longs(flagsOf(n.leaf, globals)) : [])];
+    const words = [
+      ...n.children.map((c) => c.word),
+      ...(n.leaf || n.path === "" ? longs(flagsOf(n.leaf, globals)) : []),
+    ];
     // A command that takes files or folders falls back to file names (complete -o default) when nothing matches.
     const files = n.leaf && n.leaf.args.length > 0 ? 1 : 0;
     return `    "${n.path}") words="${words.join(" ")}"; files=${files} ;;`;
@@ -78,20 +97,38 @@ complete -o bashdefault -o default -F _agenticpages agenticpages ap
 `;
 }
 
-const zq = (s: string) => `'${s.replace(/'/g, "'\\''")}'`;
+const zq = (s: string) => `'${s.replaceAll("'", String.raw`'\''`)}'`;
 
 function zsh(nodes: Map<string, Node>, globals: FlagSpec[]): string {
   const known = [...nodes.keys()].filter(Boolean);
   const cases = [...nodes.values()].map((n) => {
-    const items = n.children.map((c) => zq(`${c.word}:${short(c.summary).replace(/:/g, "\\:")}`));
+    const items = n.children.map((c) =>
+      zq(`${c.word}:${short(c.summary).replaceAll(":", String.raw`\:`)}`),
+    );
     const opts = flagsOf(n.leaf, globals).flatMap((f) =>
-      (f.negatable ? [`--${f.name}`, `--no-${f.name}`] : [`--${f.name}`]).map((name) => zq(`${name}:${short(f.description).replace(/:/g, "\\:")}`)),
+      (f.negatable ? [`--${f.name}`, `--no-${f.name}`] : [`--${f.name}`]).map((name) =>
+        zq(`${name}:${short(f.description).replaceAll(":", String.raw`\:`)}`),
+      ),
     );
     const files = n.leaf && n.leaf.args.length > 0 ? 1 : 0;
     return `    ${zq(n.path)}) items=(${items.join(" ")}); opts=(${opts.join(" ")}); files=${files} ;;`;
   });
-  const valueFlags = [...new Set(flagsOf(null, globals).concat([...nodes.values()].flatMap((n) => n.leaf?.flags ?? [])).filter((f) => f.type !== "boolean").map((f) => `--${f.name}`))];
-  const fileFlags = [...new Set([...nodes.values()].flatMap((n) => n.leaf?.flags ?? []).filter(takesFile).map((f) => `--${f.name}`))];
+  const valueFlags = [
+    ...new Set(
+      flagsOf(null, globals)
+        .concat([...nodes.values()].flatMap((n) => n.leaf?.flags ?? []))
+        .filter((f) => f.type !== "boolean")
+        .map((f) => `--${f.name}`),
+    ),
+  ];
+  const fileFlags = [
+    ...new Set(
+      [...nodes.values()]
+        .flatMap((n) => n.leaf?.flags ?? [])
+        .filter(takesFile)
+        .map((f) => `--${f.name}`),
+    ),
+  ];
   return `#compdef agenticpages ap
 # AgenticPages CLI completion for zsh. Generated by \`agenticpages completion zsh\`.
 # Load it with:  source <(agenticpages completion zsh)   (add that line to ~/.zshrc, after compinit)
@@ -129,23 +166,31 @@ fi
 `;
 }
 
-const fq = (s: string) => `'${s.replace(/\\/g, "\\\\").replace(/'/g, "\\'")}'`;
+const fq = (s: string) => `'${s.replaceAll("\\", String.raw`\\`).replaceAll("'", String.raw`\'`)}'`;
 
 function fish(nodes: Map<string, Node>, globals: FlagSpec[]): string {
   const known = [...nodes.keys()].filter(Boolean);
   const lines: string[] = [];
   const cond = (path: string) => fq(`test (__agenticpages_path) = ${JSON.stringify(`/${path}`)}`);
   for (const n of nodes.values()) {
-    for (const c of n.children) lines.push(`complete -c agenticpages -n ${cond(n.path)} -a ${fq(c.word)} -d ${fq(short(c.summary))}`);
+    for (const c of n.children) {
+      lines.push(
+        `complete -c agenticpages -n ${cond(n.path)} -a ${fq(c.word)} -d ${fq(short(c.summary))}`,
+      );
+    }
     if (n.leaf) {
-      if (n.leaf.args.length) lines.push(`complete -c agenticpages -n ${cond(n.path)} -F`);
+      if (n.leaf.args.length > 0) lines.push(`complete -c agenticpages -n ${cond(n.path)} -F`);
       for (const f of n.leaf.flags) {
         const parts = [`complete -c agenticpages -n ${cond(n.path)} -l ${f.name}`];
         if (f.alias) parts.push(`-s ${f.alias}`);
         if (f.type !== "boolean") parts.push(takesFile(f) ? "-r -F" : "-x");
         parts.push(`-d ${fq(short(f.description))}`);
         lines.push(parts.join(" "));
-        if (f.negatable) lines.push(`complete -c agenticpages -n ${cond(n.path)} -l no-${f.name} -d ${fq(`Turn off --${f.name}`)}`);
+        if (f.negatable) {
+          lines.push(
+            `complete -c agenticpages -n ${cond(n.path)} -l no-${f.name} -d ${fq(`Turn off --${f.name}`)}`,
+          );
+        }
       }
     }
   }
@@ -159,7 +204,14 @@ function fish(nodes: Map<string, Node>, globals: FlagSpec[]): string {
   return `# AgenticPages CLI completion for fish. Generated by \`agenticpages completion fish\`.
 # Load it with:  agenticpages completion fish | source   (add that line to ~/.config/fish/config.fish)
 set -g __agenticpages_paths ${known.map(fq).join(" ")}
-set -g __agenticpages_value_flags ${[...new Set(flagsOf(null, globals).concat([...nodes.values()].flatMap((n) => n.leaf?.flags ?? [])).filter((f) => f.type !== "boolean").map((f) => `--${f.name}`))].join(" ")}
+set -g __agenticpages_value_flags ${[
+    ...new Set(
+      flagsOf(null, globals)
+        .concat([...nodes.values()].flatMap((n) => n.leaf?.flags ?? []))
+        .filter((f) => f.type !== "boolean")
+        .map((f) => `--${f.name}`),
+    ),
+  ].join(" ")}
 
 function __agenticpages_path
     set -l tokens (commandline -opc)
@@ -188,5 +240,9 @@ complete -c ap -w agenticpages
 
 export function completionScript(shell: Shell, commands: Command[], globals: FlagSpec[]): string {
   const nodes = tree(commands);
-  return shell === "bash" ? bash(nodes, globals) : shell === "zsh" ? zsh(nodes, globals) : fish(nodes, globals);
+  return shell === "bash"
+    ? bash(nodes, globals)
+    : shell === "zsh"
+      ? zsh(nodes, globals)
+      : fish(nodes, globals);
 }

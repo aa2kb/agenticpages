@@ -1,5 +1,5 @@
-import { defineHead } from "void";
 import { breadcrumbLd, seoHead } from "@site/seo/head";
+import { defineHead } from "void";
 
 export const prerender = true;
 

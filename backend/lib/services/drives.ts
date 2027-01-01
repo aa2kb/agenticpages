@@ -1,12 +1,18 @@
 import { and, eq } from "drizzle-orm";
-import { folders, folderMembers, type Workspace, type User } from "../../db/schema";
+
+import { folders, folderMembers } from "../../db/schema";
+import type { Workspace, User } from "../../db/schema";
 import type { Db } from "../helpers/db";
-import { newId } from "../helpers/ids";
 import { badRequest, notFound } from "../helpers/errors";
+import { newId } from "../helpers/ids";
 
 // Identity comes from the database. A user-controlled name never grants privileges.
 export function checkDriveName(name: string) {
-  const normalized = name.normalize("NFKC").replace(/\p{Default_Ignorable_Code_Point}/gu, "").trim().replace(/\s+/gu, " ");
+  const normalized = name
+    .normalize("NFKC")
+    .replaceAll(/\p{Default_Ignorable_Code_Point}/gu, "")
+    .trim()
+    .replaceAll(/\s+/gu, " ");
   if (normalized.toLowerCase() === "personal drive") {
     throw badRequest("Personal Drive is reserved. Choose a different name.", "reserved_drive_name");
   }
@@ -18,7 +24,9 @@ export async function joinDrive(db: Db, ws: Workspace, user: User, id: string) {
     .select()
     .from(folders)
     .where(and(eq(folders.workspaceId, ws.id), eq(folders.id, id), eq(folders.kind, "drive")));
-  if (!drive || drive.personal || !id.startsWith("dr_") || drive.parentId) throw notFound("No such open drive");
+  if (!drive || drive.personal || !id.startsWith("dr_") || drive.parentId) {
+    throw notFound("No such open drive");
+  }
   if (user.id === drive.ownerId) return false;
   const made = await db
     .insert(folderMembers)

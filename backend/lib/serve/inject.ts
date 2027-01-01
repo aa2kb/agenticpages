@@ -53,11 +53,11 @@ export function injectSnippets(html: string, head: string, body: string): string
   let out = html;
   // Insert the later position first so the earlier index stays valid.
   if (body) {
-    const at = bodyClose !== -1 ? bodyClose : out.length;
+    const at = bodyClose === -1 ? out.length : bodyClose;
     out = out.slice(0, at) + body + out.slice(at);
   }
   if (head) {
-    const at = headClose !== -1 ? headClose : headOpenEnd !== -1 ? headOpenEnd : 0;
+    const at = headClose === -1 ? (headOpenEnd !== -1 ? headOpenEnd : 0) : headClose;
     out = out.slice(0, at) + head + out.slice(at);
   }
   return out;

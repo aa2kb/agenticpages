@@ -3,13 +3,96 @@
  * that already has a DNS record on the zone is refused at runtime through `RESERVED_EXTRA` (set at deploy).
  */
 const HOST_LABELS: readonly string[] = [
-  "app", "source", "www", "docs", "api", "clerk", "accounts", "mail", "status", "admin", "blog", "edge", "cdn", "static", "assets",
-  "auth", "login", "signin", "sign-in", "signup", "sign-up", "console", "dashboard", "dev", "staging", "prod", "production",
-  "test", "demo", "help", "support", "about", "abuse", "security", "privacy", "terms", "legal", "billing", "pay", "payments",
-  "root", "system", "ftp", "smtp", "imap", "pop", "ns", "ns1", "ns2", "mx", "webmail", "autodiscover", "cpanel", "git",
-  "github", "gitlab", "download", "downloads", "install", "cli", "mcp", "skill", "skills", "llms", "cname", "tls", "ssl",
-  "agenticpages", "agentic", "pages", "hosting", "publish", "sites", "site", "web", "official", "team", "staff", "postmaster",
-  "hostmaster", "webmaster", "noreply", "no-reply", "newsletter", "email", "emails", "e", "m", "cf", "cloudflare",
+  "app",
+  "source",
+  "www",
+  "docs",
+  "api",
+  "clerk",
+  "accounts",
+  "mail",
+  "status",
+  "admin",
+  "blog",
+  "edge",
+  "cdn",
+  "static",
+  "assets",
+  "auth",
+  "login",
+  "signin",
+  "sign-in",
+  "signup",
+  "sign-up",
+  "console",
+  "dashboard",
+  "dev",
+  "staging",
+  "prod",
+  "production",
+  "test",
+  "demo",
+  "help",
+  "support",
+  "about",
+  "abuse",
+  "security",
+  "privacy",
+  "terms",
+  "legal",
+  "billing",
+  "pay",
+  "payments",
+  "root",
+  "system",
+  "ftp",
+  "smtp",
+  "imap",
+  "pop",
+  "ns",
+  "ns1",
+  "ns2",
+  "mx",
+  "webmail",
+  "autodiscover",
+  "cpanel",
+  "git",
+  "github",
+  "gitlab",
+  "download",
+  "downloads",
+  "install",
+  "cli",
+  "mcp",
+  "skill",
+  "skills",
+  "llms",
+  "cname",
+  "tls",
+  "ssl",
+  "agenticpages",
+  "agentic",
+  "pages",
+  "hosting",
+  "publish",
+  "sites",
+  "site",
+  "web",
+  "official",
+  "team",
+  "staff",
+  "postmaster",
+  "hostmaster",
+  "webmaster",
+  "noreply",
+  "no-reply",
+  "newsletter",
+  "email",
+  "emails",
+  "e",
+  "m",
+  "cf",
+  "cloudflare",
 ];
 
 // Additional allocation rules are separate from routing. Adding a name here must
@@ -45,8 +128,20 @@ const allocation = [
   // Billing and transactional messages
   "bank banks card cards checkout credit credits donation finance fraud invoice invoices orders payment payment-methods plans purchase purchases",
   "receipt receipts refund refunds renew renewal secure secure-login security-alert subscription subscriptions transaction transactions wallet",
-].flatMap(group => group.split(" "));
-for (const base of ["api", "api-v", "cdn", "dns", "mail", "mx", "ns", "smtp", "static", "web", "www"]) {
+].flatMap((group) => group.split(" "));
+for (const base of [
+  "api",
+  "api-v",
+  "cdn",
+  "dns",
+  "mail",
+  "mx",
+  "ns",
+  "smtp",
+  "static",
+  "web",
+  "www",
+]) {
   for (let i = 1; i <= 10; i++) allocation.push(base + i);
 }
 export const RESERVED_LABELS = [...new Set([...HOST_LABELS, ...allocation])].sort();
@@ -55,7 +150,11 @@ const reserved = new Set(RESERVED_LABELS);
 const PREFIXES = ["clkmail", "clk-", "clk.", "xn--"];
 
 /** Names taken at deploy time (`RESERVED_EXTRA`, comma separated): labels that already have DNS records. */
-export const reservedExtra = (env: object) => ((env as { RESERVED_EXTRA?: string }).RESERVED_EXTRA ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
+export const reservedExtra = (env: object) =>
+  ((env as { RESERVED_EXTRA?: string }).RESERVED_EXTRA ?? "")
+    .split(",")
+    .map((s) => s.trim().toLowerCase())
+    .filter(Boolean);
 
 export function isReservedHost(label: string, extra: readonly string[] = []): boolean {
   const l = label.toLowerCase();

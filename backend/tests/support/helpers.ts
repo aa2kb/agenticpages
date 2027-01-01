@@ -2,8 +2,8 @@ import { createApi } from "../../lib/app";
 import { createDb } from "../../lib/helpers/db";
 import { issueKey } from "../../lib/routes/keys";
 import { upsertUser } from "../../lib/services/users";
-import { makeEnv } from "./env";
 import type { Bindings } from "../../lib/types";
+import { makeEnv } from "./env";
 
 export type Harness = ReturnType<typeof makeHarness>;
 
@@ -20,7 +20,13 @@ export function makeHarness(overrides: Partial<Bindings> = {}) {
     return { user: u, key: secret };
   }
 
-  type Options = { key?: string; json?: unknown; body?: BodyInit; headers?: Record<string, string>; host?: string };
+  type Options = {
+    key?: string;
+    json?: unknown;
+    body?: BodyInit;
+    headers?: Record<string, string>;
+    host?: string;
+  };
   /** Calls the API as if the request came in on `host` (default: the app host). */
   async function call(method: string, path: string, opt: Options = {}) {
     const headers = new Headers(opt.headers);
@@ -28,9 +34,13 @@ export function makeHarness(overrides: Partial<Bindings> = {}) {
     if (opt.json !== undefined) headers.set("content-type", "application/json");
     const host = opt.host ?? "app.agenticpages.test";
     const res = await api.fetch(
-      new Request(`https://${host}${path}`, { method, headers, body: opt.json !== undefined ? JSON.stringify(opt.json) : opt.body }),
+      new Request(`https://${host}${path}`, {
+        method,
+        headers,
+        body: opt.json === undefined ? opt.body : JSON.stringify(opt.json),
+      }),
       ctx.env,
-      { waitUntil() {}, passThroughOnException() {}, props: {} } as unknown as ExecutionContext,
+      { waitUntil() {}, passThroughOnException() {}, props: {} },
     );
     const text = await res.text();
     let data: any = text;

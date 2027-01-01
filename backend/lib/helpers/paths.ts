@@ -12,21 +12,33 @@ export const MAX_SEGMENT_LENGTH = 255;
  * no empty parts, no control characters (NUL included), at most 512 characters, 32 folders deep and 255 per name.
  */
 export function normalizePath(input: string): string {
-  let p = input.replaceAll("\\", "/").replace(/^\.\/+/, "").replace(/^\/+/, "");
+  let p = input
+    .replaceAll("\\", "/")
+    .replace(/^\.\/+/, "")
+    .replace(/^\/+/, "");
   if (!p || p.length > MAX_PATH_LENGTH) throw badRequest("File path is empty or too long");
   // oxlint-disable-next-line no-control-regex -- finds control characters in file paths on purpose
-  if (/[\u0000-\u001f\u007f]/.test(p)) throw badRequest("File path has control characters");
+  if (/[\u0000-\u001F\u007F]/.test(p)) throw badRequest("File path has control characters");
   const parts = p.split("/");
-  if (parts.some((s) => s === "" || s === "." || s === "..")) throw badRequest("File path can't contain empty, '.' or '..' parts");
-  if (parts.length > MAX_PATH_DEPTH + 1) throw badRequest(`File path is more than ${MAX_PATH_DEPTH} folders deep`);
-  if (parts.some((s) => s.length > MAX_SEGMENT_LENGTH)) throw badRequest(`A file or folder name is longer than ${MAX_SEGMENT_LENGTH} characters`);
+  if (parts.some((s) => s === "" || s === "." || s === "..")) {
+    throw badRequest("File path can't contain empty, '.' or '..' parts");
+  }
+  if (parts.length > MAX_PATH_DEPTH + 1) {
+    throw badRequest(`File path is more than ${MAX_PATH_DEPTH} folders deep`);
+  }
+  if (parts.some((s) => s.length > MAX_SEGMENT_LENGTH)) {
+    throw badRequest(`A file or folder name is longer than ${MAX_SEGMENT_LENGTH} characters`);
+  }
   p = parts.join("/");
   return p;
 }
 
 /** True for entries that should never be uploaded from a folder or zip. */
 export function isHiddenEntry(path: string): boolean {
-  return path.startsWith("__MACOSX/") || path.split("/").some((s) => s.startsWith(".") && s !== ".well-known");
+  return (
+    path.startsWith("__MACOSX/") ||
+    path.split("/").some((s) => s.startsWith(".") && s !== ".well-known")
+  );
 }
 
 /** index.html first, then the first html file, then the first pdf, then the first ppt/pptx (alphabetical). */

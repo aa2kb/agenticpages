@@ -1,6 +1,8 @@
-import { transaction } from "../helpers/db";
 import { eq } from "drizzle-orm";
-import { files, type Site, type Version } from "../../db/schema";
+
+import { files } from "../../db/schema";
+import type { Site, Version } from "../../db/schema";
+import { transaction } from "../helpers/db";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, HttpError, notFound } from "../helpers/errors";
 import { isHiddenEntry, normalizePath } from "../helpers/paths";
@@ -10,11 +12,19 @@ import { contentTypeOf, MAX_FILES_PER_VERSION } from "./files";
 type Transfer = { action: "move" | "copy"; from: string; to: string };
 
 function validate(path: string) {
-  if (normalizePath(path) !== path || isHiddenEntry(path)) throw badRequest("Use a visible, site-relative path");
+  if (normalizePath(path) !== path || isHiddenEntry(path)) {
+    throw badRequest("Use a visible, site-relative path");
+  }
 }
 
 /** Folders are literal path prefixes. No LIKE patterns, storage writes or implicit overwrites. */
-export async function transferFiles(env: Bindings, db: Db, site: Site, draft: Version, { action, from, to }: Transfer) {
+export async function transferFiles(
+  env: Bindings,
+  db: Db,
+  site: Site,
+  draft: Version,
+  { action, from, to }: Transfer,
+) {
   const base = draft.draftBase;
   if (base == null || base !== site.activeVersion || draft.version === base) {
     throw conflict("Clone the current live version before transferring files");
@@ -24,51 +34,78 @@ export async function transferFiles(env: Bindings, db: Db, site: Site, draft: Ve
   const target = folder ? to.slice(0, -1) : to;
   validate(folder ? from.slice(0, -1) : from);
   validate(target);
-  if (from === to || (folder && to.startsWith(from))) throw badRequest("Choose a different destination outside the source");
+  if (from === to || (folder && to.startsWith(from))) {
+    throw badRequest("Choose a different destination outside the source");
+  }
 
-  const rows = await db.select({ path: files.path, hash: files.hash, type: files.contentType })
-    .from(files).where(eq(files.versionId, draft.id));
-  const source = rows.filter(r => folder ? r.path.startsWith(from) : r.path === from);
-  if (!source.length) throw notFound("Source does not exist in this version");
+  const rows = await db
+    .select({ path: files.path, hash: files.hash, type: files.contentType })
+    .from(files)
+    .where(eq(files.versionId, draft.id));
+  const source = rows.filter((r) => (folder ? r.path.startsWith(from) : r.path === from));
+  if (source.length === 0) throw notFound("Source does not exist in this version");
   for (const row of source) validate(to + row.path.slice(from.length));
-  if (rows.some(({ path }) => path === target || path.startsWith(target + "/") || target.startsWith(path + "/"))) {
+  if (
+    rows.some(
+      ({ path }) =>
+        path === target || path.startsWith(`${target}/`) || target.startsWith(`${path}/`),
+    )
+  ) {
     throw conflict("A file or folder already occupies the destination", "path_conflict");
   }
   const copy = action === "copy";
   if (copy && rows.length + source.length > MAX_FILES_PER_VERSION) {
-    throw new HttpError(413, "too_many_files", `A version can hold up to ${MAX_FILES_PER_VERSION} files`);
+    throw new HttpError(
+      413,
+      "too_many_files",
+      `A version can hold up to ${MAX_FILES_PER_VERSION} files`,
+    );
   }
 
   // The site lock serializes activation with a draft mutation. Uploads lock the same
   // version row. Re-read the validated names and hashes under those locks.
-  await transaction(env.DB, async client => {
+  await transaction(env.DB, async (client) => {
     const changed = () => conflict("Files or live version changed. Refresh before editing.");
-    const live = await client.query("SELECT id FROM sites WHERE id=$1 AND active_version=$2 AND status='active' FOR UPDATE", [site.id, base]);
+    const live = await client.query(
+      "SELECT id FROM sites WHERE id=$1 AND active_version=$2 AND status='active' FOR UPDATE",
+      [site.id, base],
+    );
     if (!live.rowCount) throw changed();
     const version = await client.query(
       "SELECT id FROM versions WHERE id=$1 AND site_id=$2 AND draft_base=$3 AND version<>$3 FOR UPDATE",
       [draft.id, site.id, base],
     );
     if (!version.rowCount) throw changed();
-    if (env.PUBLISHED_SITES && env.ROUTES &&
-        (await client.query("SELECT 1 FROM publish_locks WHERE site_id=$1", [site.id])).rowCount) throw changed();
+    if (
+      env.PUBLISHED_SITES &&
+      env.ROUTES &&
+      (await client.query("SELECT 1 FROM publish_locks WHERE site_id=$1", [site.id])).rowCount
+    ) {
+      throw changed();
+    }
     const current = await client.query<{ path: string; hash: string }>(
-      "SELECT path,hash FROM files WHERE version_id=$1 FOR UPDATE", [draft.id]);
-    const hashes = new Map(current.rows.map(r => [r.path, r.hash]));
-    if (hashes.size !== rows.length || rows.some(r => hashes.get(r.path) !== r.hash)) throw changed();
+      "SELECT path,hash FROM files WHERE version_id=$1 FOR UPDATE",
+      [draft.id],
+    );
+    const hashes = new Map(current.rows.map((r) => [r.path, r.hash]));
+    if (hashes.size !== rows.length || rows.some((r) => hashes.get(r.path) !== r.hash)) {
+      throw changed();
+    }
 
     const match = folder ? "starts_with(path, $2)" : "path=$2";
     const type = folder ? null : contentTypeOf(to, source[0]!.type);
     const result = copy
       ? await client.query(
-        `INSERT INTO files(id,version_id,path,hash,size,content_type,created_at)
+          `INSERT INTO files(id,version_id,path,hash,size,content_type,created_at)
          SELECT 'fl_'||replace(gen_random_uuid()::text, '-', ''),version_id,$3||substr(path,length($2)+1),
            hash,size,coalesce($4,content_type),$5 FROM files WHERE version_id=$1 AND ${match}`,
-        [draft.id, from, to, type, Date.now()])
+          [draft.id, from, to, type, Date.now()],
+        )
       : await client.query(
-        `UPDATE files SET path=$3||substr(path,length($2)+1),content_type=coalesce($4,content_type)
+          `UPDATE files SET path=$3||substr(path,length($2)+1),content_type=coalesce($4,content_type)
          WHERE version_id=$1 AND ${match}`,
-        [draft.id, from, to, type]);
+          [draft.id, from, to, type],
+        );
     if (result.rowCount !== source.length) throw changed();
     await client.query(
       `UPDATE versions SET default_page=CASE
@@ -79,6 +116,7 @@ export async function transferFiles(env: Bindings, db: Db, site: Site, draft: Ve
        file_count=(SELECT count(*) FROM files WHERE version_id=$1),
        total_size=(SELECT coalesce(sum(size),0) FROM files WHERE version_id=$1)
        WHERE id=$1`,
-      [draft.id, !copy, from, to]);
+      [draft.id, !copy, from, to],
+    );
   });
 }

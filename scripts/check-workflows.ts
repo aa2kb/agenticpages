@@ -30,15 +30,15 @@ const valueOf = (line: string) =>
     .replace(/^\s*[A-Za-z0-9_-]+\s*:\s*/, "")
     .replace(/\s+#.*$/, "")
     .trim()
-    .replace(/^["']|["']$/g, "");
+    .replaceAll(/^["']|["']$/g, "");
 
 /** Labels in a `runs-on` value that are not GitHub-hosted. An expression is allowed. */
 export function nonGitHubLabels(runner: string): string[] {
   if (runner.includes("${{")) return [];
   return runner
-    .replace(/^\[|\]$/g, "")
+    .replaceAll(/^\[|\]$/g, "")
     .split(",")
-    .map((label) => label.trim().replace(/^["']|["']$/g, ""))
+    .map((label) => label.trim().replaceAll(/^["']|["']$/g, ""))
     .filter((label) => label !== "" && !GITHUB_HOSTED.test(label));
 }
 
@@ -62,7 +62,9 @@ export function jobProblems(text: string): JobProblem[] {
     const runner = job.keys.get("runs-on") ?? "";
     const other = nonGitHubLabels(runner);
     if (runner === "" || other.length > 0) {
-      add(`runs on ${other.join(", ") || "no runner"}, not a GitHub-hosted runner (use ubuntu-latest)`);
+      add(
+        `runs on ${other.join(", ") || "no runner"}, not a GitHub-hosted runner (use ubuntu-latest)`,
+      );
     }
   };
 
@@ -93,7 +95,9 @@ export function checkFolders(folders: string[]): { files: number; problems: stri
   let files = 0;
   for (const folder of folders) {
     if (!existsSync(folder)) continue;
-    for (const name of readdirSync(folder).filter((file) => /\.ya?ml$/.test(file)).sort()) {
+    for (const name of readdirSync(folder)
+      .filter((file) => /\.ya?ml$/.test(file))
+      .sort()) {
       files++;
       const path = join(folder, name);
       for (const problem of jobProblems(readFileSync(path, "utf8"))) {
@@ -110,11 +114,15 @@ export function parseArgs(args: string[]): string[] {
 
 if (import.meta.url === pathToFileURL(process.argv[1] ?? "").href) {
   const { files, problems } = checkFolders(parseArgs(process.argv.slice(2)));
-  if (process.argv.length === 2 && files) problems.push("This repository must have no workflow files.");
+  if (process.argv.length === 2 && files) {
+    problems.push("This repository must have no workflow files.");
+  }
   if (problems.length > 0) {
     console.error(problems.join("\n"));
     console.error("See the rules at the top of scripts/check-workflows.ts.");
     process.exit(1);
   }
-  console.log(`check-workflows: ${files} workflow files, every runner job sets timeout-minutes of at most ${MAX_MINUTES} and runs on a GitHub-hosted runner`);
+  console.log(
+    `check-workflows: ${files} workflow files, every runner job sets timeout-minutes of at most ${MAX_MINUTES} and runs on a GitHub-hosted runner`,
+  );
 }

@@ -1,16 +1,24 @@
-import { transaction } from "../helpers/db";
 import { and, eq } from "drizzle-orm";
-import { files, folders, sites, versions, workspaces, type Site, type Version } from "../../db/schema";
-import { blobKey, siteHost } from "../services/sites";
-import { type Bindings } from "../types";
-import { createDb } from "../helpers/db";
+
+import { files, folders, sites, versions, workspaces } from "../../db/schema";
+import type { Site, Version } from "../../db/schema";
+import { transaction, createDb } from "../helpers/db";
 import { badRequest, conflict } from "../helpers/errors";
-import { contentTypeFor } from "../helpers/mime";
-import { prefixOf, validRoute, validPath, type Route } from "./router";
 import { sha256Hex } from "../helpers/hash";
+import { contentTypeFor } from "../helpers/mime";
+import { blobKey, siteHost } from "../services/sites";
+import type { Bindings } from "../types";
+import { prefixOf, validRoute, validPath } from "./router";
+import type { Route } from "./router";
 
 // Only the authenticated activation handler calls this. Never accept prefixes from a client.
-export async function publishBuild(env: Bindings, site: Site, version: Version, userId: string, expectedActive?: number) {
+export async function publishBuild(
+  env: Bindings,
+  site: Site,
+  version: Version,
+  userId: string,
+  expectedActive?: number,
+) {
   const bucket = env.PUBLISHED_SITES;
   if (!bucket || !env.ROUTES || site.accessLevel !== "public") return false;
   const db = createDb(env.DB);
@@ -30,8 +38,9 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
         eq(sites.accessLevel, "public"),
       ),
     );
-  if (!record || site.archivedAt || site.sandbox || site.bodyEnabled || site.headEnabled)
+  if (!record || site.archivedAt || site.sandbox || site.bodyEnabled || site.headEnabled) {
     throw badRequest("This site needs authenticated delivery");
+  }
   const route: Route = {
     workspaceId: record.workspace,
     driveId: record.drive,
@@ -42,21 +51,40 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
   };
   if (!validRoute(route)) throw badRequest("Invalid publication target");
   const prefix = prefixOf(route);
-  const key = prefix + "index.html";
+  const key = `${prefix}index.html`;
   const lock = crypto.randomUUID();
-  const acquired = await env.DB.query("INSERT INTO publish_locks(site_id,owner,started) VALUES($1,$2,$3) ON CONFLICT DO NOTHING", [site.id, lock, Date.now()]);
+  const acquired = await env.DB.query(
+    "INSERT INTO publish_locks(site_id,owner,started) VALUES($1,$2,$3) ON CONFLICT DO NOTHING",
+    [site.id, lock, Date.now()],
+  );
   if (!acquired.rowCount) throw conflict("A publish is already in progress");
   try {
     // Recheck after taking the lock. A competing editor may have published while this request waited.
     const [live] = await db.select().from(sites).where(eq(sites.id, site.id));
-    if (!live || live.status !== "active" || live.archivedAt || live.accessLevel !== "public" ||
-        live.folderId !== record.drive || live.workspaceId !== record.workspace || live.subdomain !== site.subdomain ||
-        live.sandbox || live.bodyEnabled || live.headEnabled || (expectedActive !== undefined && live.activeVersion !== expectedActive))
+    if (
+      !live ||
+      live.status !== "active" ||
+      live.archivedAt ||
+      live.accessLevel !== "public" ||
+      live.folderId !== record.drive ||
+      live.workspaceId !== record.workspace ||
+      live.subdomain !== site.subdomain ||
+      live.sandbox ||
+      live.bodyEnabled ||
+      live.headEnabled ||
+      (expectedActive !== undefined && live.activeVersion !== expectedActive)
+    ) {
       throw conflict("Site changed. Refresh before publishing.");
+    }
     const inventory = await db.select().from(files).where(eq(files.versionId, version.id));
     const entry = inventory.find((f) => f.path === "index.html");
-    if (!entry || inventory.length > 5000 || inventory.reduce((n, f) => n + f.size, 0) > 256 * 1024 * 1024)
+    if (
+      !entry ||
+      inventory.length > 5000 ||
+      inventory.reduce((n, f) => n + f.size, 0) > 256 * 1024 * 1024
+    ) {
       throw badRequest("Use a root index.html and a build under 256 MB");
+    }
     for (const f of inventory) {
       if (
         !validPath(prefix, f.path) ||
@@ -65,10 +93,15 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
         /(?:^|\/)(?:node_modules|__MACOSX|credentials|secrets?|id_rsa|package(?:-lock)?\.json)(?:[./]|$)|\.(?:pem|key|p12|env|zip|gz|tar|7z|map|sql|bak)$/i.test(
           f.path,
         )
-      )
+      ) {
         throw badRequest("Invalid build file");
-      if (f !== entry && (!/^assets\/.+[.-][a-zA-Z0-9_-]{6,}\.[a-z0-9]+$/i.test(f.path) || /\.html?$/i.test(f.path)))
+      }
+      if (
+        f !== entry &&
+        (!/^assets\/.+[.-][a-zA-Z0-9_-]{6,}\.[a-z0-9]+$/i.test(f.path) || /\.html?$/i.test(f.path))
+      ) {
         throw badRequest("Use content-hashed dependencies in assets/");
+      }
     }
     async function readSource(f: (typeof inventory)[number]) {
       const src = await env.SITES.get(blobKey(site.id, f.hash));
@@ -77,9 +110,12 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
       if ((await sha256Hex(body)) !== f.hash) throw badRequest("File checksum mismatch");
       if (
         /^(text\/|application\/(?:javascript|json))/.test(contentTypeFor(f.path)) &&
-        /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|(?:api_key|secret_key|password)\s*[:=]\s*["'][^"']{8,}/i.test(new TextDecoder().decode(body))
-      )
+        /-----BEGIN (?:RSA |EC )?PRIVATE KEY-----|(?:api_key|secret_key|password)\s*[:=]\s*["'][^"']{8,}/i.test(
+          new TextDecoder().decode(body),
+        )
+      ) {
         throw badRequest("Remove credentials before publishing");
+      }
       return body;
     }
     // Validate the complete input before changing any public object. Re-read by digest
@@ -91,7 +127,9 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
       if (f !== entry) {
         const existing = await bucket.head(dest);
         if (existing) {
-          if (existing.customMetadata?.digest !== f.hash) throw conflict("Use a new asset filename for changed bytes");
+          if (existing.customMetadata?.digest !== f.hash) {
+            throw conflict("Use a new asset filename for changed bytes");
+          }
           continue;
         }
       }
@@ -104,18 +142,23 @@ export async function publishBuild(env: Bindings, site: Site, version: Version, 
       });
       if (!saved) throw conflict("Conflicting publish");
     }
-    await transaction(env.DB, async client => {
-      const active = await client.query("UPDATE sites SET active_version=$1 WHERE id=$2 AND active_version IS NOT DISTINCT FROM $3::integer",
-        [version.version, site.id, site.activeVersion]);
+    await transaction(env.DB, async (client) => {
+      const active = await client.query(
+        "UPDATE sites SET active_version=$1 WHERE id=$2 AND active_version IS NOT DISTINCT FROM $3::integer",
+        [version.version, site.id, site.activeVersion],
+      );
       if (!active.rowCount) throw conflict("Site changed. Refresh before publishing.");
       await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [version.id]);
       await client.query(
         `INSERT INTO published_sites(site_id,workspace_id,drive_id,platform_host) VALUES($1,$2,$3,$4)
          ON CONFLICT(site_id) DO UPDATE SET workspace_id=excluded.workspace_id,drive_id=excluded.drive_id,platform_host=excluded.platform_host
          WHERE published_sites.workspace_id<>excluded.workspace_id OR published_sites.drive_id<>excluded.drive_id OR published_sites.platform_host<>excluded.platform_host`,
-        [site.id, record.workspace, record.drive, siteHost(env, site)]);
-      await client.query("INSERT INTO publish_audit(site_id,publisher,at,inventory) VALUES($1,$2,$3,$4)",
-        [site.id, userId, Date.now(), JSON.stringify(inventory.map(f => [f.path, f.hash]))]);
+        [site.id, record.workspace, record.drive, siteHost(env, site)],
+      );
+      await client.query(
+        "INSERT INTO publish_audit(site_id,publisher,at,inventory) VALUES($1,$2,$3,$4)",
+        [site.id, userId, Date.now(), JSON.stringify(inventory.map((f) => [f.path, f.hash]))],
+      );
     });
     return true;
   } finally {

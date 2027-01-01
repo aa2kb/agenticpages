@@ -9,27 +9,111 @@ import { BIN, flagLabel, usageLine } from "./run";
 import type { ArgSpec, Command } from "./types";
 
 /** A reference page. `guide` links the matching guide for background and walkthroughs. */
-export type Page = { slug: string; title: string; description: string; guide?: { title: string; href: string } };
+export type Page = {
+  slug: string;
+  title: string;
+  description: string;
+  guide?: { title: string; href: string };
+};
 
 /** Pages in sidebar order. */
 export const PAGES: Page[] = [
-  { slug: "index", title: "CLI reference", description: "Every agenticpages CLI command, grouped by area, with its arguments, flags and examples." },
-  { slug: "account", title: "Account and keys", description: "CLI commands to sign in, check your setup, install shell completion, and manage API keys and connected apps.", guide: { title: "Account and keys guide", href: "/docs/install" } },
-  { slug: "workspaces", title: "Workspaces", description: "CLI commands to create, switch, join and manage team workspaces, their members and their activity feed." },
-  { slug: "sites", title: "Pages", description: "CLI commands to create, list, read, update, archive, restore and delete pages. The CLI and API call a page a site.", guide: { title: "Publish guide", href: "/docs/publish" } },
-  { slug: "folders", title: "Browse and drives", description: "CLI commands to browse pages, open a page, read your dashboard, organise folders and drives, and star items." },
-  { slug: "publish", title: "Publish and files", description: "CLI commands to publish a folder and to upload, list and delete single files.", guide: { title: "Publish and files guide", href: "/docs/publish" } },
-  { slug: "versions", title: "Versions", description: "CLI commands to list, create and activate versions, roll back and set the default page.", guide: { title: "Versions guide", href: "/docs/versions" } },
-  { slug: "access", title: "Access", description: "CLI commands to set who can view a page, share it by email and list its viewers.", guide: { title: "Access guide", href: "/docs/access" } },
-  { slug: "comments", title: "Comments", description: "CLI commands to read, add, resolve, edit and delete comments on pages, and to see comments across your pages." },
-  { slug: "domains", title: "Domains", description: "CLI commands to add, verify, list and remove custom domains.", guide: { title: "Domains guide", href: "/docs/domains" } },
-  { slug: "analytics", title: "Analytics", description: "CLI commands to read visitor numbers: a page's weekly visitors, a page's views and readers, and workspace analytics.", guide: { title: "Analytics guide", href: "/docs/analytics" } },
-  { slug: "visitors", title: "Visitors", description: "Admin CLI commands to list people outside the team who opened or commented on pages, and to see one visitor's activity." },
-  { slug: "admin", title: "Admin", description: "Admin-only CLI commands for OAuth apps and users." },
+  {
+    slug: "index",
+    title: "CLI reference",
+    description:
+      "Every agenticpages CLI command, grouped by area, with its arguments, flags and examples.",
+  },
+  {
+    slug: "account",
+    title: "Account and keys",
+    description:
+      "CLI commands to sign in, check your setup, install shell completion, and manage API keys and connected apps.",
+    guide: { title: "Account and keys guide", href: "/docs/install" },
+  },
+  {
+    slug: "workspaces",
+    title: "Workspaces",
+    description:
+      "CLI commands to create, switch, join and manage team workspaces, their members and their activity feed.",
+  },
+  {
+    slug: "sites",
+    title: "Pages",
+    description:
+      "CLI commands to create, list, read, update, archive, restore and delete pages. The CLI and API call a page a site.",
+    guide: { title: "Publish guide", href: "/docs/publish" },
+  },
+  {
+    slug: "folders",
+    title: "Browse and drives",
+    description:
+      "CLI commands to browse pages, open a page, read your dashboard, organise folders and drives, and star items.",
+  },
+  {
+    slug: "publish",
+    title: "Publish and files",
+    description: "CLI commands to publish a folder and to upload, list and delete single files.",
+    guide: { title: "Publish and files guide", href: "/docs/publish" },
+  },
+  {
+    slug: "versions",
+    title: "Versions",
+    description:
+      "CLI commands to list, create and activate versions, roll back and set the default page.",
+    guide: { title: "Versions guide", href: "/docs/versions" },
+  },
+  {
+    slug: "access",
+    title: "Access",
+    description: "CLI commands to set who can view a page, share it by email and list its viewers.",
+    guide: { title: "Access guide", href: "/docs/access" },
+  },
+  {
+    slug: "comments",
+    title: "Comments",
+    description:
+      "CLI commands to read, add, resolve, edit and delete comments on pages, and to see comments across your pages.",
+  },
+  {
+    slug: "domains",
+    title: "Domains",
+    description: "CLI commands to add, verify, list and remove custom domains.",
+    guide: { title: "Domains guide", href: "/docs/domains" },
+  },
+  {
+    slug: "analytics",
+    title: "Analytics",
+    description:
+      "CLI commands to read visitor numbers: a page's weekly visitors, a page's views and readers, and workspace analytics.",
+    guide: { title: "Analytics guide", href: "/docs/analytics" },
+  },
+  {
+    slug: "visitors",
+    title: "Visitors",
+    description:
+      "Admin CLI commands to list people outside the team who opened or commented on pages, and to see one visitor's activity.",
+  },
+  {
+    slug: "admin",
+    title: "Admin",
+    description: "Admin-only CLI commands for OAuth apps and users.",
+  },
 ];
 
-const GENERATED = "{/* Generated by core/docs/scripts/gen-cli-docs.ts from cli/src/commands.ts. Do not edit; run pnpm gen:cli-docs. */}";
-const ACCOUNT = new Set(["login", "logout", "whoami", "status", "doctor", "completion", "skill", "keys", "connect"]);
+const GENERATED =
+  "{/* Generated by core/docs/scripts/gen-cli-docs.ts from cli/src/commands.ts. Do not edit; run pnpm gen:cli-docs. */}";
+const ACCOUNT = new Set([
+  "login",
+  "logout",
+  "whoami",
+  "status",
+  "doctor",
+  "completion",
+  "skill",
+  "keys",
+  "connect",
+]);
 const ADMIN = new Set(["apps", "users"]);
 const WORKSPACES = new Set(["workspaces", "members", "activity"]);
 const BROWSE = new Set(["pages", "dashboard", "drives", "folders", "stars"]);
@@ -51,35 +135,59 @@ export function pageOf(cmd: Command): string {
 export function prose(text: string): string {
   return text
     .split(/(`[^`]*`)/)
-    .map((part, i) => (i % 2 ? part : part.replace(/[<>{}]/g, "\\$&")))
+    .map((part, i) => (i % 2 ? part : part.replaceAll(/[<>{}]/g, String.raw`\$&`)))
     .join("");
 }
 
 /** A table cell: a pipe would end the cell, even inside a code span. */
-const cell = (text: string) => text.replace(/\|/g, "\\|");
-const argLabel = (a: ArgSpec) => (a.variadic ? `<${a.name}...>` : a.required ? `<${a.name}>` : `[${a.name}]`);
+const cell = (text: string) => text.replaceAll("|", String.raw`\|`);
+const argLabel = (a: ArgSpec) =>
+  a.variadic ? `<${a.name}...>` : a.required ? `<${a.name}>` : `[${a.name}]`;
 
 function commandSection(cmd: Command): string {
-  const lines = [`## \`${BIN} ${cmd.path}\``, "", prose(cmd.summary), "", "```sh", usageLine(cmd).replace(/ \[options\]$/, " [flags]"), "```"];
-  if (cmd.args.length) {
+  const lines = [
+    `## \`${BIN} ${cmd.path}\``,
+    "",
+    prose(cmd.summary),
+    "",
+    "```sh",
+    usageLine(cmd).replace(/ \[options\]$/, " [flags]"),
+    "```",
+  ];
+  if (cmd.args.length > 0) {
     lines.push("", "| Argument | Description |", "| --- | --- |");
-    for (const a of cmd.args) lines.push(`| \`${cell(argLabel(a))}\` | ${cell(prose(a.description))} |`);
+    for (const a of cmd.args) {
+      lines.push(`| \`${cell(argLabel(a))}\` | ${cell(prose(a.description))} |`);
+    }
   }
-  if (cmd.flags.length) {
+  if (cmd.flags.length > 0) {
     lines.push("", "| Flag | Description |", "| --- | --- |");
-    for (const f of cmd.flags) lines.push(`| \`${cell(flagLabel(f))}\` | ${cell(prose(f.description))} |`);
+    for (const f of cmd.flags) {
+      lines.push(`| \`${cell(flagLabel(f))}\` | ${cell(prose(f.description))} |`);
+    }
   }
   lines.push("", "Examples:", "", "```sh", ...cmd.examples, "```");
   return lines.join("\n");
 }
 
 function head(page: Page): string {
-  return ["---", `title: ${JSON.stringify(page.title)}`, `description: ${JSON.stringify(page.description)}`, "---", "", GENERATED, ""].join("\n");
+  return [
+    "---",
+    `title: ${JSON.stringify(page.title)}`,
+    `description: ${JSON.stringify(page.description)}`,
+    "---",
+    "",
+    GENERATED,
+    "",
+  ].join("\n");
 }
 
 function indexPage(page: Page): string {
   const areas = PAGES.filter((p) => p.slug !== "index").map(
-    (p) => `| [${p.title}](/docs/cli/${p.slug}) | ${COMMANDS.filter((c) => pageOf(c) === p.slug).map((c) => `\`${c.path}\``).join(", ")} |`,
+    (p) =>
+      `| [${p.title}](/docs/cli/${p.slug}) | ${COMMANDS.filter((c) => pageOf(c) === p.slug)
+        .map((c) => `\`${c.path}\``)
+        .join(", ")} |`,
   );
   return [
     head(page),
@@ -112,7 +220,7 @@ function indexPage(page: Page): string {
     "",
     "## Scripts and agents",
     "",
-    "- `--json` on any command prints the API's JSON on stdout. Errors are JSON too: `{\"error\":{\"code\",\"message\",\"status\"}}`.",
+    '- `--json` on any command prints the API\'s JSON on stdout. Errors are JSON too: `{"error":{"code","message","status"}}`.',
     "- `--quiet` (`-q`) prints only the one value a script needs: the id for creates, one id, path or address per line for lists, the URL for `publish`, the secret for `keys create`. Plain actions print nothing.",
     "- The CLI never asks a question when stdin is not a terminal. Commands that delete or reset then need `--yes`.",
     "- Requests that hit a rate limit (429) are retried after the time in `Retry-After` (up to a minute). Server errors (5xx) and network errors are retried with backoff (0.5, 1, 2, 4 s) only when sending twice is safe: reads, uploads to signed links, other repeatable calls, and creates, which carry an `Idempotency-Key` so a retry never makes a second site, version, key, domain or app.",
@@ -153,20 +261,34 @@ export function renderReference(): Record<string, string> {
     const sections = COMMANDS.filter((c) => pageOf(c) === page.slug).map(commandSection);
     out[`${page.slug}.mdx`] = `${head(page)}\n${intro}\n\n${sections.join("\n\n")}\n`;
   }
-  out["meta.json"] = `${JSON.stringify({ title: "CLI Reference", root: true, pages: PAGES.map((p) => p.slug) }, null, 2)}\n`;
+  out["meta.json"] =
+    `${JSON.stringify({ title: "CLI Reference", root: true, pages: PAGES.map((p) => p.slug) }, null, 2)}\n`;
   return out;
 }
 
-type OpInfo = { operationId: string; method: string; path: string; cli: string | null; noCli: string | null };
+type OpInfo = {
+  operationId: string;
+  method: string;
+  path: string;
+  cli: string | null;
+  noCli: string | null;
+};
 
 /** The API operation to CLI command table for docs/features/cli.md. */
 export function renderParityTable(operations: OpInfo[]): string {
   const byPath = new Map(COMMANDS.map((c) => [c.path, c]));
   const rows = operations.map((o) => {
     const cmd = o.cli ? byPath.get(o.cli) : undefined;
-    const inputs = [...(cmd?.args.map((a) => `\`${argLabel(a)}\``) ?? []), ...(cmd?.flags.map((f) => `\`--${f.name}\``) ?? [])].join(" ");
+    const inputs = [
+      ...(cmd?.args.map((a) => `\`${argLabel(a)}\``) ?? []),
+      ...(cmd?.flags.map((f) => `\`--${f.name}\``) ?? []),
+    ].join(" ");
     const where = o.cli ? `\`${BIN} ${o.cli}\`` : `none: ${o.noCli ?? ""}`;
     return `| \`${o.method.toUpperCase()} ${o.path}\` | ${o.operationId} | ${cell(where)} | ${cell(inputs)} |`;
   });
-  return ["| Endpoint | Operation | CLI command | Arguments and flags |", "| --- | --- | --- | --- |", ...rows].join("\n");
+  return [
+    "| Endpoint | Operation | CLI command | Arguments and flags |",
+    "| --- | --- | --- | --- |",
+    ...rows,
+  ].join("\n");
 }

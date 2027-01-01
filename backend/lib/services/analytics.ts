@@ -4,7 +4,9 @@
  * SQL API, rolls them up into weeks and stores them in PostgreSQL, so the console and API read cheap rows.
  */
 import { and, asc, eq, gte, inArray } from "drizzle-orm";
-import { analyticsWeekly, sites, type Site } from "../../db/schema";
+
+import { analyticsWeekly, sites } from "../../db/schema";
+import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import type { Bindings } from "../types";
@@ -19,11 +21,27 @@ const ROW_LIMIT = 100_000;
 export function weekStartOf(time: number | Date): string {
   const d = new Date(typeof time === "number" ? time : time.getTime());
   const day = (d.getUTCDay() + 6) % 7; // Monday = 0
-  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day)).toISOString().slice(0, 10);
+  return new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth(), d.getUTCDate() - day))
+    .toISOString()
+    .slice(0, 10);
 }
 
-export type VisitorDay = { siteId: string; day: string; visitor: string; views: number; seconds: number };
-export type WeekRollup = { siteId: string; weekStart: string; visitors: number; pageviews: number; sessions: number; avgSessionDuration: string; bounceRate: string };
+export type VisitorDay = {
+  siteId: string;
+  day: string;
+  visitor: string;
+  views: number;
+  seconds: number;
+};
+export type WeekRollup = {
+  siteId: string;
+  weekStart: string;
+  visitors: number;
+  pageviews: number;
+  sessions: number;
+  avgSessionDuration: string;
+  bounceRate: string;
+};
 
 /** Groups per-visitor-per-day rows into weekly numbers. A "session" is one visitor on one day; a bounce is a one-page session. */
 export function rollupWeeks(rows: VisitorDay[]): WeekRollup[] {
@@ -50,30 +68,41 @@ export function rollupWeeks(rows: VisitorDay[]): WeekRollup[] {
 }
 
 async function queryVisitorDays(env: Bindings, since: Date, doFetch: Fetch): Promise<VisitorDay[]> {
-  if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) throw new HttpError(503, "not_configured", "Analytics are not set up on this server yet");
+  if (!env.CF_ANALYTICS_TOKEN || !env.CF_ACCOUNT_ID) {
+    throw new HttpError(503, "not_configured", "Analytics are not set up on this server yet");
+  }
   // Only the dataset name (a constant) and a number are put into the SQL text.
   const sinceSeconds = Math.floor(since.getTime() / 1000);
   const query = `SELECT blob1 AS site_id, formatDateTime(timestamp, '%Y-%m-%d') AS day, blob3 AS visitor, SUM(_sample_interval) AS views, toUnixTimestamp(max(timestamp)) - toUnixTimestamp(min(timestamp)) AS seconds FROM ${AE_DATASET} WHERE timestamp >= toDateTime(${sinceSeconds}) GROUP BY site_id, day, visitor LIMIT ${ROW_LIMIT}`;
   let res: Response;
   try {
-    res = await doFetch(`https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/analytics_engine/sql`, {
-      method: "POST",
-      headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
-      body: query,
-    });
+    res = await doFetch(
+      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/analytics_engine/sql`,
+      {
+        method: "POST",
+        headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
+        body: query,
+      },
+    );
   } catch {
     throw new HttpError(502, "analytics_error", "Could not reach Cloudflare analytics");
   }
-  if (!res.ok) throw new HttpError(502, "analytics_error", `Cloudflare analytics answered HTTP ${res.status}`);
+  if (!res.ok) {
+    throw new HttpError(502, "analytics_error", `Cloudflare analytics answered HTTP ${res.status}`);
+  }
   const body = (await res.json().catch(() => null)) as { data?: Record<string, unknown>[] } | null;
-  if (!body || !Array.isArray(body.data)) throw new HttpError(502, "analytics_error", "Cloudflare analytics sent an unexpected answer");
-  return body.data.map((r) => ({
-    siteId: String(r.site_id ?? ""),
-    day: String(r.day ?? ""),
-    visitor: String(r.visitor ?? ""),
-    views: Number(r.views ?? 0),
-    seconds: Math.max(0, Number(r.seconds ?? 0)),
-  })).filter((r) => r.siteId && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(r.views));
+  if (!body || !Array.isArray(body.data)) {
+    throw new HttpError(502, "analytics_error", "Cloudflare analytics sent an unexpected answer");
+  }
+  return body.data
+    .map((r) => ({
+      siteId: String(r.site_id ?? ""),
+      day: String(r.day ?? ""),
+      visitor: String(r.visitor ?? ""),
+      views: Number(r.views ?? 0),
+      seconds: Math.max(0, Number(r.seconds ?? 0)),
+    }))
+    .filter((r) => r.siteId && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(r.views));
 }
 
 export type SyncResult = { processed: number; updated: number; weeks: number };
@@ -82,7 +111,11 @@ export type SyncResult = { processed: number; updated: number; weeks: number };
  * Reads the last `weeks` weeks (current one included) from Analytics Engine, stores the weekly rows and refreshes
  * the totals on each site. Safe to run again: weeks are replaced, not added to.
  */
-export async function syncAnalytics(env: Bindings, db: Db, opt: { weeks?: number; fetch?: Fetch; now?: number } = {}): Promise<SyncResult> {
+export async function syncAnalytics(
+  env: Bindings,
+  db: Db,
+  opt: { weeks?: number; fetch?: Fetch; now?: number } = {},
+): Promise<SyncResult> {
   const weeks = Math.min(Math.max(opt.weeks ?? 2, 1), 12);
   const now = opt.now ?? Date.now();
   const since = new Date(Date.parse(`${weekStartOf(now)}T00:00:00Z`) - (weeks - 1) * 7 * DAY);
@@ -92,7 +125,12 @@ export async function syncAnalytics(env: Bindings, db: Db, opt: { weeks?: number
   const known = new Set<string>();
   const ids = [...new Set(rollups.map((r) => r.siteId))];
   for (let i = 0; i < ids.length; i += 50) {
-    for (const s of await db.select({ id: sites.id }).from(sites).where(inArray(sites.id, ids.slice(i, i + 50)))) known.add(s.id);
+    for (const s of await db
+      .select({ id: sites.id })
+      .from(sites)
+      .where(inArray(sites.id, ids.slice(i, i + 50)))) {
+      known.add(s.id);
+    }
   }
   const syncedAt = new Date(now);
   const touched = new Set<string>();
@@ -103,19 +141,31 @@ export async function syncAnalytics(env: Bindings, db: Db, opt: { weeks?: number
       .values({ ...r, syncedAt })
       .onConflictDoUpdate({
         target: [analyticsWeekly.siteId, analyticsWeekly.weekStart],
-        set: { visitors: r.visitors, pageviews: r.pageviews, sessions: r.sessions, avgSessionDuration: r.avgSessionDuration, bounceRate: r.bounceRate, syncedAt },
+        set: {
+          visitors: r.visitors,
+          pageviews: r.pageviews,
+          sessions: r.sessions,
+          avgSessionDuration: r.avgSessionDuration,
+          bounceRate: r.bounceRate,
+          syncedAt,
+        },
       });
     touched.add(r.siteId);
   }
   for (const siteId of touched) await refreshSiteTotals(db, siteId, syncedAt);
-  return { processed: rows.length, updated: touched.size, weeks: rollups.filter((r) => known.has(r.siteId)).length };
+  return {
+    processed: rows.length,
+    updated: touched.size,
+    weeks: rollups.filter((r) => known.has(r.siteId)).length,
+  };
 }
 
 /** All-time totals on the site row, from its weekly rows. Averages are weighted by sessions. */
 async function refreshSiteTotals(db: Db, siteId: string, syncedAt: Date) {
   const weeks = await db.select().from(analyticsWeekly).where(eq(analyticsWeekly.siteId, siteId));
   const sessions = weeks.reduce((n, w) => n + w.sessions, 0);
-  const weighted = (pick: (w: (typeof weeks)[number]) => string) => (sessions ? weeks.reduce((n, w) => n + Number(pick(w)) * w.sessions, 0) / sessions : 0);
+  const weighted = (pick: (w: (typeof weeks)[number]) => string) =>
+    sessions ? weeks.reduce((n, w) => n + Number(pick(w)) * w.sessions, 0) / sessions : 0;
   await db
     .update(sites)
     .set({
@@ -131,14 +181,34 @@ async function refreshSiteTotals(db: Db, siteId: string, syncedAt: Date) {
 }
 
 export type WeeklyAnalytics = {
-  weeks: { weekStart: string; visitors: number; pageviews: number; sessions: number; avgSessionDuration: number; bounceRate: number; syncedAt: string }[];
-  summary: { visitors: number | null; pageviews: number | null; sessions: number | null; avgSessionDuration: number | null; bounceRate: number | null; syncedAt: string | null };
+  weeks: {
+    weekStart: string;
+    visitors: number;
+    pageviews: number;
+    sessions: number;
+    avgSessionDuration: number;
+    bounceRate: number;
+    syncedAt: string;
+  }[];
+  summary: {
+    visitors: number | null;
+    pageviews: number | null;
+    sessions: number | null;
+    avgSessionDuration: number | null;
+    bounceRate: number | null;
+    syncedAt: string | null;
+  };
 };
 
 const num = (v: string | null): number | null => (v == null ? null : Number(v));
 
 /** The last `weeks` weeks (oldest first) plus the site's totals. */
-export async function weeklyAnalytics(db: Db, site: Site, weeks: number, now = Date.now()): Promise<WeeklyAnalytics> {
+export async function weeklyAnalytics(
+  db: Db,
+  site: Site,
+  weeks: number,
+  now = Date.now(),
+): Promise<WeeklyAnalytics> {
   const from = weekStartOf(Date.parse(`${weekStartOf(now)}T00:00:00Z`) - (weeks - 1) * 7 * DAY);
   const rows = await db
     .select()

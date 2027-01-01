@@ -3,7 +3,9 @@
  * cookie for this host only. Codes: 10 minutes, 5 tries, single use, stored as a hash.
  */
 import { and, desc, eq, lt, sql } from "drizzle-orm";
-import { gateCodes, viewerActivity, type Site } from "../../db/schema";
+
+import { gateCodes, viewerActivity } from "../../db/schema";
+import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { sha256Hex, timingSafeEqual } from "../helpers/hash";
@@ -11,15 +13,23 @@ import { newId } from "../helpers/ids";
 import { rateLimit } from "../helpers/ratelimit";
 import { sendEmail } from "../services/email";
 import type { Bindings } from "../types";
-import { challenge, verified } from "./measure";
 import { clearViewerCookie, mayViewPrivate, viewerCookie, viewerEmail } from "./access";
+import { challenge, verified } from "./measure";
 
 const CODE_MINUTES = 10;
 const MAX_ATTEMPTS = 5;
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}) =>
-  new Response(JSON.stringify(data), { status, headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", ...headers } });
-const err = (status: number, code: string, message: string) => json({ error: { code, message } }, status);
+  new Response(JSON.stringify(data), {
+    status,
+    headers: {
+      "content-type": "application/json; charset=utf-8",
+      "cache-control": "no-store",
+      ...headers,
+    },
+  });
+const err = (status: number, code: string, message: string) =>
+  json({ error: { code, message } }, status);
 
 const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
@@ -32,13 +42,18 @@ function randomCode(): string {
   return String(buf[0]! % 1_000_000).padStart(6, "0");
 }
 
-const codeHash = (site: Site, email: string, code: string) => sha256Hex(`${site.id}|${email}|${code}`);
+const codeHash = (site: Site, email: string, code: string) =>
+  sha256Hex(`${site.id}|${email}|${code}`);
 
 async function readJson(request: Request): Promise<Record<string, unknown>> {
   // Not a form content type, so another site can't post here without a CORS preflight.
-  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) throw new HttpError(400, "invalid_request", "Send JSON");
+  if (!(request.headers.get("content-type") ?? "").toLowerCase().startsWith("application/json")) {
+    throw new HttpError(400, "invalid_request", "Send JSON");
+  }
   const origin = request.headers.get("origin");
-  if (origin && origin !== new URL(request.url).origin) throw new HttpError(403, "forbidden", "Cross-site requests are not allowed here");
+  if (origin && origin !== new URL(request.url).origin) {
+    throw new HttpError(403, "forbidden", "Cross-site requests are not allowed here");
+  }
   try {
     const body = await request.json();
     return body && typeof body === "object" ? (body as Record<string, unknown>) : {};
@@ -54,52 +69,89 @@ export async function handleGate(action: string, g: GateContext): Promise<Respon
   try {
     if (action === "info" && request.method === "GET") {
       const email = site.accessLevel === "public" ? null : await viewerEmail(env, request, site);
-      return json({ name: site.name, accessLevel: site.accessLevel, authenticated: Boolean(email), email });
+      return json({
+        name: site.name,
+        accessLevel: site.accessLevel,
+        authenticated: Boolean(email),
+        email,
+      });
     }
     if (request.method !== "POST") return err(405, "method_not_allowed", "Use POST");
     if (site.accessLevel === "public") return err(400, "not_gated", "This site is public");
-    if (!env.TOKEN_ENCRYPTION_KEY) return err(503, "not_configured", "Sign-in isn't available right now");
-    if (action === "logout") return json({ ok: true }, 200, { "set-cookie": clearViewerCookie(request) });
+    if (!env.TOKEN_ENCRYPTION_KEY) {
+      return err(503, "not_configured", "Sign-in isn't available right now");
+    }
+    if (action === "logout") {
+      return json({ ok: true }, 200, { "set-cookie": clearViewerCookie(request) });
+    }
     if (action === "send-code") return await sendCode(g);
     if (action === "verify-code") return await verifyCode(g);
     return err(404, "not_found", "No such endpoint");
-  } catch (e) {
-    if (e instanceof HttpError) return err(e.status, e.code, e.message);
-    throw e;
+  } catch (error) {
+    if (error instanceof HttpError) return err(error.status, error.code, error.message);
+    throw error;
   }
 }
 
 async function sendCode({ env, db, request, site }: GateContext): Promise<Response> {
   const body = await readJson(request);
-  const email = String(body.email ?? "").trim().toLowerCase();
+  const email = String(body.email ?? "")
+    .trim()
+    .toLowerCase();
   if (!EMAIL_RE.test(email)) return err(400, "invalid_email", "Enter a valid email address");
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
   await rateLimit(db, `gate:ip:${ip}`, 30, 10 * 60_000);
   await rateLimit(db, `gate:email:${site.id}:${email}`, 5, 10 * 60_000);
-  const reply = json({ ok: true, message: site.accessLevel !== "gated" ? "If this email has access, a code is on its way." : "We sent a code to your email." });
+  const reply = json({
+    ok: true,
+    message:
+      site.accessLevel === "gated"
+        ? "We sent a code to your email."
+        : "If this email has access, a code is on its way.",
+  });
   // Private sites answer the same way for everyone, so the list of people can't be guessed.
   if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return reply;
   const code = randomCode();
   await db.delete(gateCodes).where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email)));
   await db.delete(gateCodes).where(lt(gateCodes.expiresAt, new Date())); // keep the table small
   const id = newId("gc");
-  await db.insert(gateCodes).values({ id, siteId: site.id, email, codeHash: await codeHash(site, email, code), expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000) });
+  await db.insert(gateCodes).values({
+    id,
+    siteId: site.id,
+    email,
+    codeHash: await codeHash(site, email, code),
+    expiresAt: new Date(Date.now() + CODE_MINUTES * 60_000),
+  });
   await sendEmail(env, db, {
     to: email,
     subject: `Your code for ${site.name}: ${code}`,
     text: `Your code to open "${site.name}" is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
   });
-  await challenge(db,site,request,id).catch(() => {});
+  await challenge(db, site, request, id).catch(() => {});
   return reply;
 }
 
 async function verifyCode({ env, db, request, site }: GateContext): Promise<Response> {
   const body = await readJson(request);
-  const email = String(body.email ?? "").trim().toLowerCase();
+  const email = String(body.email ?? "")
+    .trim()
+    .toLowerCase();
   const code = String(body.code ?? "").trim();
-  if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) return err(400, "invalid_request", "Enter your email and the 6-digit code");
-  await rateLimit(db, `gate:verify-ip:${request.headers.get("cf-connecting-ip") ?? "unknown"}`, 60, 10 * 60_000);
-  const [row] = await db.select().from(gateCodes).where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email))).orderBy(desc(gateCodes.createdAt)).limit(1);
+  if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(code)) {
+    return err(400, "invalid_request", "Enter your email and the 6-digit code");
+  }
+  await rateLimit(
+    db,
+    `gate:verify-ip:${request.headers.get("cf-connecting-ip") ?? "unknown"}`,
+    60,
+    10 * 60_000,
+  );
+  const [row] = await db
+    .select()
+    .from(gateCodes)
+    .where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email)))
+    .orderBy(desc(gateCodes.createdAt))
+    .limit(1);
   const bad = () => err(400, "invalid_code", "That code is wrong or has expired");
   if (!row || row.expiresAt.getTime() < Date.now()) return bad();
   // Count the try first, in one statement, so parallel guesses can't beat the limit.
@@ -110,10 +162,15 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
     .returning({ attempts: gateCodes.attempts });
   if (!tried) return err(429, "too_many_attempts", "Too many wrong codes. Ask for a new code");
   if (!timingSafeEqual(await codeHash(site, email, code), row.codeHash)) return bad();
-  const [used] = await db.delete(gateCodes).where(eq(gateCodes.id, row.id)).returning({ id: gateCodes.id });
+  const [used] = await db
+    .delete(gateCodes)
+    .where(eq(gateCodes.id, row.id))
+    .returning({ id: gateCodes.id });
   if (!used) return bad(); // someone else used it first
   if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return bad();
-  await verified(db,request,row.id,email).catch(() => {});
+  await verified(db, request, row.id, email).catch(() => {});
   await db.insert(viewerActivity).values({ id: newId("va"), email, siteId: site.id });
-  return json({ ok: true, email }, 200, { "set-cookie": await viewerCookie(env, request, site, email, row.id) });
+  return json({ ok: true, email }, 200, {
+    "set-cookie": await viewerCookie(env, request, site, email, row.id),
+  });
 }

@@ -1,8 +1,12 @@
-import { DEFAULT_URLS, type Urls } from "./urls";
+import { DEFAULT_URLS } from "./urls";
+import type { Urls } from "./urls";
 
 /** Files the CLI build puts in `public/_cli/` and the Worker serves under `/cli/`. */
 export const CLI_ASSETS = {
-  "agenticpages.mjs": { assetPath: "/_cli/agenticpages.mjs", contentType: "text/javascript; charset=utf-8" },
+  "agenticpages.mjs": {
+    assetPath: "/_cli/agenticpages.mjs",
+    contentType: "text/javascript; charset=utf-8",
+  },
   "install.sh": { assetPath: "/_cli/install.sh", contentType: "text/x-shellscript; charset=utf-8" },
 } as const;
 export type CliAsset = (typeof CLI_ASSETS)[keyof typeof CLI_ASSETS];

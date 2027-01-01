@@ -8,7 +8,13 @@ type Ctx = Pick<ExecutionContext, "waitUntil">;
  * is a short hash of IP + user agent + the day + the site, so it can't be followed across days or sites.
  * Layout: index [siteId]; blobs [siteId, path, visitor, referrerHost, country]; doubles [1].
  */
-export function recordHit(env: Pick<Bindings, "HITS" | "TOKEN_ENCRYPTION_KEY">, ctx: Ctx, request: Request, siteId: string, path: string): void {
+export function recordHit(
+  env: Pick<Bindings, "HITS" | "TOKEN_ENCRYPTION_KEY">,
+  ctx: Ctx,
+  request: Request,
+  siteId: string,
+  path: string,
+): void {
   if (!env.HITS) return;
   const dataset = env.HITS;
   ctx.waitUntil(
@@ -16,7 +22,9 @@ export function recordHit(env: Pick<Bindings, "HITS" | "TOKEN_ENCRYPTION_KEY">, 
       const day = new Date().toISOString().slice(0, 10);
       const ip = request.headers.get("cf-connecting-ip") ?? "";
       const ua = request.headers.get("user-agent") ?? "";
-      const visitor = (await sha256Hex(`${env.TOKEN_ENCRYPTION_KEY ?? ""}|${day}|${siteId}|${ip}|${ua}`)).slice(0, 16);
+      const visitor = (
+        await sha256Hex(`${env.TOKEN_ENCRYPTION_KEY ?? ""}|${day}|${siteId}|${ip}|${ua}`)
+      ).slice(0, 16);
       let referrer = "";
       try {
         const r = request.headers.get("referer");
@@ -25,7 +33,11 @@ export function recordHit(env: Pick<Bindings, "HITS" | "TOKEN_ENCRYPTION_KEY">, 
         /* ignore a bad referer */
       }
       const country = (request as Request & { cf?: { country?: string } }).cf?.country ?? "";
-      dataset.writeDataPoint({ indexes: [siteId], blobs: [siteId, path.slice(0, 200), visitor, referrer, country], doubles: [1] });
-    })().catch((e) => console.error("analytics write failed", e)),
+      dataset.writeDataPoint({
+        indexes: [siteId],
+        blobs: [siteId, path.slice(0, 200), visitor, referrer, country],
+        doubles: [1],
+      });
+    })().catch((error) => console.error("analytics write failed", error)),
   );
 }

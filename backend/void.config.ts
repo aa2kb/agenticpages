@@ -13,14 +13,20 @@ import { defineConfig } from "void/config";
 const local = process.env.AGENTICPAGES_LOCAL === "1";
 
 // The console reads Clerk's publishable key (public, pk_…) from /config.json at runtime. CI and ops/scripts/dev.sh export it.
-const clerkPublishableKey = process.env.CLERK_PUBLISHABLE_KEY ?? process.env.VITE_CLERK_PUBLISHABLE_KEY;
+const clerkPublishableKey =
+  process.env.CLERK_PUBLISHABLE_KEY ?? process.env.VITE_CLERK_PUBLISHABLE_KEY;
 const consoleVars = clerkPublishableKey ? { CLERK_PUBLISHABLE_KEY: clerkPublishableKey } : {};
 // The commit being deployed (CI sets GITHUB_SHA); shown as `version` by /api/health.
 const buildVars = process.env.GITHUB_SHA ? { GIT_SHA: process.env.GITHUB_SHA.slice(0, 12) } : {};
 
 // Keep individually provisioned source domains through cutover. The source parent provides wildcard TLS.
-const sourceSites = String(process.env.SOURCE_SITES || "").split(",").map(s => s.trim()).filter(Boolean);
-if (sourceSites.some(s => !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(s))) throw Error("Invalid source site label");
+const sourceSites = String(process.env.SOURCE_SITES || "")
+  .split(",")
+  .map((s) => s.trim())
+  .filter(Boolean);
+if (sourceSites.some((s) => !/^[a-z0-9][a-z0-9-]{1,61}[a-z0-9]$/.test(s))) {
+  throw Error("Invalid source site label");
+}
 const productionVars = {
   WORKSPACE_VIEWER: "1",
   BASE_DOMAIN: "agenticpages.dev",
@@ -82,8 +88,12 @@ export default defineConfig({
     preview_urls: false,
     vars: { ...(local ? localVars : productionVars), ...consoleVars, ...buildVars },
     send_email: [{ name: "EMAIL" }],
-    analytics_engine_datasets: [{ binding: "HITS", dataset: local ? "agenticpages_hits_local" : "agenticpages_hits" }],
-    r2_buckets: [{ binding: "SITES", bucket_name: local ? "agenticpages-sites-local" : "agenticpages-sites" }],
+    analytics_engine_datasets: [
+      { binding: "HITS", dataset: local ? "agenticpages_hits_local" : "agenticpages_hits" },
+    ],
+    r2_buckets: [
+      { binding: "SITES", bucket_name: local ? "agenticpages-sites-local" : "agenticpages-sites" },
+    ],
     // The release job supplies the real binding ID after checking the target account.
     hyperdrive: [{ binding: "HYPERDRIVE", id: "00000000000000000000000000000000" }],
     // The public pages on agenticpages.dev are their own Worker (zone route agenticpages.dev/*). The more specific apex
@@ -93,13 +103,24 @@ export default defineConfig({
       ? []
       : [
           { pattern: "www.agenticpages.dev/*", zone_name: "agenticpages.dev" },
-          ...APP_API_PATHS.map((path) => ({ pattern: `app.agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
+          ...APP_API_PATHS.map((path) => ({
+            pattern: `app.agenticpages.dev${path}`,
+            zone_name: "agenticpages.dev",
+          })),
           // Keep the existing origin only during the first split deployment. Subsequent releases cannot claim it.
-          ...(process.env.KEEP_CONSOLE_ORIGIN === "1" ? [{ pattern: "app.agenticpages.dev", custom_domain: true as const }] : []),
+          ...(process.env.KEEP_CONSOLE_ORIGIN === "1"
+            ? [{ pattern: "app.agenticpages.dev", custom_domain: true as const }]
+            : []),
           { pattern: "agenticpages.dev", custom_domain: true },
           { pattern: "source.agenticpages.dev", custom_domain: true },
-          ...sourceSites.map(label => ({ pattern: label + ".source.agenticpages.dev", custom_domain: true as const })),
-          ...[...APEX_API_PATHS, ...APEX_DOCS_PATHS].map((path) => ({ pattern: `agenticpages.dev${path}`, zone_name: "agenticpages.dev" })),
+          ...sourceSites.map((label) => ({
+            pattern: `${label}.source.agenticpages.dev`,
+            custom_domain: true as const,
+          })),
+          ...[...APEX_API_PATHS, ...APEX_DOCS_PATHS].map((path) => ({
+            pattern: `agenticpages.dev${path}`,
+            zone_name: "agenticpages.dev",
+          })),
           { pattern: "*/*", zone_name: "agenticpages.dev" },
         ],
     observability: { enabled: true },

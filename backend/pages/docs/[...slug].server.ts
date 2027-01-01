@@ -1,8 +1,8 @@
 import "../../lib/site-docs";
+import { allDocUrls, docHead, loadDoc } from "@site/docs/doc-server";
 import { defineHandler, defineHead } from "void";
 import type { InferProps } from "void";
 import type { PageParams } from "void/routes";
-import { allDocUrls, docHead, loadDoc } from "@site/docs/doc-server";
 
 export const prerender = true;
 
@@ -19,4 +19,4 @@ export async function getPrerenderPaths(): Promise<PageParams<"/docs/[...slug]">
     .map((u) => ({ slug: u.replace(/^\/docs\//, "") }));
 }
 
-export const head = defineHead<Props>((c) => docHead(slugOf(c)));
+export const head = defineHead((c) => docHead(slugOf(c)));

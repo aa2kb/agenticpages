@@ -6,7 +6,12 @@
 import { BRAND_ACCENT, BRAND_INK, MARK, markBody } from "../brand/brand";
 
 export const escapeHtml = (s: string) =>
-  s.replaceAll("&", "&amp;").replaceAll("<", "&lt;").replaceAll(">", "&gt;").replaceAll('"', "&quot;").replaceAll("'", "&#39;");
+  s
+    .replaceAll("&", "&amp;")
+    .replaceAll("<", "&lt;")
+    .replaceAll(">", "&gt;")
+    .replaceAll('"', "&quot;")
+    .replaceAll("'", "&#39;");
 
 const LOGO = `<svg class="logo" viewBox="${MARK.viewBox}" width="36" height="36" role="img" aria-label="AgenticPages" focusable="false">${markBody()}</svg>`;
 
@@ -41,30 +46,89 @@ export function pageLayout({ title, body, nonce, script }: PageOptions): string 
 <body><main>${LOGO}${body}</main>${script ? `<script nonce="${nonce}">${script}</script>` : ""}</body></html>`;
 }
 
-const MADE_WITH = (baseUrl: string) => `<p class="foot">Hosted on <a href="${escapeHtml(baseUrl)}">AgenticPages</a></p>`;
+const MADE_WITH = (baseUrl: string) =>
+  `<p class="foot">Hosted on <a href="${escapeHtml(baseUrl)}">AgenticPages</a></p>`;
 
-export type ErrorKind = "missing_home" | "not_found" | "forbidden" | "server_error" | "empty" | "method_not_allowed" | "bad_request";
+export type ErrorKind =
+  | "missing_home"
+  | "not_found"
+  | "forbidden"
+  | "server_error"
+  | "empty"
+  | "method_not_allowed"
+  | "bad_request";
 
-const ERRORS: Record<ErrorKind, { status: number; title: string; heading: string; message: string }> = {
-  missing_home: { status: 404, title: "No home page", heading: "No home page published", message: "The site owner can select a default page in Files or publish an index.html file at the site root." },
-  not_found: { status: 404, title: "Page not found", heading: "Page not found", message: "There is nothing at this address." },
-  forbidden: { status: 403, title: "No access", heading: "You don't have access", message: "This page is private and your email isn't on its list. Ask the owner to share it with you." },
-  server_error: { status: 500, title: "Something went wrong", heading: "Something went wrong", message: "We couldn't load this page. Try again in a moment." },
-  empty: { status: 404, title: "Nothing published yet", heading: "Nothing published yet", message: "This site exists but has no content yet. Check back soon." },
-  method_not_allowed: { status: 405, title: "Method not allowed", heading: "Method not allowed", message: "This address only answers GET and HEAD requests." },
-  bad_request: { status: 400, title: "Bad request", heading: "Bad request", message: "We couldn't read this address." },
+const ERRORS: Record<
+  ErrorKind,
+  { status: number; title: string; heading: string; message: string }
+> = {
+  missing_home: {
+    status: 404,
+    title: "No home page",
+    heading: "No home page published",
+    message:
+      "The site owner can select a default page in Files or publish an index.html file at the site root.",
+  },
+  not_found: {
+    status: 404,
+    title: "Page not found",
+    heading: "Page not found",
+    message: "There is nothing at this address.",
+  },
+  forbidden: {
+    status: 403,
+    title: "No access",
+    heading: "You don't have access",
+    message:
+      "This page is private and your email isn't on its list. Ask the owner to share it with you.",
+  },
+  server_error: {
+    status: 500,
+    title: "Something went wrong",
+    heading: "Something went wrong",
+    message: "We couldn't load this page. Try again in a moment.",
+  },
+  empty: {
+    status: 404,
+    title: "Nothing published yet",
+    heading: "Nothing published yet",
+    message: "This site exists but has no content yet. Check back soon.",
+  },
+  method_not_allowed: {
+    status: 405,
+    title: "Method not allowed",
+    heading: "Method not allowed",
+    message: "This address only answers GET and HEAD requests.",
+  },
+  bad_request: {
+    status: 400,
+    title: "Bad request",
+    heading: "Bad request",
+    message: "We couldn't read this address.",
+  },
 };
 
 export const errorStatus = (kind: ErrorKind) => ERRORS[kind].status;
 
 export function errorPage(kind: ErrorKind, baseUrl: string): string {
   const e = ERRORS[kind];
-  return pageLayout({ title: e.title, body: `<h1>${e.heading}</h1><p>${e.message}</p>${MADE_WITH(baseUrl)}` });
+  return pageLayout({
+    title: e.title,
+    body: `<h1>${e.heading}</h1><p>${e.message}</p>${MADE_WITH(baseUrl)}`,
+  });
 }
 
 /** The sign-in page for gated and private sites. Talks to /__ap/gate/* on the same host. */
-export function gatePage(opts: { siteName: string; accessLevel: "gated" | "private"; nonce: string; baseUrl: string }): string {
-  const intro = opts.accessLevel === "private" ? "This page is shared with specific people. Enter your email and we'll send a code if you're on the list." : "Enter your email and we'll send you a 6-digit code.";
+export function gatePage(opts: {
+  siteName: string;
+  accessLevel: "gated" | "private";
+  nonce: string;
+  baseUrl: string;
+}): string {
+  const intro =
+    opts.accessLevel === "private"
+      ? "This page is shared with specific people. Enter your email and we'll send a code if you're on the list."
+      : "Enter your email and we'll send you a 6-digit code.";
   const script = `
 const $=(id)=>document.getElementById(id);
 const status=(m,err)=>{const s=$("status");s.textContent=m;s.className="status"+(err?" err":"")};
@@ -96,7 +160,11 @@ $("again").addEventListener("click",()=>{$("code-form").hidden=true;$("email-for
 }
 
 /** Wrapper that shows a PowerPoint file in Microsoft's viewer. The file link is signed and short-lived. */
-export function presentationPage(opts: { title: string; embedUrl: string; downloadUrl: string }): string {
+export function presentationPage(opts: {
+  title: string;
+  embedUrl: string;
+  downloadUrl: string;
+}): string {
   return `<!doctype html>
 <html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex"><title>${escapeHtml(opts.title)}</title>
 <style>html,body{margin:0;height:100%;background:#111}iframe{border:0;width:100%;height:100%;display:block}.dl{position:fixed;right:12px;bottom:12px;background:#fff;color:#111;font:600 14px system-ui;padding:8px 12px;border-radius:8px;text-decoration:none}</style></head>

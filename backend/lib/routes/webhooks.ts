@@ -1,10 +1,11 @@
-import { applyEvent } from "../services/clerk-sync";
 import { verifyWebhook } from "@clerk/backend/webhooks";
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { defineOp, jsonResponse } from "../helpers/openapi";
-import { HttpError, badRequest } from "../helpers/errors";
-import { OkSchema } from "../helpers/schemas";
 import { bodyLimit } from "hono/body-limit";
+
+import { HttpError, badRequest } from "../helpers/errors";
+import { defineOp, jsonResponse } from "../helpers/openapi";
+import { OkSchema } from "../helpers/schemas";
+import { applyEvent } from "../services/clerk-sync";
 import type { AppEnv } from "../types";
 
 const clerkWebhook = defineOp({
@@ -12,7 +13,8 @@ const clerkWebhook = defineOp({
   path: "/api/webhooks/clerk",
   operationId: "receiveClerkWebhook",
   summary: "Clerk user events",
-  description: "Keeps the user table in step with Clerk (created, updated, deleted). The Svix signature is checked.",
+  description:
+    "Keeps the user table in step with Clerk (created, updated, deleted). The Svix signature is checked.",
   tags: ["System"],
   access: "public",
   noCli: "Called by Clerk. Not an operation a person runs.",
@@ -20,16 +22,24 @@ const clerkWebhook = defineOp({
 });
 
 export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
-  api.use("/api/webhooks/clerk", bodyLimit({ maxSize: 256 * 1024, onError: () => {
-    throw new HttpError(413, "payload_too_large", "Account event too large");
-  } }));
+  api.use(
+    "/api/webhooks/clerk",
+    bodyLimit({
+      maxSize: 256 * 1024,
+      onError: () => {
+        throw new HttpError(413, "payload_too_large", "Account event too large");
+      },
+    }),
+  );
   api.openapi(clerkWebhook, async (c) => {
     const destination = new URL(c.req.url);
     if (destination.protocol !== "https:" || destination.origin !== new URL(c.env.APP_URL).origin) {
       throw badRequest("Invalid delivery address", "invalid_destination");
     }
     const { CLERK_WEBHOOK_SIGNING_SECRET: signingSecret, CLERK_INSTANCE_ID: instance } = c.env;
-    if (!signingSecret || !instance) throw new HttpError(503, "not_configured", "Account synchronization unavailable");
+    if (!signingSecret || !instance) {
+      throw new HttpError(503, "not_configured", "Account synchronization unavailable");
+    }
     let event;
     try {
       event = await verifyWebhook(c.req.raw, { signingSecret });
@@ -38,13 +48,15 @@ export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
     }
     const delivery = c.req.header("svix-id") ?? "";
     const id = /^[A-Za-z0-9_-]{1,100}$/.test(delivery) ? delivery : "invalid";
-    const type = ["user.created", "user.updated", "user.deleted"].includes(event.type) ? event.type : "other";
+    const type = ["user.created", "user.updated", "user.deleted"].includes(event.type)
+      ? event.type
+      : "other";
     if (event.instance_id !== instance) {
       console.warn("Clerk delivery", { type, id, result: "wrong_instance" });
       throw badRequest("Unexpected account provider", "wrong_instance");
     }
     try {
-      const result = await applyEvent(c.get("db"), c.env, type, event.data as { id?: string }, event.timestamp);
+      const result = await applyEvent(c.get("db"), c.env, type, event.data, event.timestamp);
       console.log("Clerk delivery", { type, id, result });
       if (result === "absent") c.header("X-Clerk-Sync", "absent");
       return c.json({ ok: true as const }, 200);

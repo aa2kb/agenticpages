@@ -6,7 +6,10 @@
 declare module "@site/docs/doc-server" {
   import type { HeadConfig } from "void";
 
-  export function loadDoc(c: { notFound: () => unknown }, slug: string[]): Promise<Record<string, unknown> | Response>;
+  export function loadDoc(
+    c: { notFound: () => unknown },
+    slug: string[],
+  ): Promise<Record<string, unknown> | Response>;
   export function docHead(slug: string[]): HeadConfig;
   export function allDocUrls(): string[];
 }

@@ -1,7 +1,9 @@
 import { describe, expect, it } from "vitest";
+
 import { sessions } from "../db/schema";
 import { sha256Hex } from "../lib/helpers/hash";
-import { makeHarness, type Harness } from "./support/helpers";
+import { makeHarness } from "./support/helpers";
+import type { Harness } from "./support/helpers";
 
 const LANDING = "https://agenticpages.test";
 const PATH = "/api/session/status";
@@ -10,7 +12,11 @@ const PATH = "/api/session/status";
 async function sessionCookie(h: Harness, expiresInMs = 86_400_000) {
   const { user } = await h.user();
   const value = `test-session-${Math.random().toString(36).slice(2)}`;
-  await h.db.insert(sessions).values({ id: await sha256Hex(value), userId: user.id, expiresAt: new Date(Date.now() + expiresInMs) });
+  await h.db.insert(sessions).values({
+    id: await sha256Hex(value),
+    userId: user.id,
+    expiresAt: new Date(Date.now() + expiresInMs),
+  });
   return `__Host-ap_session=${value}`;
 }
 
@@ -27,12 +33,20 @@ describe("GET /api/session/status", () => {
 
   it("says signed out without a cookie, with an unknown or expired one, and on other hosts", async () => {
     const h = makeHarness();
-    expect((await h.call("GET", PATH, { headers: { origin: LANDING } })).data).toEqual({ signedIn: false });
-    expect((await h.call("GET", PATH, { headers: { cookie: "__Host-ap_session=nope" } })).data).toEqual({ signedIn: false });
+    expect((await h.call("GET", PATH, { headers: { origin: LANDING } })).data).toEqual({
+      signedIn: false,
+    });
+    expect(
+      (await h.call("GET", PATH, { headers: { cookie: "__Host-ap_session=nope" } })).data,
+    ).toEqual({ signedIn: false });
     const expired = await sessionCookie(h, -1000);
-    expect((await h.call("GET", PATH, { headers: { cookie: expired } })).data).toEqual({ signedIn: false });
+    expect((await h.call("GET", PATH, { headers: { cookie: expired } })).data).toEqual({
+      signedIn: false,
+    });
     const cookie = await sessionCookie(h);
-    expect((await h.call("GET", PATH, { headers: { cookie }, host: "agenticpages.test" })).data).toEqual({ signedIn: false });
+    expect(
+      (await h.call("GET", PATH, { headers: { cookie }, host: "agenticpages.test" })).data,
+    ).toEqual({ signedIn: false });
   });
 
   it("an API key is not a console session", async () => {
@@ -48,7 +62,13 @@ describe("GET /api/session/status", () => {
     expect(ok.headers.get("access-control-allow-origin")).toBe(LANDING);
     expect(ok.headers.get("access-control-allow-credentials")).toBe("true");
     expect(ok.headers.get("vary")).toContain("Origin");
-    for (const origin of ["https://evil.example", "https://mysite.agenticpages.test", "https://app.agenticpages.test", "http://agenticpages.test", "null"]) {
+    for (const origin of [
+      "https://evil.example",
+      "https://mysite.agenticpages.test",
+      "https://app.agenticpages.test",
+      "http://agenticpages.test",
+      "null",
+    ]) {
       const r = await h.call("GET", PATH, { headers: { cookie, origin } });
       expect(r.headers.get("access-control-allow-origin"), origin).toBeNull();
     }

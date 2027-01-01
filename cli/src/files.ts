@@ -10,7 +10,10 @@ export const MAX_FILES_PER_VERSION = 5000;
 
 /** Same rule as the server's `isHiddenEntry`: dot entries (except `.well-known`) and macOS zip leftovers. */
 export function isHiddenEntry(path: string): boolean {
-  return path.startsWith("__MACOSX/") || path.split("/").some((s) => s.startsWith(".") && s !== ".well-known");
+  return (
+    path.startsWith("__MACOSX/") ||
+    path.split("/").some((s) => s.startsWith(".") && s !== ".well-known")
+  );
 }
 
 /** Folders that are never part of a site. */
@@ -36,13 +39,17 @@ function patternRegex(pattern: string): RegExp {
     else if (c === "?") re += "[^/]";
     else if (c === "[") {
       const end = body.indexOf("]", i + 2);
-      if (end < 0) re += "\\[";
+      if (end === -1) re += String.raw`\[`;
       else {
-        re += `[${body.slice(i + 1, end).replace(/^!/, "^").replace(/\\/g, "\\\\")}]`;
+        re += `[${body
+          .slice(i + 1, end)
+          .replace(/^!/, "^")
+          .replaceAll("\\", String.raw`\\`)}]`;
         i = end;
       }
-    } else if (c === "\\" && i + 1 < body.length) re += body[++i]!.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
-    else re += c.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    } else if (c === "\\" && i + 1 < body.length) {
+      re += body[++i]!.replace(/[.*+?^${}()|[\]\\/]/g, "\\$&");
+    } else re += c.replaceAll(/[.*+?^${}()|[\]\\/]/g, String.raw`\$&`);
   }
   return new RegExp(anchored ? `^${re}$` : `(?:^|/)${re}$`);
 }
@@ -71,7 +78,12 @@ export function compileIgnore(text: string): (path: string, isDir: boolean) => b
   };
 }
 
-export type WalkResult = { files: LocalFile[]; skipped: number; ignored: string[]; ignoreFile: boolean };
+export type WalkResult = {
+  files: LocalFile[];
+  skipped: number;
+  ignored: string[];
+  ignoreFile: boolean;
+};
 
 /**
  * Every uploadable file under `root`, with `/` separated paths relative to it. Symlinked folders are not followed.
@@ -132,7 +144,11 @@ export function sha256File(path: string): Promise<string> {
 }
 
 /** Runs `fn` over `items` with at most `limit` in flight. Stops at the first failure. */
-export async function pool<T>(items: T[], limit: number, fn: (item: T, index: number) => Promise<void>): Promise<void> {
+export async function pool<T>(
+  items: T[],
+  limit: number,
+  fn: (item: T, index: number) => Promise<void>,
+): Promise<void> {
   let next = 0;
   let failed: unknown = null;
   const worker = async () => {
@@ -141,8 +157,8 @@ export async function pool<T>(items: T[], limit: number, fn: (item: T, index: nu
       if (i >= items.length) return;
       try {
         await fn(items[i]!, i);
-      } catch (e) {
-        failed = e;
+      } catch (error) {
+        failed = error;
       }
     }
   };

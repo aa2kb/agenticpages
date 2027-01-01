@@ -1,6 +1,7 @@
 import type { Pool } from "pg";
-import type { Db } from "./helpers/db";
+
 import type { ApiKey, Session, User } from "../db/schema";
+import type { Db } from "./helpers/db";
 
 /** Bindings and settings the Worker gets (void.config.ts + env.ts). */
 export type Bindings = {

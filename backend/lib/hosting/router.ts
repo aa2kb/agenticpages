@@ -1,16 +1,25 @@
 import { contentTypeFor } from "../helpers/mime";
 
-export type Route = { workspaceId: string; driveId: string; siteId: string; mode: "spa" | "static"; visibility: "public"; status: "active" };
+export type Route = {
+  workspaceId: string;
+  driveId: string;
+  siteId: string;
+  mode: "spa" | "static";
+  visibility: "public";
+  status: "active";
+};
 export type PublicEnv = { ROUTES: KVNamespace; SITES: R2Bucket };
 export const prefixOf = (r: Route) => [r.workspaceId, r.driveId, r.siteId, ""].join("/");
 const bytes = (s: string) => new TextEncoder().encode(s).length;
 export function validRoute(r: Route | null): r is Route {
   return (
-    !!r &&
+    Boolean(r) &&
     r.status === "active" &&
     r.visibility === "public" &&
     ["spa", "static"].includes(r.mode) &&
-    [r.workspaceId, r.driveId, r.siteId].every((v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v))
+    [r.workspaceId, r.driveId, r.siteId].every(
+      (v) => typeof v === "string" && /^[A-Za-z0-9_-]{1,64}$/.test(v),
+    )
   );
 }
 export function validPath(prefix: string, path: string) {
@@ -34,12 +43,15 @@ function resolve(prefix: string, pathname: string) {
   }
 }
 const fail = (status: number) =>
-  new Response(null, { status, headers: { "cache-control": "no-store", ...(status === 405 ? { allow: "GET, HEAD" } : {}) } });
+  new Response(null, {
+    status,
+    headers: { "cache-control": "no-store", ...(status === 405 ? { allow: "GET, HEAD" } : {}) },
+  });
 export async function serve(request: Request, env: PublicEnv) {
   if (request.method !== "GET" && request.method !== "HEAD") return fail(405);
   const url = new URL(request.url);
   try {
-    const r = await env.ROUTES.get<Route>("host:" + url.hostname, { type: "json" });
+    const r = await env.ROUTES.get<Route>(`host:${url.hostname}`, { type: "json" });
     if (!validRoute(r)) return fail(404);
     const prefix = prefixOf(r);
     let path = resolve(prefix, url.pathname);
@@ -48,7 +60,8 @@ export async function serve(request: Request, env: PublicEnv) {
     const read = (p: string) => (head ? env.SITES.head(prefix + p) : env.SITES.get(prefix + p));
     let obj = await read(path);
     const html =
-      request.headers.get("sec-fetch-mode") === "navigate" || /(?:^|,)[ ]*text\/html(?:[ ;,]|$)/i.test(request.headers.get("accept") ?? "");
+      request.headers.get("sec-fetch-mode") === "navigate" ||
+      /(?:^|,)[ ]*text\/html(?:[ ;,]|$)/i.test(request.headers.get("accept") ?? "");
     if (
       !obj &&
       html &&
@@ -62,7 +75,10 @@ export async function serve(request: Request, env: PublicEnv) {
       obj = await read(path);
     }
     if (!obj) return fail(404);
-    const immutable = path.startsWith("assets/") && obj.customMetadata?.immutable === "1" && !/\.html?$/i.test(path);
+    const immutable =
+      path.startsWith("assets/") &&
+      obj.customMetadata?.immutable === "1" &&
+      !/\.html?$/i.test(path);
     return new Response(head ? null : (obj as R2ObjectBody).body, {
       headers: {
         "content-length": String(obj.size),

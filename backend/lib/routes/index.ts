@@ -1,23 +1,24 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
+
 import type { AppEnv } from "../types";
 import { registerAdmin } from "./admin";
 import { registerAgent } from "./agent";
 import { registerAnalytics } from "./analytics";
+import { registerComments } from "./comments";
 import { registerConnect } from "./connect";
 import { registerCron } from "./cron";
 import { registerDomains } from "./domains";
 import { registerFiles } from "./files";
-import { registerPages } from "./pages";
-import { registerWorkspaces } from "./workspaces";
-import { registerViewer } from "./viewer";
-import { registerComments } from "./comments";
 import { registerInsights } from "./insights";
 import { registerKeys } from "./keys";
+import { registerPages } from "./pages";
 import { registerSession } from "./session";
 import { registerShares } from "./shares";
 import { registerSites } from "./sites";
 import { registerVersions } from "./versions";
+import { registerViewer } from "./viewer";
 import { registerWebhooks } from "./webhooks";
+import { registerWorkspaces } from "./workspaces";
 
 /** Every API route module. Each one owns its file; add new modules here. */
 export function registerRoutes(api: OpenAPIHono<AppEnv>) {

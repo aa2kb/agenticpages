@@ -1,4 +1,5 @@
-import { DEFAULT_URLS, type Urls } from "./urls";
+import { DEFAULT_URLS } from "./urls";
+import type { Urls } from "./urls";
 
 /** `/llms.txt` in the llmstxt.org shape: title, summary, then link lists. */
 export function buildLlmsTxt(urls: Urls = DEFAULT_URLS): string {
@@ -79,8 +80,13 @@ type OpenApiOperation = {
   summary?: string;
   description?: string;
   tags?: string[];
-  parameters?: Array<{ name: string; in: string; required?: boolean }>;
-  requestBody?: { content?: Record<string, { schema?: { properties?: Record<string, unknown>; required?: string[] } }> };
+  parameters?: { name: string; in: string; required?: boolean }[];
+  requestBody?: {
+    content?: Record<
+      string,
+      { schema?: { properties?: Record<string, unknown>; required?: string[] } }
+    >;
+  };
   "x-access"?: string;
   "x-cli"?: string;
 };
@@ -102,21 +108,33 @@ export function buildLlmsFull(urls: Urls, doc: OpenApiDoc, ops: OperationSummary
       if (op.summary) lines.push(op.summary + (op.description ? `. ${op.description}` : ""));
       lines.push(`- Who can call it: ${accessText(op["x-access"])}`);
       const cli = info?.cli ?? op["x-cli"];
-      lines.push(cli ? `- CLI: \`agenticpages ${cli}\`` : `- CLI: none. ${info?.noCli ?? ""}`.trim());
-      const params = (op.parameters ?? []).map((p) => `${p.name} (${p.in}${p.required ? ", required" : ""})`);
-      if (params.length) lines.push(`- Parameters: ${params.join(", ")}`);
+      lines.push(
+        cli ? `- CLI: \`agenticpages ${cli}\`` : `- CLI: none. ${info?.noCli ?? ""}`.trim(),
+      );
+      const params = (op.parameters ?? []).map(
+        (p) => `${p.name} (${p.in}${p.required ? ", required" : ""})`,
+      );
+      if (params.length > 0) lines.push(`- Parameters: ${params.join(", ")}`);
       const body = op.requestBody?.content?.["application/json"]?.schema;
       if (body?.properties) {
         const required = new Set(body.required ?? []);
-        lines.push(`- JSON body: ${Object.keys(body.properties).map((k) => (required.has(k) ? `${k} (required)` : k)).join(", ")}`);
+        lines.push(
+          `- JSON body: ${Object.keys(body.properties)
+            .map((k) => (required.has(k) ? `${k} (required)` : k))
+            .join(", ")}`,
+        );
       } else if (op.requestBody) {
-        lines.push(`- Body: ${Object.keys(op.requestBody.content ?? {}).join(", ") || "see the API reference"}`);
+        lines.push(
+          `- Body: ${Object.keys(op.requestBody.content ?? {}).join(", ") || "see the API reference"}`,
+        );
       }
       const tag = op.tags?.[0] ?? "Other";
       groups.set(tag, [...(groups.get(tag) ?? []), lines.join("\n")]);
     }
   }
-  const sections = [...groups.entries()].map(([tag, blocks]) => `## ${tag}\n\n${blocks.join("\n\n")}`);
+  const sections = [...groups.entries()].map(
+    ([tag, blocks]) => `## ${tag}\n\n${blocks.join("\n\n")}`,
+  );
   return `# AgenticPages: full API summary
 
 > ${doc.info?.description ?? "Publish static sites from AI agents and people."}
@@ -130,13 +148,17 @@ ${sections.join("\n\n")}
 
 function accessText(access?: string): string {
   switch (access) {
-    case "public":
+    case "public": {
       return "anyone";
-    case "admin":
+    }
+    case "admin": {
       return "admins";
-    case "service":
+    }
+    case "service": {
       return "scheduled jobs (service token)";
-    default:
+    }
+    default: {
       return "signed-in users (API key)";
+    }
   }
 }

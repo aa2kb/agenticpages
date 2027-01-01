@@ -6,14 +6,35 @@ export function randomId(length = 16): string {
   return Array.from(bytes, (b) => ALPHABET[b % ALPHABET.length]).join("");
 }
 
-export type IdPrefix = "us" | "st" | "vr" | "fl" | "ak" | "ap" | "cc" | "ds" | "sh" | "va" | "gc" | "dm" | "ws" | "wm" | "fd" | "fm" | "cm" | "rc" | "ac";
+export type IdPrefix =
+  | "us"
+  | "st"
+  | "vr"
+  | "fl"
+  | "ak"
+  | "ap"
+  | "cc"
+  | "ds"
+  | "sh"
+  | "va"
+  | "gc"
+  | "dm"
+  | "ws"
+  | "wm"
+  | "fd"
+  | "fm"
+  | "cm"
+  | "rc"
+  | "ac";
 
 export function newId(prefix: IdPrefix): string {
   return `${prefix}_${randomId(16)}`;
 }
 
 export function randomHex(bytes: number): string {
-  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) => b.toString(16).padStart(2, "0")).join("");
+  return Array.from(crypto.getRandomValues(new Uint8Array(bytes)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
 }
 
 export function toBase64Url(bytes: Uint8Array): string {

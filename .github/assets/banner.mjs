@@ -16,14 +16,40 @@ const WORDMARK_PATH =
 // Light theme uses the "color" logo (dark box, white page, accent dot). Dark theme uses "white-dot" (white box, dark page, accent dot).
 const palettes = {
   light: {
-    bg: "#FFFFFF", mesh: "#0E1833", meshOpacity: 0.07, ink: "#0E1833", tag: "#0E1833",
-    line: "#D3D9E6", packet: "#FF5C35", card: "#FFFFFF", cardLine: "#C3CBDD", icon: "#0E1833",
-    box: "#0E1833", boxInk: "#FFFFFF", dot: "#FF5C35", ring: "#0E1833", live: "#FF5C35", text: "#0E1833",
+    bg: "#FFFFFF",
+    mesh: "#0E1833",
+    meshOpacity: 0.07,
+    ink: "#0E1833",
+    tag: "#0E1833",
+    line: "#D3D9E6",
+    packet: "#FF5C35",
+    card: "#FFFFFF",
+    cardLine: "#C3CBDD",
+    icon: "#0E1833",
+    box: "#0E1833",
+    boxInk: "#FFFFFF",
+    dot: "#FF5C35",
+    ring: "#0E1833",
+    live: "#FF5C35",
+    text: "#0E1833",
   },
   dark: {
-    bg: "#0E1833", mesh: "#FFFFFF", meshOpacity: 0.07, ink: "#FFFFFF", tag: "#FFFFFF",
-    line: "#2A3963", packet: "#FF5C35", card: "#0E1833", cardLine: "#3A4A78", icon: "#FFFFFF",
-    box: "#FFFFFF", boxInk: "#0E1833", dot: "#FF5C35", ring: "#FFFFFF", live: "#FF5C35", text: "#C9D2E8",
+    bg: "#0E1833",
+    mesh: "#FFFFFF",
+    meshOpacity: 0.07,
+    ink: "#FFFFFF",
+    tag: "#FFFFFF",
+    line: "#2A3963",
+    packet: "#FF5C35",
+    card: "#0E1833",
+    cardLine: "#3A4A78",
+    icon: "#FFFFFF",
+    box: "#FFFFFF",
+    boxInk: "#0E1833",
+    dot: "#FF5C35",
+    ring: "#FFFFFF",
+    live: "#FF5C35",
+    text: "#C9D2E8",
   },
 };
 
@@ -42,9 +68,11 @@ const flowPath = (yIn, yOut) =>
 // Small icons for the three inputs, drawn in a 48 x 44 card whose top-left is (x, y).
 const inputIcons = [
   // Agent: a four-point sparkle.
-  (x, y, c) => `<path d="M${x + 24} ${y + 10}l3.2 8.6 8.6 3.4-8.6 3.4-3.2 8.6-3.2-8.6-8.6-3.4 8.6-3.4z" fill="${c.icon}"/>`,
+  (x, y, c) =>
+    `<path d="M${x + 24} ${y + 10}l3.2 8.6 8.6 3.4-8.6 3.4-3.2 8.6-3.2-8.6-8.6-3.4 8.6-3.4z" fill="${c.icon}"/>`,
   // CLI: a prompt.
-  (x, y, c) => `<path d="M${x + 16} ${y + 16}l7 6-7 6m11 0h8" stroke="${c.icon}" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
+  (x, y, c) =>
+    `<path d="M${x + 16} ${y + 16}l7 6-7 6m11 0h8" stroke="${c.icon}" stroke-width="3.5" fill="none" stroke-linecap="round" stroke-linejoin="round"/>`,
   // API: braces.
   (x, y, c) =>
     `<path d="M${x + 19} ${y + 12}c-4 0-5 2-5 5v2c0 2-1 3-3 3 2 0 3 1 3 3v2c0 3 1 5 5 5M${x + 29} ${y + 12}c4 0 5 2 5 5v2c0 2 1 3 3 3-2 0-3 1-3 3v2c0 3-1 5-5 5" stroke="${c.icon}" stroke-width="3" fill="none" stroke-linecap="round"/>`,
@@ -65,9 +93,11 @@ function flows(c) {
 
 function inputs(c) {
   return rows
-    .map((y, i) => `
+    .map(
+      (y, i) => `
   <rect x="562" y="${y - 22}" width="48" height="44" rx="12" fill="${c.card}" stroke="${c.cardLine}" stroke-width="2"/>
-  ${inputIcons[i](562, y - 22, c)}`)
+  ${inputIcons[i](562, y - 22, c)}`,
+    )
     .join("");
 }
 
@@ -91,7 +121,8 @@ function sites(c) {
 }
 
 // The brand box and the page inside it, in the 512 x 512 geometry of the logo files.
-const boxArt = (c, rx) => `<rect width="512" height="512" rx="${rx}" fill="${c.box}"/><g transform="translate(76.8 76.8) scale(0.7)"><g fill="${c.boxInk}"><rect x="56" y="56" width="260" height="114" rx="20"/><rect x="56" y="196" width="400" height="260" rx="20"/><circle class="dot" cx="399" cy="113" r="57" fill="${c.dot}"/></g></g>`;
+const boxArt = (c, rx) =>
+  `<rect width="512" height="512" rx="${rx}" fill="${c.box}"/><g transform="translate(76.8 76.8) scale(0.7)"><g fill="${c.boxInk}"><rect x="56" y="56" width="260" height="114" rx="20"/><rect x="56" y="196" width="400" height="260" rx="20"/><circle class="dot" cx="399" cy="113" r="57" fill="${c.dot}"/></g></g>`;
 
 // The publish step: the brand box (a page and the dot that is the agent), circled by an orbit with a travelling node.
 function hubArt(c) {

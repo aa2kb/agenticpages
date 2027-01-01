@@ -2,17 +2,28 @@
 import { spawn } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { createInterface } from "node:readline/promises";
+
 import { runCli } from "./run";
 import type { Io } from "./types";
 
 function openUrl(url: string): Promise<void> {
   return new Promise((resolve) => {
     const env = process.env;
-    if (env.CI || env.AGENTICPAGES_NO_BROWSER || (process.platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY)) return resolve();
+    if (
+      env.CI ||
+      env.AGENTICPAGES_NO_BROWSER ||
+      (process.platform === "linux" && !env.DISPLAY && !env.WAYLAND_DISPLAY)
+    ) {
+      return void resolve();
+    }
     const [cmd, args] =
-      process.platform === "darwin" ? ["open", [url]] : process.platform === "win32" ? ["cmd", ["/c", "start", "", url]] : ["xdg-open", [url]];
+      process.platform === "darwin"
+        ? ["open", [url]]
+        : process.platform === "win32"
+          ? ["cmd", ["/c", "start", "", url]]
+          : ["xdg-open", [url]];
     try {
-      const child = spawn(cmd, args as string[], { stdio: "ignore", detached: true });
+      const child = spawn(cmd, args, { stdio: "ignore", detached: true });
       child.on("error", () => resolve());
       child.unref();
       resolve();
@@ -39,7 +50,9 @@ async function confirm(question: string): Promise<boolean> {
 
 const major = Number(process.versions.node.split(".")[0]);
 if (major < 20) {
-  process.stderr.write(`error: the AgenticPages CLI needs Node.js 20 or newer (found ${process.versions.node})\n`);
+  process.stderr.write(
+    `error: the AgenticPages CLI needs Node.js 20 or newer (found ${process.versions.node})\n`,
+  );
   process.exit(1);
 }
 
@@ -70,8 +83,8 @@ runCli(process.argv.slice(2), io).then(
   (code) => {
     process.exitCode = code;
   },
-  (e) => {
-    process.stderr.write(`error: ${(e as Error)?.message ?? e}\n`);
+  (error) => {
+    process.stderr.write(`error: ${(error as Error)?.message ?? error}\n`);
     process.exitCode = 1;
   },
 );

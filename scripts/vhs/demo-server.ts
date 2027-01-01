@@ -1,3 +1,4 @@
+import { writeFileSync } from "node:fs";
 /**
  * A throwaway AgenticPages server for recording the README terminal demo. It runs the real API and site server
  * in-process with the test bindings (local PostgreSQL, R2 in a Map, email recorded, never sent), so the demo shows real
@@ -7,9 +8,9 @@
  * Writes a fresh API key for demo@example.com to <key-file> (mode 0600), then serves until killed.
  */
 import { createServer } from "node:http";
-import { writeFileSync } from "node:fs";
-import { makeHarness } from "../../backend/tests/support/helpers";
+
 import { handleRequest } from "../../backend/lib/handle";
+import { makeHarness } from "../../backend/tests/support/helpers";
 
 const port = Number(process.argv[2] ?? 4799);
 const keyFile = process.argv[3];
@@ -20,7 +21,11 @@ if (!keyFile) {
 
 const local = `http://127.0.0.1:${port}`;
 // Site addresses print as <site>.agenticpages.dev; uploads go to this local server (presigned URLs use APP_URL).
-const h = makeHarness({ BASE_DOMAIN: "agenticpages.dev", PUBLIC_URL: "https://agenticpages.dev", APP_URL: local });
+const h = makeHarness({
+  BASE_DOMAIN: "agenticpages.dev",
+  PUBLIC_URL: "https://agenticpages.dev",
+  APP_URL: local,
+});
 const { key } = await h.user("demo@example.com");
 writeFileSync(keyFile, key, { mode: 0o600 });
 
@@ -30,17 +35,25 @@ createServer(async (req, res) => {
   try {
     const chunks: Buffer[] = [];
     for await (const c of req) chunks.push(c as Buffer);
-    const body = chunks.length && req.method !== "GET" && req.method !== "HEAD" ? Buffer.concat(chunks) : undefined;
+    const body =
+      chunks.length > 0 && req.method !== "GET" && req.method !== "HEAD"
+        ? Buffer.concat(chunks)
+        : undefined;
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
     headers.delete("host");
     // Every call is answered as the app host, exactly as production routes the API.
-    const request = new Request(`https://app.agenticpages.dev${req.url ?? "/"}`, { method: req.method, headers, body });
-    const out = (await handleRequest(request, h.env, ctx as never)) ?? new Response("not found", { status: 404 });
+    const request = new Request(`https://app.agenticpages.dev${req.url ?? "/"}`, {
+      method: req.method,
+      headers,
+      body,
+    });
+    const out =
+      (await handleRequest(request, h.env, ctx)) ?? new Response("not found", { status: 404 });
     res.writeHead(out.status, Object.fromEntries(out.headers));
     res.end(Buffer.from(await out.arrayBuffer()));
-  } catch (err) {
+  } catch (error) {
     res.writeHead(500, { "content-type": "text/plain" });
-    res.end(String(err));
+    res.end(String(error));
   }
 }).listen(port, "127.0.0.1");

@@ -1,8 +1,10 @@
 import path from "node:path";
+
 import tailwindcss from "@tailwindcss/vite";
 import { voidReact } from "@void/react/plugin";
 import { fumadocsMdx } from "fumadocs-mdx/vite";
-import { type ConfigEnv, defineConfig, type UserConfig } from "vite";
+import { defineConfig } from "vite";
+import type { ConfigEnv, UserConfig } from "vite";
 import { voidPlugin } from "void";
 
 const landing = path.resolve(import.meta.dirname, "../../landing");
@@ -16,7 +18,11 @@ function docsMdx() {
   return fumadocsMdx().map((plugin) => {
     const config = plugin.config;
     if (typeof config !== "function") return plugin;
-    return { ...plugin, config: (cfg: UserConfig, env: ConfigEnv) => config.call(plugin as never, { ...cfg, root: landing }, env) };
+    return {
+      ...plugin,
+      config: (cfg: UserConfig, env: ConfigEnv) =>
+        config.call(plugin as never, { ...cfg, root: landing }, env),
+    };
   });
 }
 

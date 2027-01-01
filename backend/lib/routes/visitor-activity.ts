@@ -1,5 +1,6 @@
-import { parameters } from "../helpers/db";
 import type { OpenAPIHono } from "@hono/zod-openapi";
+
+import { parameters } from "../helpers/db";
 import { badRequest, HttpError, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
 import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
@@ -7,7 +8,7 @@ import { requirePage } from "../services/sites";
 import { requireWsAdmin, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
-const day = 86400000;
+const day = 86_400_000;
 const date = (ms: number) => new Date(ms).toISOString().slice(0, 10);
 const since = (at: number, days: number) => (Math.floor(at / day) + 1 - days) * day;
 const devices = ["Desktop", "Mobile", "Tablet", "Unknown"] as const;
@@ -67,7 +68,18 @@ const siteDevices = defineOp({
 const event = z.object({
   id: z.string(),
   at: z.number(),
-  type: z.enum(["invited", "email_sent", "email_open", "link_open", "viewer_open", "sign_in", "view", "click", "comment", "reply"]),
+  type: z.enum([
+    "invited",
+    "email_sent",
+    "email_open",
+    "link_open",
+    "viewer_open",
+    "sign_in",
+    "view",
+    "click",
+    "comment",
+    "reply",
+  ]),
   siteId: z.string(),
   siteName: z.string(),
   device: z.string().nullable(),
@@ -90,7 +102,9 @@ const visitorTimeline = defineOp({
   cli: "visitors timeline",
   cliExample: "agenticpages visitors timeline ana@client.com --days 30",
   request: {
-    params: wsParam.extend({ email: email.openapi({ param: { name: "email", in: "path" }, example: "ana@client.com" }) }),
+    params: wsParam.extend({
+      email: email.openapi({ param: { name: "email", in: "path" }, example: "ana@client.com" }),
+    }),
     query: z.object({
       days: z.enum(["7", "30"]).default("30"),
       site: siteFilter,
@@ -99,31 +113,47 @@ const visitorTimeline = defineOp({
     }),
   },
   responses: {
-    200: jsonResponse(z.object({ days: z.number(), asOf: z.number(), items: z.array(event), nextCursor: z.string().nullable() })),
+    200: jsonResponse(
+      z.object({
+        days: z.number(),
+        asOf: z.number(),
+        items: z.array(event),
+        nextCursor: z.string().nullable(),
+      }),
+    ),
   },
 });
 
 type Scope = { sql: string; args: string[] };
 function workspaceScope(workspace: string, actor: string, site?: string, kind?: string): Scope {
   return {
-    sql:
-      `SELECT id,name,analytics_enabled FROM sites WHERE workspace_id=? AND status='active'
-      AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=sites.folder_id AND f.personal=1 AND f.owner_id<>?)` +
-      (site ? " AND id=?" : "") +
-      (kind ? " AND kind=?" : ""),
+    sql: `SELECT id,name,analytics_enabled FROM sites WHERE workspace_id=? AND status='active'
+      AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=sites.folder_id AND f.personal=1 AND f.owner_id<>?)${
+        site ? " AND id=?" : ""
+      }${kind ? " AND kind=?" : ""}`,
     args: [workspace, actor, ...(site ? [site] : []), ...(kind ? [kind] : [])],
   };
 }
 
 // Use the same people as Visitors, including unopened shares. Never expose a teammate's history.
-async function requireVisitor(db: import("pg").Pool, scope: Scope, workspace: string, visitor: string) {
-  const row = await db.query(parameters(`WITH chosen AS (${scope.sql})
+async function requireVisitor(
+  db: import("pg").Pool,
+  scope: Scope,
+  workspace: string,
+  visitor: string,
+) {
+  const row = await db
+    .query(
+      parameters(`WITH chosen AS (${scope.sql})
     SELECT 1 FROM chosen s WHERE NOT EXISTS (
       SELECT 1 FROM workspace_members WHERE workspace_id=? AND lower(email)=?)
     AND (EXISTS (SELECT 1 FROM site_shares WHERE site_id=s.id AND email=?)
       OR EXISTS (SELECT 1 FROM page_visits WHERE site_id=s.id AND email=?)
       OR EXISTS (SELECT 1 FROM comments WHERE site_id=s.id AND lower(author_email)=? AND deleted_at IS NULL AND internal=0))
-    LIMIT 1`), [...scope.args, workspace, visitor, visitor, visitor, visitor]).then(r => r.rows[0]);
+    LIMIT 1`),
+      [...scope.args, workspace, visitor, visitor, visitor, visitor],
+    )
+    .then((r) => r.rows[0]);
   if (!row) throw notFound("No such visitor");
 }
 
@@ -137,8 +167,8 @@ async function breakdown(
   measuredWorkspace?: string,
   visitor?: string,
 ): Promise<DeviceResult> {
-  const at = Date.now(),
-    from = since(at, days);
+  const at = Date.now();
+  const from = since(at, days);
   const args: (string | number)[] = [...scope.args];
   let query: string;
   if (measuredWorkspace) {
@@ -161,13 +191,24 @@ async function breakdown(
     else args.push(date(from), date(at));
     args.push(date(from), date(at), ...(visitor ? [visitor] : []));
   }
-  const { rows: results } = await db.query<Counts>(parameters(`WITH chosen AS (${scope.sql}) ${query}`), [...args]);
+  const { rows: results } = await db.query<Counts>(
+    parameters(`WITH chosen AS (${scope.sql}) ${query}`),
+    [...args],
+  );
   const empty = measuredWorkspace ? 0 : null;
   return {
     source: measuredWorkspace ? "measured" : "viewer",
     enabled,
     days,
-    items: devices.map((device) => results.find((r) => r.device === device) ?? { device, views: 0, clicks: empty, sessions: empty }),
+    items: devices.map(
+      (device) =>
+        results.find((r) => r.device === device) ?? {
+          device,
+          views: 0,
+          clicks: empty,
+          sessions: empty,
+        },
+    ),
   };
 }
 
@@ -214,22 +255,24 @@ async function history(
     SELECT e.*,s.name "siteName" FROM events e JOIN chosen s ON s.id=e."siteId" WHERE e.at BETWEEN ? AND ?
       ${resume ? "AND (e.at < ? OR (e.at = ? AND e.id < ?))" : ""}
       ORDER BY e.at DESC,e.id DESC LIMIT ?`;
-  const { rows: results } = await db.query<Event>(parameters(query), [...scope.args,
-      visitor,
-      visitor,
-      from,
-      at,
-      workspace,
-      visitor,
-      from - 600000,
-      at,
-      visitor,
-      from,
-      at,
-      from,
-      at,
-      ...(resume ? [resume.at, resume.at, resume.id] : []),
-      limit + 1]);
+  const { rows: results } = await db.query<Event>(parameters(query), [
+    ...scope.args,
+    visitor,
+    visitor,
+    from,
+    at,
+    workspace,
+    visitor,
+    from - 600_000,
+    at,
+    visitor,
+    from,
+    at,
+    from,
+    at,
+    ...(resume ? [resume.at, resume.at, resume.id] : []),
+    limit + 1,
+  ]);
   return results;
 }
 
@@ -239,46 +282,74 @@ export function registerVisitorActivity(api: OpenAPIHono<AppEnv>) {
     const scope = { sql: "SELECT id FROM sites WHERE id=? AND status='active'", args: [site.id] };
     c.header("cache-control", "private, no-store");
     return c.json(
-      await breakdown(c.env.DB, scope, Number(c.req.valid("query").days), site.analyticsEnabled && (workspace?.analyticsEnabled ?? true)),
+      await breakdown(
+        c.env.DB,
+        scope,
+        Number(c.req.valid("query").days),
+        site.analyticsEnabled && (workspace?.analyticsEnabled ?? true),
+      ),
       200,
     );
   });
   api.openapi(workspaceDevices, async (c) => {
     const { workspace: w } = await requireWsAdmin(c, c.req.valid("param").ws);
     const q = c.req.valid("query");
-    const actor = c.get("user").id,
-      db = c.env.DB;
+    const actor = c.get("user").id;
+    const db = c.env.DB;
     const scope = workspaceScope(w.id, actor, q.site, q.kind);
-    const measured = (q.source ?? (w.detailedAnalytics && w.analyticsEnabled ? "measured" : "viewer")) === "measured";
+    const measured =
+      (q.source ?? (w.detailedAnalytics && w.analyticsEnabled ? "measured" : "viewer")) ===
+      "measured";
     const [page] = await Promise.all([
       q.site
-        ? db.query<{ analytics_enabled: number }>(parameters(workspaceScope(w.id, actor, q.site).sql), [w.id, actor, q.site]).then(r => r.rows[0])
+        ? db
+            .query<{ analytics_enabled: number }>(
+              parameters(workspaceScope(w.id, actor, q.site).sql),
+              [w.id, actor, q.site],
+            )
+            .then((r) => r.rows[0])
         : null,
       q.visitor ? requireVisitor(db, workspaceScope(w.id, actor), w.id, q.visitor) : null,
     ]);
     if (q.site && !page) throw notFound("No such site");
-    const enabled = w.analyticsEnabled && (!measured || w.detailedAnalytics) && (!page || !!page.analytics_enabled);
+    const enabled =
+      w.analyticsEnabled &&
+      (!measured || w.detailedAnalytics) &&
+      (!page || Boolean(page.analytics_enabled));
     const days = Math.min(Number(q.days), q.visitor ? 30 : 90);
     c.header("cache-control", "private, no-store");
-    return c.json(await breakdown(db, scope, days, enabled, measured ? w.id : undefined, q.visitor), 200);
+    return c.json(
+      await breakdown(db, scope, days, enabled, measured ? w.id : undefined, q.visitor),
+      200,
+    );
   });
   api.openapi(visitorTimeline, async (c) => {
     const { ws, email: visitor } = c.req.valid("param");
     const { workspace: w } = await requireWsAdmin(c, ws);
     const { limit, cursor, ...q } = c.req.valid("query");
-    const actor = c.get("user").id,
-      db = c.env.DB;
+    const actor = c.get("user").id;
+    const db = c.env.DB;
     const secret = c.env.TOKEN_ENCRYPTION_KEY;
     if (!secret) throw new HttpError(503, "not_configured", "Timeline unavailable");
     const scope = await sha256Hex(JSON.stringify([w.id, actor, visitor, q]));
     const resume = cursor ? await verifyToken<Cursor>(secret, cursor) : null;
-    if (cursor && (!resume || resume.t !== "visitor-timeline" || resume.scope !== scope))
+    if (cursor && (!resume || resume.t !== "visitor-timeline" || resume.scope !== scope)) {
       throw badRequest("Expired or mismatched timeline cursor");
+    }
     const selected = workspaceScope(w.id, actor, q.site);
     await requireVisitor(db, selected, w.id, visitor);
-    const asOf = resume?.asOf ?? Date.now(),
-      days = Number(q.days);
-    const items = await history(db, selected, w.id, visitor, since(asOf, days), asOf, limit, resume);
+    const asOf = resume?.asOf ?? Date.now();
+    const days = Number(q.days);
+    const items = await history(
+      db,
+      selected,
+      w.id,
+      visitor,
+      since(asOf, days),
+      asOf,
+      limit,
+      resume,
+    );
     const more = items.length > limit;
     if (more) items.pop();
     const last = items.at(-1);
@@ -290,7 +361,7 @@ export function registerVisitorActivity(api: OpenAPIHono<AppEnv>) {
             asOf,
             at: last.at,
             id: last.id,
-            exp: asOf + 900000,
+            exp: asOf + 900_000,
           })
         : null;
     c.header("cache-control", "private, no-store");

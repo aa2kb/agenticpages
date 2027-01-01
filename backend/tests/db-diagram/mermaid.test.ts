@@ -1,6 +1,8 @@
 import { existsSync, readFileSync } from "node:fs";
 import path from "node:path";
+
 import { describe, expect, it } from "vitest";
+
 import * as schema from "../../db/schema.ts";
 import { tablesOf, toMarkdown, toMermaid } from "../../scripts/db-diagram/mermaid.ts";
 
@@ -26,8 +28,11 @@ describe("database diagram", () => {
 
   // The doc lives in the private main repo's docs/ folder; the standalone open-source checkout has no copy to compare.
   const docPath = path.resolve(import.meta.dirname, "../../../../docs/database-schema.md");
-  it.skipIf(!existsSync(docPath))("docs/database-schema.md is up to date (run pnpm db:generate)", () => {
-    const file = readFileSync(docPath, "utf8");
-    expect(file).toBe(toMarkdown(tables));
-  });
+  it.skipIf(!existsSync(docPath))(
+    "docs/database-schema.md is up to date (run pnpm db:generate)",
+    () => {
+      const file = readFileSync(docPath, "utf8");
+      expect(file).toBe(toMarkdown(tables));
+    },
+  );
 });

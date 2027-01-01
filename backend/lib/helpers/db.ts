@@ -1,14 +1,16 @@
-import { maintenance, paused } from "./read-only";
-import { drizzle } from "drizzle-orm/node-postgres";
-import { Pool, types, type PoolClient } from "pg";
 import type { SQL } from "drizzle-orm";
+import { drizzle } from "drizzle-orm/node-postgres";
+import { Pool, types } from "pg";
+import type { PoolClient } from "pg";
+
 import * as schema from "../../db/schema";
 import type { Bindings } from "../types";
+import { maintenance, paused } from "./read-only";
 
 // Epoch milliseconds, counters and SUM(integer) must remain numbers on the wire.
 function safeInteger(value: string) {
   const result = Number(value);
-  if (!Number.isSafeInteger(result)) throw RangeError("Unexpected PostgreSQL integer");
+  if (!Number.isSafeInteger(result)) throw new RangeError("Unexpected PostgreSQL integer");
   return result;
 }
 types.setTypeParser(types.builtins.INT8, safeInteger);
@@ -26,7 +28,7 @@ export async function rows<T extends Record<string, unknown>>(db: Db, statement:
 // Only for queries assembled from fixed SQL fragments. Values always travel separately.
 export function parameters(query: string) {
   let index = 0;
-  return query.replaceAll("?", () => "$" + ++index);
+  return query.replaceAll("?", () => `$${++index}`);
 }
 
 export async function transaction<T>(pool: Pool, work: (client: PoolClient) => Promise<T>) {
@@ -47,7 +49,11 @@ export async function transaction<T>(pool: Pool, work: (client: PoolClient) => P
 // Never carry sockets between Worker invocations. Hyperdrive owns the origin pool.
 export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) => Promise<T>) {
   const bindings = env as Omit<Bindings, "DB"> & { HYPERDRIVE: Hyperdrive };
-  const pool = new Pool({ connectionString: bindings.HYPERDRIVE.connectionString, max: 2, connectionTimeoutMillis: 8000 });
+  const pool = new Pool({
+    connectionString: bindings.HYPERDRIVE.connectionString,
+    max: 2,
+    connectionTimeoutMillis: 8000,
+  });
   pool.on("error", () => {
     // workerd can deliver a socket close notification after deliberate shutdown.
     if (!pool.ending && !pool.ended) console.error("PostgreSQL idle connection closed");
@@ -73,7 +79,7 @@ export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) =
         if (key !== "query") return Reflect.get(target, key);
         return async (...args: Parameters<PoolClient["query"]>) => {
           const client = await (transaction ??= start());
-          return client.query(...args);
+          return void client.query(...args);
         };
       },
     });
@@ -82,7 +88,11 @@ export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) =
     } finally {
       if (transaction) {
         const client = await transaction;
-        try { await client.query("ROLLBACK"); } finally { client.release(true); }
+        try {
+          await client.query("ROLLBACK");
+        } finally {
+          client.release(true);
+        }
       }
     }
   } finally {
