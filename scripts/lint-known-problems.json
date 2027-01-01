@@ -121,19 +121,6 @@
       "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/routes/files.ts": {
-      "complexity": 4,
-      "max-lines": 116,
-      "max-lines-per-function": 19,
-      "max-lines-per-function registerFiles": 213,
-      "no-magic-numbers": 1,
-      "standard/short-names": 13,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-non-null-assertion": 4,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-array-callback-reference": 2
-    },
     "backend/lib/routes/insights.ts": {
       "complexity": 18,
       "complexity visitorRows": 21,
