@@ -1,0 +1,13 @@
+# The secret scan of every repository: all default rules, with one exception.
+# ui-registry.json pins each installed file with its checksum. The scan takes a file name with "key" or "access" in it,
+# followed by a checksum, for a secret. Only a whole line of a path and a SHA-256 checksum is left out, only in that file.
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "Checksums of installed files"
+targetRules = ["generic-api-key"]
+condition = "AND"
+regexTarget = "line"
+paths = ['''(?:^|/)ui-registry\.json$''']
+regexes = ['''^\s*"[^"\s]+/[^"\s/]+\.[a-z0-9]+": "[a-f0-9]{64}",?\s*$''']

@@ -7,6 +7,7 @@ import { findListPath } from "./find-list-path.ts";
 import { findProblems } from "./find-problems.ts";
 import { fingerprintRules } from "./fingerprint-rules.ts";
 import { fixRepository } from "./fix-repository.ts";
+import { isBeingAdopted } from "./is-being-adopted.ts";
 import { judgeList } from "./judge-list.ts";
 import type { ListState } from "./list-state.ts";
 import { loadRepository } from "./load-repository.ts";
@@ -46,6 +47,9 @@ function refuseFaults({ name }: Repository, problems: readonly Problem[]): void 
 /** Checks one repository. Returns what to print, and throws when it does not pass. */
 export async function checkRepository(folder: string, options: Options): Promise<string> {
   const repository = await loadRepository(folder);
+  if (options.list === "stage" && (await isBeingAdopted(repository.root))) {
+    return `${repository.name}: not checked. The main branch does not follow the standard yet.`;
+  }
   if (options.shouldFix) await fixRepository(repository);
   const problems = await findProblems(repository);
   refuseFaults(repository, problems);

@@ -2,5 +2,5 @@
 # Blocks commits with secrets or lint findings.
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
-gitleaks git --pre-commit --staged --redact --no-banner
+gitleaks git --pre-commit --staged --redact --no-banner --config scripts/lint/gitleaks.toml
 node scripts/lint/check/cli.ts --stage
