@@ -5,6 +5,7 @@ import { files, versions } from "../../db/schema";
 import { transaction } from "../helpers/db";
 import { conflict, notFound } from "../helpers/errors";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { requireRow } from "../helpers/require-row";
 import { OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
 import { publishBuild } from "../hosting/publish";
 import { requireSiteAccess } from "../services/sites";
@@ -117,6 +118,54 @@ const defaultPage = defineOp({
   responses: { 200: jsonResponse(z.object({ version: VersionSchema })) },
 });
 
+function registerActivation(api: OpenAPIHono<AppEnv>): void {
+  api.openapi(activate, async (c) => {
+    const site = await requireSiteAccess(c, c.req.valid("param").id);
+    const { version, expectedActive } = c.req.valid("json");
+    if (expectedActive !== undefined && expectedActive !== site.activeVersion) {
+      throw conflict("Site changed. Refresh before publishing.");
+    }
+    const build = await getVersion(c.get("db"), site.id, version);
+    const published = await publishBuild(c.env, site, build, c.get("user").id, expectedActive);
+    if (!published) {
+      await transaction(c.env.DB, async (client) => {
+        const result = await client.query(
+          "UPDATE sites SET active_version=$1, updated_at=$2 WHERE id=$3 AND ($4::integer IS NULL OR active_version=$4)",
+          [version, Date.now(), site.id, expectedActive ?? null],
+        );
+        if (result.rowCount === null || result.rowCount === 0) {
+          throw conflict("Site changed. Refresh before publishing.");
+        }
+        await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [build.id]);
+      });
+    }
+    return c.json({ activeVersion: version, version: versionView(build, version) }, 200);
+  });
+
+  api.openapi(defaultPage, async (c) => {
+    const { id, version } = c.req.valid("param");
+    const site = await requireSiteAccess(c, id);
+    const build = await getVersion(c.get("db"), site.id, version);
+    const path = c.req.valid("json").defaultPage.replace(/^\/+/, "");
+    const [file] = await c
+      .get("db")
+      .select({ id: files.id })
+      .from(files)
+      .where(and(eq(files.versionId, build.id), eq(files.path, path)))
+      .limit(1);
+    if (!file) throw notFound(`${path} isn't in version ${version}`);
+    const [row] = await c
+      .get("db")
+      .update(versions)
+      .set({ defaultPage: path })
+      .where(eq(versions.id, build.id))
+      .returning();
+    return c.json({ version: versionView(requireRow(row), site.activeVersion) }, 200);
+  });
+}
+
+/** Register version creation, listing, activation and default-page selection. */
+
 export function registerVersions(api: OpenAPIHono<AppEnv>): void {
   api.openapi(create, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id);
@@ -124,14 +173,15 @@ export function registerVersions(api: OpenAPIHono<AppEnv>): void {
     if (baseVersion !== undefined && site.activeVersion !== baseVersion) {
       throw conflict("Site changed. Refresh before editing.");
     }
-    const v = await createVersion(
+
+    const created = await createVersion(
       c.get("db"),
       site,
       c.get("user").id,
       empty === "true",
       baseVersion,
     );
-    return c.json({ version: versionView(v, site.activeVersion) }, 201);
+    return c.json({ version: versionView(created, site.activeVersion) }, 201);
   });
 
   api.openapi(list, async (c) => {
@@ -153,45 +203,5 @@ export function registerVersions(api: OpenAPIHono<AppEnv>): void {
     );
   });
 
-  api.openapi(activate, async (c) => {
-    const site = await requireSiteAccess(c, c.req.valid("param").id);
-    const { version, expectedActive } = c.req.valid("json");
-    if (expectedActive !== undefined && expectedActive !== site.activeVersion) {
-      throw conflict("Site changed. Refresh before publishing.");
-    }
-    const v = await getVersion(c.get("db"), site.id, version);
-    const published = await publishBuild(c.env, site, v, c.get("user").id, expectedActive);
-    if (!published) {
-      await transaction(c.env.DB, async (client) => {
-        const result = await client.query(
-          "UPDATE sites SET active_version=$1, updated_at=$2 WHERE id=$3 AND ($4::integer IS NULL OR active_version=$4)",
-          [version, Date.now(), site.id, expectedActive ?? null],
-        );
-        if (!result.rowCount) throw conflict("Site changed. Refresh before publishing.");
-        await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [v.id]);
-      });
-    }
-    return c.json({ activeVersion: version, version: versionView(v, version) }, 200);
-  });
-
-  api.openapi(defaultPage, async (c) => {
-    const { id, version } = c.req.valid("param");
-    const site = await requireSiteAccess(c, id);
-    const v = await getVersion(c.get("db"), site.id, version);
-    const path = c.req.valid("json").defaultPage.replace(/^\/+/, "");
-    const [file] = await c
-      .get("db")
-      .select({ id: files.id })
-      .from(files)
-      .where(and(eq(files.versionId, v.id), eq(files.path, path)))
-      .limit(1);
-    if (!file) throw notFound(`${path} isn't in version ${version}`);
-    const [row] = await c
-      .get("db")
-      .update(versions)
-      .set({ defaultPage: path })
-      .where(eq(versions.id, v.id))
-      .returning();
-    return c.json({ version: versionView(row!, site.activeVersion) }, 200);
-  });
+  registerActivation(api);
 }

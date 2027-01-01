@@ -40,7 +40,7 @@ it("returns 200, 401, 401 for both cookie and key across deletion and a delayed 
   const harness = createClerkSyncFixture();
   const { user, key } = await harness.user();
   const id = user.clerkId;
-  const cli = await issueKey(harness.db, user.id, "CLI", "device");
+  const cli = await issueKey(harness.db, user.id, { name: "CLI", kind: "device" });
   session.mockResolvedValue({ sub: id });
   vi.stubGlobal("fetch", async () => Response.json(profile(id)));
   const login = await harness.exchange();
@@ -59,11 +59,11 @@ it("returns 200, 401, 401 for both cookie and key across deletion and a delayed 
   expect(await readResource()).toEqual([200, 200]);
   expect(await harness.send("user.deleted", { id }, { at: now + 1 })).toBe(200);
   expect(await readResource()).toEqual([401, 401]);
-  await expect(issueKey(harness.db, user.id, "In-flight approval", "device")).rejects.toMatchObject(
-    {
-      status: 401,
-    },
-  );
+  await expect(
+    issueKey(harness.db, user.id, { name: "In-flight approval", kind: "device" }),
+  ).rejects.toMatchObject({
+    status: 401,
+  });
   expect(await harness.send("user.deleted", { id }, { at: now + 2 })).toBe(200);
   expect(await harness.send("user.updated", profile(id, now - 2))).toBe(200);
   expect(await harness.send("user.created", profile(id, now + 3))).toBe(200);

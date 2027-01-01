@@ -17,6 +17,9 @@ import type { AppEnv } from "../types";
 
 const SESSION_DAYS = 90;
 
+const TOKEN_LIMIT = 8192;
+const DAY_MS = 86_400_000;
+const DAY_SECONDS = 86_400;
 const exchange = defineOp({
   method: "post",
   path: "/api/session/exchange",
@@ -27,7 +30,7 @@ const exchange = defineOp({
   tags: ["Account"],
   access: "public",
   noCli: "Browser sign-in. The CLI signs in with `agenticpages login` (device flow) or an API key.",
-  request: { body: jsonBody(z.object({ token: z.string().min(10).max(8192) })) },
+  request: { body: jsonBody(z.object({ token: z.string().min(10).max(TOKEN_LIMIT) })) },
   responses: { 200: jsonResponse(z.object({ user: UserSchema })) },
 });
 
@@ -70,7 +73,27 @@ const me = defineOp({
   },
 });
 
-export function registerSession(api: OpenAPIHono<AppEnv>): void {
+async function verifySessionToken(
+  token: string,
+  secretKey: string,
+  allowed: string | undefined,
+): Promise<string> {
+  const parties = allowed
+    ?.split(",")
+    .map((s) => s.trim())
+    .filter(Boolean);
+
+  try {
+    const payload = await verifyToken(token, {
+      secretKey,
+      ...(parties && parties.length > 0 ? { authorizedParties: parties } : {}),
+    });
+    return payload.sub;
+  } catch {
+    throw unauthorized("Your sign-in expired. Sign in again");
+  }
+}
+function registerExchange(api: OpenAPIHono<AppEnv>): void {
   api.openapi(exchange, async (c) => {
     const { token } = c.req.valid("json");
     const db = c.get("db");
@@ -78,20 +101,8 @@ export function registerSession(api: OpenAPIHono<AppEnv>): void {
     if (!c.env.CLERK_SECRET_KEY) {
       throw new HttpError(503, "auth_not_configured", "Sign-in isn't configured on this server");
     }
-    const parties = c.env.CLERK_AUTHORIZED_PARTIES?.split(",")
-      .map((s) => s.trim())
-      .filter(Boolean);
-    let clerkId: string;
-    try {
-      const payload = await verifyToken(token, {
-        secretKey: c.env.CLERK_SECRET_KEY,
-        ...(parties?.length ? { authorizedParties: parties } : {}),
-      });
-      clerkId = payload.sub;
-    } catch {
-      throw unauthorized("Your sign-in expired. Sign in again");
-    }
     const secret = c.env.CLERK_SECRET_KEY;
+    const clerkId = await verifySessionToken(token, secret, c.env.CLERK_AUTHORIZED_PARTIES);
     const value = randomSecret(32);
     const id = await sha256Hex(value);
     const user = await db.transaction(async (tx) => {
@@ -104,7 +115,7 @@ export function registerSession(api: OpenAPIHono<AppEnv>): void {
       await tx.insert(sessions).values({
         id,
         userId: account.id,
-        expiresAt: new Date(Date.now() + SESSION_DAYS * 86_400_000),
+        expiresAt: new Date(Date.now() + SESSION_DAYS * DAY_MS),
       });
       return account;
     });
@@ -114,11 +125,16 @@ export function registerSession(api: OpenAPIHono<AppEnv>): void {
       secure: c.env.APP_URL.startsWith("https:"),
       sameSite: "Lax",
       path: "/",
-      maxAge: SESSION_DAYS * 86_400,
+      maxAge: SESSION_DAYS * DAY_SECONDS,
     });
     return c.json({ user: userView(user) }, 200);
   });
+}
 
+/** Register the console session exchange, sign-out and identity endpoints. */
+
+export function registerSession(api: OpenAPIHono<AppEnv>): void {
+  registerExchange(api);
   api.openapi(logout, async (c) => {
     const name = sessionCookieName(c.env.APP_URL);
     const value = getCookie(c, name);

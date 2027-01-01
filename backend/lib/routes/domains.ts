@@ -11,9 +11,13 @@ import {
   removeDomain,
   verifySiteDomains,
 } from "../services/domains";
+import type { DomainContext } from "../services/domains";
 import { requireSiteAccess } from "../services/sites";
 import type { AppEnv } from "../types";
 import { availableOp } from "./register-available-domains";
+
+const LABEL_LIMIT = 63;
+const DOMAIN_LIMIT = 253;
 
 const DnsRecordSchema = z
   .object({ type: z.enum(["CNAME", "TXT"]), name: z.string(), value: z.string() })
@@ -81,16 +85,16 @@ const addOp = defineOp({
         name: z
           .string()
           .trim()
-          .max(63)
+          .max(LABEL_LIMIT)
           .optional()
           .openapi({ example: "docs", description: "A name on our domain" }),
-        domain: z.string().trim().max(253).optional().openapi({
+        domain: z.string().trim().max(DOMAIN_LIMIT).optional().openapi({
           description: "Which of our domains (see available-domains). Default: the main one",
         }),
         fqdn: z
           .string()
           .trim()
-          .max(253)
+          .max(DOMAIN_LIMIT)
           .optional()
           .openapi({ example: "docs.example.com", description: "Your own domain" }),
       }),
@@ -130,48 +134,60 @@ const removeOp = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
+const domainContext = (c: {
+  env: AppEnv["Bindings"];
+  get: (k: "db") => AppEnv["Variables"]["db"];
+}): DomainContext => ({
+  env: c.env,
+  db: c.get("db"),
+});
+
+const domainList = (
+  c: Parameters<typeof domainContext>[0],
+  all: Awaited<ReturnType<typeof listSiteDomains>>,
+  query: PageWindow = {},
+): {
+  domains: ReturnType<typeof domainView>[];
+  page: ReturnType<typeof pageOf>["page"];
+  cnameTarget: string;
+  maxDomains: number;
+} => {
+  const { items: rows, page } = pageOf(all, query);
+  return {
+    domains: rows.map((d) => domainView(c.env, d)),
+    page,
+    cnameTarget: c.env.SAAS_CNAME_TARGET,
+    maxDomains: MAX_DOMAINS_PER_SITE,
+  };
+};
+
 /** Document the public lookup and register the site domain operations. */
 export function registerDomains(api: OpenAPIHono<AppEnv>): void {
-  const ctx = (c: { env: AppEnv["Bindings"]; get: (k: "db") => AppEnv["Variables"]["db"] }) => ({
-    env: c.env,
-    db: c.get("db"),
-  });
-  const list = (
-    c: Parameters<typeof ctx>[0],
-    all: Awaited<ReturnType<typeof listSiteDomains>>,
-    q: PageWindow = {},
-  ) => {
-    const { items: rows, page } = pageOf(all, q);
-    return {
-      domains: rows.map((d) => domainView(c.env, d)),
-      page,
-      cnameTarget: c.env.SAAS_CNAME_TARGET,
-      maxDomains: MAX_DOMAINS_PER_SITE,
-    };
-  };
-
   api.openAPIRegistry.registerPath(availableOp);
 
   api.openapi(listOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
-    return c.json(list(c, await listSiteDomains(c.get("db"), site.id), c.req.valid("query")), 200);
+    return c.json(
+      domainList(c, await listSiteDomains(c.get("db"), site.id), c.req.valid("query")),
+      200,
+    );
   });
 
   api.openapi(addOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
-    const row = await addDomain(ctx(c), site, c.get("user"), c.req.valid("json"));
+    const row = await addDomain(domainContext(c), site, c.get("user"), c.req.valid("json"));
     return c.json({ domain: domainView(c.env, row), cnameTarget: c.env.SAAS_CNAME_TARGET }, 201);
   });
 
   api.openapi(verifyOp, async (c) => {
     const site = await requireSiteAccess(c, c.req.valid("param").id, "manage");
-    return c.json(list(c, await verifySiteDomains(ctx(c), site.id)), 200);
+    return c.json(domainList(c, await verifySiteDomains(domainContext(c), site.id)), 200);
   });
 
   api.openapi(removeOp, async (c) => {
     const { id, domainId } = c.req.valid("param");
     const site = await requireSiteAccess(c, id, "manage");
-    await removeDomain(ctx(c), site.id, domainId);
+    await removeDomain(domainContext(c), site.id, domainId);
     return c.json({ ok: true as const }, 200);
   });
 }

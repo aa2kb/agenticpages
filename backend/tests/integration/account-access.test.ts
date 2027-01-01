@@ -45,8 +45,8 @@ it.each(["deleted", "banned"])(
     const harness = makeHarness({ CLERK_SECRET_KEY: "fixture" });
     const { user, key } = await harness.user();
     const other = await harness.user();
-    const cli = await issueKey(harness.db, user.id, "CLI", "device");
-    const app = await issueKey(harness.db, user.id, "App", "app");
+    const cli = await issueKey(harness.db, user.id, { name: "CLI", kind: "device" });
+    const app = await issueKey(harness.db, user.id, { name: "App", kind: "app" });
     const headers = { cookie: "__Host-ap_session=local" };
     await harness.db.insert(sessions).values({
       id: await sha256Hex("local"),

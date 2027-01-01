@@ -110,16 +110,6 @@
       "typescript/prefer-string-starts-ends-with": 1,
       "typescript/strict-boolean-expressions": 2
     },
-    "backend/lib/routes/admin.ts": {
-      "max-lines": 46,
-      "max-lines-per-function registerAdmin": 51,
-      "no-magic-numbers": 3,
-      "standard/documented-exports": 1,
-      "standard/short-names": 3,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 1,
-      "unicorn/no-array-callback-reference": 2
-    },
     "backend/lib/routes/analytics.ts": {
       "no-magic-numbers": 1,
       "standard/documented-exports": 1
@@ -146,23 +136,6 @@
       "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/routes/connect.ts": {
-      "complexity": 2,
-      "max-lines": 239,
-      "max-lines-per-function registerConnect": 169,
-      "no-magic-numbers": 2,
-      "no-shadow": 2,
-      "standard/documented-exports": 1,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 3,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/require-await": 1,
-      "unicorn/max-nested-calls": 3
-    },
-    "backend/lib/routes/cron.ts": {
-      "standard/documented-exports": 1,
-      "unicorn/max-nested-calls": 1
-    },
     "backend/lib/routes/dashboard.ts": {
       "complexity": 31,
       "max-lines-per-function": 61,
@@ -177,13 +150,6 @@
       "unicorn/no-array-reduce": 1,
       "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
-    },
-    "backend/lib/routes/domains.ts": {
-      "no-magic-numbers": 3,
-      "standard/clear-names": 1,
-      "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 2,
-      "unicorn/consistent-function-scoping": 1
     },
     "backend/lib/routes/files.ts": {
       "complexity": 4,
@@ -220,16 +186,6 @@
       "unicorn/max-nested-calls": 75,
       "unicorn/no-array-sort": 5,
       "unicorn/no-nested-ternary": 1
-    },
-    "backend/lib/routes/keys.ts": {
-      "max-params issueKey": 2,
-      "no-magic-numbers": 2,
-      "no-shadow": 1,
-      "standard/documented-exports": 2,
-      "standard/one-main-export": 2,
-      "standard/short-names": 2,
-      "typescript/explicit-function-return-type": 1,
-      "typescript/no-non-null-assertion": 1
     },
     "backend/lib/routes/pages.ts": {
       "complexity": 24,
@@ -272,12 +228,6 @@
       "typescript/strict-boolean-expressions": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/routes/session.ts": {
-      "max-lines-per-function registerSession": 15,
-      "no-magic-numbers": 3,
-      "standard/documented-exports": 1,
-      "typescript/strict-boolean-expressions": 1
-    },
     "backend/lib/routes/shares.ts": {
       "complexity invite": 8,
       "max-lines": 172,
@@ -315,13 +265,6 @@
       "unicorn/no-array-sort": 1,
       "unicorn/no-await-expression-member": 1,
       "unicorn/no-nested-ternary": 1
-    },
-    "backend/lib/routes/versions.ts": {
-      "max-lines-per-function registerVersions": 25,
-      "standard/documented-exports": 1,
-      "standard/short-names": 3,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/strict-boolean-expressions": 1
     },
     "backend/lib/routes/viewer.ts": {
       "complexity": 1,

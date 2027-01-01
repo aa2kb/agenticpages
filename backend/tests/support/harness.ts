@@ -49,7 +49,7 @@ export function makeHarness(overrides: Overrides = {}): Harness {
   /** A user plus an API key. `email` ending in admin@example.com becomes admin through ADMIN_EMAILS. */
   async function user(email = `person${++counter}@example.com`): Promise<TestUser> {
     const account = await upsertUser(db, ctx.env, { clerkId: `clerk_${email}`, email });
-    const { secret } = await issueKey(db, account.id, "test key", "user");
+    const { secret } = await issueKey(db, account.id, { name: "test key", kind: "user" });
     return { user: account, key: secret };
   }
 

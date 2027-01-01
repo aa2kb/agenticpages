@@ -25,6 +25,15 @@ const syncOp = defineOp({
     ),
   },
 });
+
+const certResult = z
+  .object({
+    processed: z.number().int(),
+    activated: z.number().int(),
+    failed: z.number().int(),
+    errors: z.array(z.string()),
+  })
+  .openapi("CertRunResult");
 const certsOp = defineOp({
   method: "post",
   path: "/api/cron/process-pending-certs",
@@ -34,18 +43,11 @@ const certsOp = defineOp({
   access: "service",
   noCli: "System endpoint called by the scheduler with the service token",
   responses: {
-    200: jsonResponse(
-      z
-        .object({
-          processed: z.number().int(),
-          activated: z.number().int(),
-          failed: z.number().int(),
-          errors: z.array(z.string()),
-        })
-        .openapi("CertRunResult"),
-    ),
+    200: jsonResponse(certResult),
   },
 });
+
+/** Register analytics and certificate jobs behind service authentication. */
 
 export function registerCron(api: OpenAPIHono<AppEnv>): void {
   api.use("/api/cron/*", requireService);

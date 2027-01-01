@@ -1,20 +1,17 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, desc, eq, isNull, sql } from "drizzle-orm";
+import { and, desc, eq, isNull } from "drizzle-orm";
 
 import { apiKeys, apps } from "../../db/schema";
-import type { ApiKey } from "../../db/schema";
-import type { Db } from "../helpers/db";
-import { badRequest, notFound } from "../helpers/errors";
-import { sha256Hex } from "../helpers/hash";
-import { newId, randomSecret } from "../helpers/ids";
+import { notFound } from "../helpers/errors";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
-import { API_KEY_PREFIX } from "../middleware/auth";
-import { whileActive } from "../services/account-access";
 import type { AppEnv } from "../types";
+import { issueKey } from "./issue-key";
+import { keyView } from "./key-view";
 
-export const MAX_KEYS_PER_USER = 50;
-
+export { keyView } from "./key-view";
+export { issueKey, MAX_KEYS_PER_USER } from "./issue-key";
+const NAME_LIMIT = 80;
 export const ApiKeySchema = z
   .object({
     id: z.string().openapi({ example: "ak_a1b2c3d4e5f6g7h8" }),
@@ -26,63 +23,6 @@ export const ApiKeySchema = z
     createdAt: z.iso.datetime(),
   })
   .openapi("ApiKey");
-
-export const keyView = (
-  k: ApiKey,
-  appName: string | null = null,
-): {
-  id: string;
-  name: string;
-  prefix: string;
-  kind: "app" | "user" | "device";
-  appName: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-} => ({
-  id: k.id,
-  name: k.name,
-  prefix: k.keyPrefix,
-  kind: k.kind,
-  appName,
-  lastUsedAt: k.lastUsedAt?.toISOString() ?? null,
-  createdAt: k.createdAt.toISOString(),
-});
-
-/** Creates a key and returns it with its secret (shown once). Adds to existing keys, never replaces them. */
-export async function issueKey(
-  db: Db,
-  userId: string,
-  name: string,
-  kind: ApiKey["kind"],
-  appRowId: string | null = null,
-) {
-  return whileActive(db, userId, async (db) => {
-    const [{ n } = { n: 0 }] = await db
-      .select({ n: sql<number>`count(*)` })
-      .from(apiKeys)
-      .where(and(eq(apiKeys.userId, userId), isNull(apiKeys.revokedAt)));
-    if (n >= MAX_KEYS_PER_USER) {
-      throw badRequest(
-        `You can have up to ${MAX_KEYS_PER_USER} API keys. Revoke one first`,
-        "key_limit",
-      );
-    }
-    const secret = `${API_KEY_PREFIX}${randomSecret(24)}`;
-    const [row] = await db
-      .insert(apiKeys)
-      .values({
-        id: newId("ak"),
-        userId,
-        name,
-        keyHash: await sha256Hex(secret),
-        keyPrefix: secret.slice(0, 11),
-        kind,
-        appRowId,
-      })
-      .returning();
-    return { secret, row: row! };
-  });
-}
 
 const create = defineOp({
   method: "post",
@@ -97,7 +37,9 @@ const create = defineOp({
   cliExample: 'agenticpages keys create "my laptop"',
   request: {
     body: jsonBody(
-      z.object({ name: z.string().trim().min(1).max(80).openapi({ example: "my laptop" }) }),
+      z.object({
+        name: z.string().trim().min(1).max(NAME_LIMIT).openapi({ example: "my laptop" }),
+      }),
     ),
   },
   responses: {
@@ -136,10 +78,12 @@ const revoke = defineOp({
   responses: { 200: jsonResponse(OkSchema) },
 });
 
+/** Register API key creation, listing and revocation for the signed-in account. */
+
 export function registerKeys(api: OpenAPIHono<AppEnv>): void {
   api.openapi(create, async (c) => {
     const { name } = c.req.valid("json");
-    const { secret, row } = await issueKey(c.get("db"), c.get("user").id, name, "user");
+    const { secret, row } = await issueKey(c.get("db"), c.get("user").id, { name, kind: "user" });
     return c.json({ apiKey: secret, key: keyView(row) }, 201);
   });
 
