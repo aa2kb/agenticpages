@@ -8,10 +8,19 @@ const maxEncoded = 4 * Math.ceil(maxBytes / 3) + 24;
 function validLogo(value: string): boolean {
   if (value.length > maxEncoded) return false;
   const parts = /^data:image\/(png|jpeg|webp);base64,([A-Za-z0-9+/]+={0,2})$/.exec(value);
-  if (!parts || parts[2]!.length % 4) return false;
-  const data = atob(parts[2]!);
-  if (data.length > maxBytes || data.length < 24 || btoa(data) !== parts[2]) return false;
-  switch (parts[1]) {
+  const encoded = parts?.[2];
+  const format = parts?.[1];
+  if (!encoded || !format || encoded.length % 4 !== 0) return false;
+  const data = atob(encoded);
+  return (
+    data.length <= maxBytes &&
+    data.length >= 24 &&
+    btoa(data) === encoded &&
+    hasLogoSignature(format, data)
+  );
+}
+function hasLogoSignature(format: string, data: string): boolean {
+  switch (format) {
     case "png": {
       return (
         data.startsWith("\u0089PNG\r\n\u001A\n\u0000\u0000\u0000\u000DIHDR") &&

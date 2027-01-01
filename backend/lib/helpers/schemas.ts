@@ -1,5 +1,11 @@
 import { z } from "@hono/zod-openapi";
 
+import { pageMeta } from "./page-meta";
+
+export { pageMeta } from "./page-meta";
+const DEFAULT_PAGE_SIZE = 20;
+const MAX_PAGE_SIZE = 100;
+
 export const UserSchema = z
   .object({
     id: z.string().openapi({ example: "us_a1b2c3d4e5f6g7h8" }),
@@ -22,18 +28,13 @@ export const OkSchema = z.object({ ok: z.literal(true) }).openapi("Ok");
 
 export const PageQuery = z.object({
   page: z.coerce.number().int().min(1).default(1).openapi({ example: 1 }),
-  limit: z.coerce.number().int().min(1).max(100).default(20).openapi({ example: 20 }),
-});
-
-export const pageMeta = (
-  total: number,
-  page: number,
-  limit: number,
-): { total: number; page: number; limit: number; pages: number } => ({
-  total,
-  page,
-  limit,
-  pages: Math.max(1, Math.ceil(total / limit)),
+  limit: z.coerce
+    .number()
+    .int()
+    .min(1)
+    .max(MAX_PAGE_SIZE)
+    .default(DEFAULT_PAGE_SIZE)
+    .openapi({ example: 20 }),
 });
 
 /**
@@ -49,23 +50,24 @@ export const OptionalPageQuery = z.object({
     .number()
     .int()
     .min(1)
-    .max(100)
+    .max(MAX_PAGE_SIZE)
     .optional()
     .openapi({ example: 20, description: "Items per page, 1 to 100 (default 20 when paging)." }),
 });
 
 /** The `page` and `limit` of a list request, as validated. */
-export type PageQuery = { page?: number | undefined; limit?: number | undefined };
+export type PageWindow = { page?: number | undefined; limit?: number | undefined };
 
+/** Slice a list on request and preserve the full result when paging is omitted. */
 export function pageOf<T>(
   rows: T[],
-  q: PageQuery,
+  query: PageWindow,
 ): { items: T[]; page: ReturnType<typeof pageMeta> } {
-  if (q.page === undefined && q.limit === undefined) {
+  if (query.page === undefined && query.limit === undefined) {
     return { items: rows, page: pageMeta(rows.length, 1, Math.max(rows.length, 1)) };
   }
-  const page = q.page ?? 1;
-  const limit = q.limit ?? 20;
+  const page = query.page ?? 1;
+  const limit = query.limit ?? DEFAULT_PAGE_SIZE;
   return {
     items: rows.slice((page - 1) * limit, page * limit),
     page: pageMeta(rows.length, page, limit),

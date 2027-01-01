@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
-import type { PageQuery } from "../helpers/schemas";
+import type { PageWindow } from "../helpers/schemas";
 import {
   MAX_DOMAINS_PER_SITE,
   addDomain,
@@ -139,7 +139,7 @@ export function registerDomains(api: OpenAPIHono<AppEnv>): void {
   const list = (
     c: Parameters<typeof ctx>[0],
     all: Awaited<ReturnType<typeof listSiteDomains>>,
-    q: PageQuery = {},
+    q: PageWindow = {},
   ) => {
     const { items: rows, page } = pageOf(all, q);
     return {

@@ -6,11 +6,18 @@
 import { createRoute, z } from "@hono/zod-openapi";
 import type { RouteConfig } from "@hono/zod-openapi";
 
+import { jsonResponse } from "./json-response";
 import { operationKey } from "./list-operations";
 import type { OperationInfo } from "./list-operations";
 
-export { z };
-
+export { jsonResponse } from "./json-response";
+export { idParam } from "./id-param";
+export { jsonBody } from "./json-body";
+export { z } from "@hono/zod-openapi";
+const fieldProblem = z.object({
+  path: z.string().openapi({ example: "files.0.path" }),
+  message: z.string(),
+});
 export const ErrorBody = z
   .object({
     error: z.object({
@@ -22,9 +29,7 @@ export const ErrorBody = z
         .string()
         .openapi({ example: "No such site", description: "Plain English, may change." }),
       details: z
-        .array(
-          z.object({ path: z.string().openapi({ example: "files.0.path" }), message: z.string() }),
-        )
+        .array(fieldProblem)
         .optional()
         .openapi({ description: "Every field problem of a validation error (`invalid_request`)." }),
       requestId: z.string().optional().openapi({
@@ -35,25 +40,6 @@ export const ErrorBody = z
     }),
   })
   .openapi("Error");
-
-export const jsonBody = <T extends z.ZodType>(
-  schema: T,
-  required = true,
-): { content: { "application/json": { schema: T } }; required: boolean } => ({
-  content: { "application/json": { schema } },
-  required,
-});
-export const jsonResponse = <T extends z.ZodType>(
-  schema: T,
-  description = "OK",
-): { content: { "application/json": { schema: T } }; description: string } => ({
-  content: { "application/json": { schema } },
-  description,
-});
-const errorResponse = (description: string) => ({
-  content: { "application/json": { schema: ErrorBody } },
-  description,
-});
 
 export type Access = "public" | "user" | "admin" | "service";
 
@@ -69,6 +55,25 @@ export type OpSpec<R extends RouteConfig> = R & {
   noCli?: string;
 };
 
+function operationSecurity(access: Access): Record<string, string[]>[] {
+  if (access === "public") return [];
+  if (access === "service") return [{ serviceToken: [] }];
+  return [{ apiKey: [] }, { session: [] }];
+}
+function operationResponses(spec: OpSpec<RouteConfig>): RouteConfig["responses"] {
+  const { access } = spec;
+  const responses: RouteConfig["responses"] = { ...spec.responses };
+  if (access !== "public") {
+    responses["401"] ??= jsonResponse(ErrorBody, "Not signed in");
+    responses["403"] ??= jsonResponse(ErrorBody, "Not allowed");
+    responses["404"] ??= jsonResponse(ErrorBody, "Not found");
+  }
+  responses["400"] ??= jsonResponse(ErrorBody, "Invalid request");
+  if (spec.request?.body) responses["413"] ??= jsonResponse(ErrorBody, "Request body too large");
+  responses["429"] ??= jsonResponse(ErrorBody, "Too many requests");
+  return responses;
+}
+/** Register the operation’s CLI mapping, authentication requirements and standard errors. */
 export function defineOp<R extends RouteConfig>(
   spec: OpSpec<R>,
 ): Omit<R, "operationId"> & { operationId: string } {
@@ -76,21 +81,8 @@ export function defineOp<R extends RouteConfig>(
   if (!cli && !noCli) {
     throw new Error(`Operation ${spec.operationId} needs a CLI command or a noCli reason`);
   }
-  const responses: RouteConfig["responses"] = { ...spec.responses };
-  if (access !== "public") {
-    responses["401"] ??= errorResponse("Not signed in");
-    responses["403"] ??= errorResponse("Not allowed");
-    responses["404"] ??= errorResponse("Not found");
-  }
-  responses["400"] ??= errorResponse("Invalid request");
-  if (spec.request?.body) responses["413"] ??= errorResponse("Request body too large");
-  responses["429"] ??= errorResponse("Too many requests");
-  const security =
-    access === "public"
-      ? []
-      : access === "service"
-        ? [{ serviceToken: [] }]
-        : [{ apiKey: [] }, { session: [] }];
+  const responses = operationResponses(spec);
+  const security = operationSecurity(access);
   const sample = cliExample ?? (cli ? `agenticpages ${cli}` : null);
   return createRoute({
     ...spec,
@@ -115,10 +107,3 @@ export function defineOp<R extends RouteConfig>(
     "x-codeSamples": sample ? [{ lang: "Shell", label: "agenticpages CLI", source: sample }] : [],
   });
 }
-
-/** `{ id }` style params. */
-export const idParam = (name: string, example = "st_abc123"): z.ZodString =>
-  z
-    .string()
-    .max(64)
-    .openapi({ param: { name, in: "path" }, example });

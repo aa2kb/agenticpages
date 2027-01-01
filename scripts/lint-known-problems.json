@@ -61,11 +61,6 @@
       "complexity handleRequest": 8,
       "standard/short-names": 1
     },
-    "backend/lib/helpers/branding.ts": {
-      "complexity validLogo": 5,
-      "typescript/no-non-null-assertion": 2,
-      "typescript/switch-exhaustiveness-check": 1
-    },
     "backend/lib/helpers/db.ts": {
       "max-depth": 1,
       "no-shadow": 1,
@@ -74,35 +69,12 @@
       "typescript/explicit-function-return-type": 3,
       "unicorn/no-await-expression-member": 1
     },
-    "backend/lib/helpers/errors.ts": {
-      "max-params": 2,
-      "standard/documented-exports": 6,
-      "standard/one-main-export": 6,
-      "unicorn/custom-error-definition": 1
-    },
-    "backend/lib/helpers/openapi.ts": {
-      "complexity defineOp": 11,
-      "standard/documented-exports": 3,
-      "standard/no-boolean-flags": 1,
-      "standard/one-main-export": 3,
-      "typescript/explicit-function-return-type": 1,
-      "unicorn/max-nested-calls": 3,
-      "unicorn/no-nested-ternary": 1,
-      "unicorn/prefer-export-from": 1
-    },
     "backend/lib/helpers/ratelimit.ts": {
       "max-params limitRequest": 2,
       "max-params rateLimit": 2,
       "standard/no-boolean-flags": 1,
       "standard/one-main-export": 3,
       "standard/short-names": 2
-    },
-    "backend/lib/helpers/schemas.ts": {
-      "no-magic-numbers": 2,
-      "no-redeclare": 1,
-      "standard/documented-exports": 2,
-      "standard/one-main-export": 1,
-      "standard/short-names": 1
     },
     "backend/lib/hosting/ownership.ts": {
       "no-magic-numbers": 1,
@@ -153,14 +125,6 @@
       "typescript/prefer-optional-chain": 1,
       "typescript/prefer-string-starts-ends-with": 1,
       "typescript/strict-boolean-expressions": 2
-    },
-    "backend/lib/middleware/idempotency.ts": {
-      "complexity": 7,
-      "max-lines-per-function": 32,
-      "no-magic-numbers": 3,
-      "standard/documented-exports": 1,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/strict-boolean-expressions": 1
     },
     "backend/lib/routes/admin.ts": {
       "max-lines": 46,

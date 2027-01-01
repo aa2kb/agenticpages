@@ -17,12 +17,10 @@ export function labelProblem(label: string, env: Bindings): string | null {
 
 function cooldown(deadline: Date, now: number): HttpError {
   const seconds = Math.ceil((deadline.getTime() - now) / 1000);
-  return new HttpError(
-    429,
-    "subdomain_cooldown",
-    `You can change this subdomain again at ${deadline.toISOString()}.`,
-    { "Retry-After": String(seconds) },
-  );
+  return new HttpError(429, "subdomain_cooldown", {
+    message: `You can change this subdomain again at ${deadline.toISOString()}.`,
+    headers: { "Retry-After": String(seconds) },
+  });
 }
 
 /** The columns to change. A key that is `undefined` stays as it is. */

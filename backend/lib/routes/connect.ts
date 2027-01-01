@@ -122,7 +122,7 @@ const deviceStart = defineOp({
   request: {
     body: jsonBody(
       z.object({ clientName: z.string().trim().min(1).max(60).default("agent tool") }),
-      false,
+      "optional",
     ),
   },
   responses: {

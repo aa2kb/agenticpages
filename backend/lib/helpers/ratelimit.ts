@@ -54,7 +54,9 @@ export async function rateLimit(
     remaining: limit - count,
     resetAt: row?.resetAt ? new Date(row.resetAt).getTime() : resetAt,
   };
-  if (count > limit) throw new HttpError(429, "rate_limited", message, rateHeaders(info, true));
+  if (count > limit) {
+    throw new HttpError(429, "rate_limited", { message, headers: rateHeaders(info, true) });
+  }
   return info;
 }
 
