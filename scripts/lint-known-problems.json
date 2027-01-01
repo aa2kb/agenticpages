@@ -1473,22 +1473,6 @@
       "standard/one-main-export": 2,
       "unicorn/no-nested-ternary": 1
     },
-    "cli/tests/cli.test.ts": {
-      "max-lines": 773,
-      "max-lines-per-function": 409,
-      "no-sequences": 1,
-      "standard/short-names": 23,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-explicit-any": 1,
-      "typescript/no-unsafe-argument": 39,
-      "typescript/no-unsafe-assignment": 54,
-      "typescript/no-unsafe-call": 14,
-      "typescript/no-unsafe-member-access": 109,
-      "typescript/no-unsafe-return": 1,
-      "unicorn/no-array-sort": 2,
-      "vitest/prefer-strict-boolean-matchers": 3
-    },
     "cli/tests/cli.unit.test.ts": {
       "max-lines-per-function": 5,
       "no-promise-executor-return": 1,
