@@ -39,15 +39,12 @@ function appPrefixNotFound(request: globalThis.Request): Response {
   });
 }
 
-/** The response for a request this app owns, or null to let Void answer (the docs pages, else the docs 404 page). */
-export async function handleRequest(
+function redirectOrGone(
   request: globalThis.Request,
   bindings: Bindings,
-  ctx: ExecutionContext,
-): Promise<Response | null> {
+  host: ReturnType<typeof classifyHost>,
+): Response | null {
   const url = new URL(request.url);
-  const host = classifyHost(hostnameOf(request), bindings);
-
   if (host.kind === "www") {
     return Response.redirect(`${bindings.PUBLIC_URL}${url.pathname}${url.search}`, 301);
   }
@@ -58,6 +55,20 @@ export async function handleRequest(
   if ((host.kind === "apex" || host.kind === "app") && /^\/(app|p)(\/|$)/i.test(url.pathname)) {
     return appPrefixNotFound(request);
   }
+
+  return null;
+}
+/** The response for a request this app owns, or null to let Void answer (the docs pages, else the docs 404 page). */
+export async function handleRequest(
+  request: globalThis.Request,
+  bindings: Bindings,
+  ctx: ExecutionContext,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  const host = classifyHost(hostnameOf(request), bindings);
+
+  const early = redirectOrGone(request, bindings, host);
+  if (early) return early;
   const owned = API_PREFIXES.some(
     (p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p),
   );
@@ -73,7 +84,7 @@ export async function handleRequest(
     return handleSiteRequest(request, bindings, { ctx, host });
   }
   // The app host's other pages are the console SPA (falls through to Void when it was not built).
-  if (host.kind === "app" && (request.method === "GET" || request.method === "HEAD")) {
+  if (host.kind === "app" && ["GET", "HEAD"].includes(request.method)) {
     return handleConsoleRequest(request, bindings);
   }
   return null;

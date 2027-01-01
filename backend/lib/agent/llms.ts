@@ -1,5 +1,5 @@
-import { DEFAULT_URLS } from "./urls";
 import type { Urls } from "./urls";
+import { DEFAULT_URLS } from "./urls";
 
 /** `/llms.txt` in the llmstxt.org shape: title, summary, then link lists. */
 export function buildLlmsTxt(urls: Urls = DEFAULT_URLS): string {
@@ -39,7 +39,10 @@ curl -s -X PUT "$API/sites/$SITE_ID/active-version" -H "$H" -H 'content-type: ap
 # more files: repeat the PUT with the file's path. Details: ${publicUrl}/docs/api-reference
 \`\`\`
 
-## Publish a site (MCP)
+${agentResources(urls)}`;
+}
+function agentResources({ publicUrl, appUrl }: Urls): string {
+  return `## Publish a site (MCP)
 
 - MCP endpoint (Streamable HTTP, stateless): ${publicUrl}/mcp
 - Send \`Authorization: Bearer ap_...\`. \`initialize\` and \`tools/list\` work without a key; \`tools/call\` needs one.

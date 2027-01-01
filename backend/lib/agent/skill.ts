@@ -1,5 +1,5 @@
-import { DEFAULT_URLS } from "./urls";
 import type { Urls } from "./urls";
+import { DEFAULT_URLS } from "./urls";
 
 /**
  * The AgenticPages agent skill (`/skill.md`, `agenticpages skill`).
@@ -58,7 +58,10 @@ agenticpages versions rollback my-site       # go back to the previous version
 
 Switching versions is instant and keeps the older versions.
 
-## 4. Who can see a site
+${siteManagement(urls)}`;
+}
+function siteManagement({ publicUrl }: Urls): string {
+  return `## 4. Who can see a site
 
 \`\`\`sh
 agenticpages sites access my-site private    # invited emails and authorized workspace roles, including admins (default)

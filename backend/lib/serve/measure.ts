@@ -40,6 +40,7 @@ const body = z.discriminatedUnion("kind", [
     .strict(),
 ]);
 
+const DAY = 86_400_000;
 const MINUTE = 60_000;
 type Measurement = {
   db: Db;
@@ -127,11 +128,19 @@ async function storeObservation(
     await db.execute(sql`INSERT INTO observations
       (id,workspace_id,site_id,version,kind,at,view_id,session,browser_id,reader,known,target,file_id,device,browser,platform,country,region,city,language,viewport,source)
       SELECT ${id},workspace_id,site_id,version,'click',${Date.now()},id,session,browser_id,reader,known,${event.target},file_id,device,browser,platform,country,region,city,language,viewport,source
-      FROM observations WHERE id=${viewId} AND kind='view' AND site_id=${site.id} AND version=${event.version} AND at>=${Date.now() - 86_400_000} ON CONFLICT DO NOTHING`);
+      FROM observations WHERE id=${viewId} AND kind='view' AND site_id=${site.id} AND version=${event.version} AND at>=${Date.now() - DAY} ON CONFLICT DO NOTHING`);
   }
   return end(204);
 }
 
+async function limited(req: Request, env: Bindings, { db, site }: Measurement): Promise<boolean> {
+  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
+  const key = await sha256Hex(
+    [env.TOKEN_ENCRYPTION_KEY, site.id, Math.floor(Date.now() / MINUTE), ip].join("|"),
+  );
+
+  return !(await isWithinLimit(rateLimit(db, `measure:${key}`, limits.measure)));
+}
 // An isolated frame has already passed sourceAccess, including current site membership.
 /** Record permitted visit measurements and return the tracker response. */
 export async function collect(
@@ -149,11 +158,8 @@ export async function collect(
   const settings = await policy(db, site, req);
   if (!settings.detail) return end(403);
   if (!frame && (await decide(env, db, { request: req, site })) !== "allow") return end(403);
-  const ip = req.headers.get("cf-connecting-ip") ?? "unknown";
-  const key = await sha256Hex(
-    [env.TOKEN_ENCRYPTION_KEY, site.id, Math.floor(Date.now() / MINUTE), ip].join("|"),
-  );
-  if (!(await isWithinLimit(rateLimit(db, `measure:${key}`, limits.measure)))) return end(429);
+
+  if (await limited(req, env, { db, site, frame })) return end(429);
 
   return storeObservation(req, env, {
     db,

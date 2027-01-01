@@ -9,15 +9,7 @@
 export const FRAME_SCRIPT_PATH = "/__ap/frame.js";
 export const FRAME_TAG = `<script src="${FRAME_SCRIPT_PATH}" defer></script>`;
 
-/** Build the script that connects the page frame to its parent viewer. */
-export function frameScript(appOrigin: string): string {
-  return `(function(){
-if (window.parent === window) return;
-var APP = ${JSON.stringify(appOrigin)};
-var root = document.documentElement;
-function post(m){ try { m.source = "agenticpages"; parent.postMessage(m, APP); } catch (e) {} }
-function where(){ return location.pathname + location.search + location.hash; }
-var pins = [], layer = null, picking = false;
+const pinsScript = `var pins = [], layer = null, picking = false;
 function drawPins(){
   if (!document.body) return;
   if (!layer) { layer = document.createElement("div"); layer.setAttribute("data-agenticpages", "pins"); layer.style.cssText = "position:absolute;left:0;top:0;width:0;height:0;z-index:2147483646"; document.body.appendChild(layer); }
@@ -34,7 +26,16 @@ function drawPins(){
     layer.appendChild(b);
   });
 }
-function report(){ post({ type: "ap:location", path: where(), title: document.title, height: root.scrollHeight }); drawPins(); }
+`;
+/** Build the script that connects the page frame to its parent viewer. */
+export function frameScript(appOrigin: string): string {
+  return `(function(){
+if (window.parent === window) return;
+var APP = ${JSON.stringify(appOrigin)};
+var root = document.documentElement;
+function post(m){ try { m.source = "agenticpages"; parent.postMessage(m, APP); } catch (e) {} }
+function where(){ return location.pathname + location.search + location.hash; }
+${pinsScript}function report(){ post({ type: "ap:location", path: where(), title: document.title, height: root.scrollHeight }); drawPins(); }
 addEventListener("message", function(e){
   if (e.origin !== APP || e.source !== parent) return;
   var d = e.data || {};

@@ -24,48 +24,11 @@
       "standard/one-main-export": 2,
       "typescript/explicit-function-return-type": 2
     },
-    "backend/lib/agent/llms.ts": {
-      "max-lines-per-function buildLlmsTxt": 2
-    },
-    "backend/lib/agent/skill.ts": {
-      "max-lines-per-function buildSkill": 28
-    },
-    "backend/lib/brand/brand.ts": {
-      "max-params svg": 1,
-      "no-magic-numbers": 3,
-      "standard/one-main-export": 5
-    },
-    "backend/lib/console.ts": {
-      "complexity handleConsoleRequest": 16,
-      "max-lines-per-function handleConsoleRequest": 24
-    },
     "backend/lib/handle.ts": {
-      "complexity handleRequest": 8
-    },
-    "backend/lib/middleware/auth.ts": {
-      "complexity userFromApiKey": 2,
-      "no-magic-numbers": 1,
-      "standard/one-main-export": 2,
-      "typescript/no-unnecessary-condition": 2,
-      "typescript/prefer-optional-chain": 1,
-      "typescript/prefer-string-starts-ends-with": 1,
-      "typescript/strict-boolean-expressions": 2
-    },
-    "backend/lib/serve/frame.ts": {
-      "max-lines-per-function frameScript": 6
-    },
-    "backend/lib/serve/gate.ts": {
-      "complexity handleGate": 1
-    },
-    "backend/lib/serve/measure.ts": {
-      "complexity collect": 1,
-      "no-magic-numbers": 1
-    },
-    "backend/lib/serve/templates.ts": {
-      "standard/one-main-export": 3
+      "complexity handleRequest": 2
     },
     "backend/lib/serve/viewer-shell.ts": {
-      "no-magic-numbers": 2
+      "no-magic-numbers": 1
     },
     "backend/middleware/01.hosts.ts": {
       "typescript/promise-function-async": 1,

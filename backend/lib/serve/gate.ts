@@ -75,22 +75,12 @@ async function gateInfo({ site, env, request }: GateContext): Promise<Response> 
 
 /** Handle the viewer's request to send or verify a sign-in code. */
 export async function handleGate(action: string, gate: GateContext): Promise<Response> {
-  const { request, site, env } = gate;
+  const { request } = gate;
   try {
     if (action === "info" && request.method === "GET") {
       return await gateInfo(gate);
     }
-    if (request.method !== "POST") return err(405, "method_not_allowed", "Use POST");
-    if (site.accessLevel === "public") return err(400, "not_gated", "This site is public");
-    if (!env.TOKEN_ENCRYPTION_KEY) {
-      return err(503, "not_configured", "Sign-in isn't available right now");
-    }
-    if (action === "logout") {
-      return json({ ok: true }, 200, { "set-cookie": clearViewerCookie(request) });
-    }
-    if (action === "send-code") return await sendCode(gate);
-    if (action === "verify-code") return await verifyCode(gate);
-    return err(404, "not_found", "No such endpoint");
+    return await changeGate(action, gate);
   } catch (error) {
     if (error instanceof HttpError) return err(error.status, error.code, error.message);
     throw error;
@@ -182,4 +172,19 @@ async function consumeCode(
   return json({ ok: true, email }, 200, {
     "set-cookie": await viewerCookie(env, request, { site, email, challenge: row.id }),
   });
+}
+
+async function changeGate(action: string, gate: GateContext): Promise<Response> {
+  const { request, site, env } = gate;
+  if (request.method !== "POST") return err(405, "method_not_allowed", "Use POST");
+  if (site.accessLevel === "public") return err(400, "not_gated", "This site is public");
+  if (!env.TOKEN_ENCRYPTION_KEY) {
+    return err(503, "not_configured", "Sign-in isn't available right now");
+  }
+  if (action === "logout") {
+    return json({ ok: true }, 200, { "set-cookie": clearViewerCookie(request) });
+  }
+  if (action === "send-code") return sendCode(gate);
+  if (action === "verify-code") return verifyCode(gate);
+  return err(404, "not_found", "No such endpoint");
 }

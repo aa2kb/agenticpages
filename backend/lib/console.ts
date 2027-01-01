@@ -60,15 +60,9 @@ async function devIndex(url: URL): Promise<Response | null> {
   }
 }
 
-/** Serve console assets and routes on the application host. */
-export async function handleConsoleRequest(
-  request: Request,
-  env: Bindings,
-): Promise<Response | null> {
-  const url = new URL(request.url);
-  const path = url.pathname;
-  const base = { "x-robots-tag": NOINDEX };
+const base = { "x-robots-tag": NOINDEX };
 
+function consoleMetadata(request: Request, env: Bindings, path: string): Response | null {
   if (path === "/config.json") {
     return new Response(request.method === "HEAD" ? null : JSON.stringify(consoleConfig(env)), {
       headers: {
@@ -87,46 +81,63 @@ export async function handleConsoleRequest(
       },
     });
   }
-  if (isBrandFile(path)) {
-    const found = await asset(env, path, request.method);
-    if (!found && isLocalDev(url)) return null;
-    if (!found || (found.headers.get("content-type") ?? "").includes("text/html")) {
-      return new Response("Not found", {
-        status: 404,
-        headers: {
-          ...base,
-          "content-type": "text/plain; charset=utf-8",
-          "cache-control": "no-store",
-        },
-      });
-    }
-    return withHeaders(found, { ...base, "cache-control": "public, max-age=86400" });
-  }
-  if (path.startsWith(CONSOLE_BASE)) {
-    const hashed = path.startsWith(`${CONSOLE_BASE}assets/`);
-    const found = await asset(env, path, request.method);
-    // A missing hashed file must not come back as some HTML fallback page.
-    const res =
-      found && hashed && (found.headers.get("content-type") ?? "").includes("text/html")
-        ? null
-        : found;
-    // Local dev: the Worker's assets binding does not see public/, so let Vite serve the file.
-    if (!res && isLocalDev(url)) return null;
-    if (!res) {
-      return new Response("Not found", {
-        status: 404,
-        headers: {
-          ...base,
-          "content-type": "text/plain; charset=utf-8",
-          "cache-control": "no-store",
-        },
-      });
-    }
-    return withHeaders(res, {
-      ...base,
-      "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+
+  return null;
+}
+async function consoleIcon(request: Request, env: Bindings, url: URL): Promise<Response | null> {
+  const path = url.pathname;
+  const found = await asset(env, path, request.method);
+  if (!found && isLocalDev(url)) return null;
+  if (!found || (found.headers.get("content-type") ?? "").includes("text/html")) {
+    return new Response("Not found", {
+      status: 404,
+      headers: {
+        ...base,
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
     });
   }
+  return withHeaders(found, { ...base, "cache-control": "public, max-age=86400" });
+}
+async function consoleAsset(request: Request, env: Bindings, url: URL): Promise<Response | null> {
+  const path = url.pathname;
+  const hashed = path.startsWith(`${CONSOLE_BASE}assets/`);
+  const found = await asset(env, path, request.method);
+  // A missing hashed file must not come back as some HTML fallback page.
+  const res =
+    found && hashed && (found.headers.get("content-type") ?? "").includes("text/html")
+      ? null
+      : found;
+  // Local dev: the Worker's assets binding does not see public/, so let Vite serve the file.
+  if (!res && isLocalDev(url)) return null;
+  if (!res) {
+    return new Response("Not found", {
+      status: 404,
+      headers: {
+        ...base,
+        "content-type": "text/plain; charset=utf-8",
+        "cache-control": "no-store",
+      },
+    });
+  }
+  return withHeaders(res, {
+    ...base,
+    "cache-control": hashed ? "public, max-age=31536000, immutable" : "no-cache",
+  });
+}
+/** Serve console assets and routes on the application host. */
+export async function handleConsoleRequest(
+  request: Request,
+  env: Bindings,
+): Promise<Response | null> {
+  const url = new URL(request.url);
+  const path = url.pathname;
+
+  const metadata = consoleMetadata(request, env, path);
+  if (metadata) return metadata;
+  if (isBrandFile(path)) return consoleIcon(request, env, url);
+  if (path.startsWith(CONSOLE_BASE)) return consoleAsset(request, env, url);
   // Workers static assets may redirect /index.html to the folder path, so ask for the folder first.
   const index =
     (await asset(env, CONSOLE_BASE, request.method)) ??

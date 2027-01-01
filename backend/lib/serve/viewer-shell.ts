@@ -6,6 +6,9 @@ import type { ViewerShellClaims } from "../helpers/token-claims";
 import type { Bindings } from "../types";
 
 // Embed our tab icon without fetching anything from the page owner's files.
+
+const PROOF_LIFETIME = 30 * 60_000;
+const NONCE_BYTES = 20;
 const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
 
 /** A host may embed exactly one trusted viewer. Site HTML is never served from this origin. */
@@ -15,13 +18,13 @@ export async function viewerShell(request: Request, env: Bindings, site: Site): 
     return new Response(null, { status: 503 });
   }
   const app = new URL(env.APP_URL).origin;
-  const nonce = randomSecret(20);
+  const nonce = randomSecret(NONCE_BYTES);
   const proof = await signToken(env.TOKEN_ENCRYPTION_KEY, {
     t: "viewer-shell",
     sid: site.id,
     host: url.hostname,
     ep: site.viewerEpoch,
-    exp: Date.now() + 30 * 60_000,
+    exp: Date.now() + PROOF_LIFETIME,
   } satisfies ViewerShellClaims);
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AgenticPages</title><link rel="icon" href="${icon}"><style nonce="${nonce}">html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block}</style></head>
