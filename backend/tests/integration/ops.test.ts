@@ -4,11 +4,11 @@
  */
 import { describe, expect, it } from "vitest";
 
-import { COMMANDS } from "../../cli/src/commands";
-import { createApi } from "../lib/app";
-import { listOperations } from "../lib/helpers/list-operations";
-import { makeHarness } from "./support/harness";
-import { apiContract } from "./support/read-contract";
+import { COMMANDS } from "../../../cli/src/commands";
+import { createApi } from "../../lib/app";
+import { listOperations } from "../../lib/helpers/list-operations";
+import { makeHarness } from "../support/harness";
+import { apiContract } from "../support/read-contract";
 
 const OPERATIONS = listOperations(createApi());
 const byPath: ReadonlyMap<string, (typeof COMMANDS)[number]> = new Map(
@@ -50,36 +50,37 @@ describe("API and CLI parity", () => {
     const empty = COMMANDS.filter((c) => c.ops.length === 0 && !c.composite).map((c) => c.path);
     expect(empty).toEqual([]);
   });
-
+});
+describe("command documentation", () => {
   it("documents every command: summary, flags, arguments and an example that runs it", () => {
     for (const c of COMMANDS) {
       expect(c.summary.length, c.path).toBeGreaterThan(5);
       expect(Array.isArray(c.flags), c.path).toBe(true);
-      for (const f of c.flags) {
-        expect(f.description.length, `${c.path} --${f.name}`).toBeGreaterThan(3);
+      for (const flag of c.flags) {
+        expect(flag.description.length, `${c.path} --${flag.name}`).toBeGreaterThan(3);
       }
-      for (const a of c.args) {
-        expect(a.description.length, `${c.path} <${a.name}>`).toBeGreaterThan(3);
+      for (const argument of c.args) {
+        expect(argument.description.length, `${c.path} <${argument.name}>`).toBeGreaterThan(3);
       }
       expect(c.examples.length, c.path).toBeGreaterThan(0);
-      for (const e of c.examples) {
-        expect(e.startsWith(`agenticpages ${c.path}`), `${c.path}: ${e}`).toBe(true);
+      for (const example of c.examples) {
+        expect(example.startsWith(`agenticpages ${c.path}`), `${c.path}: ${example}`).toBe(true);
       }
     }
   });
 
   it("publishes x-cli in the OpenAPI document for every operation with a command", async () => {
-    const h = makeHarness();
-    const { status, data } = await h.call("GET", "/api/openapi.json");
+    const harness = makeHarness();
+    const { status, data } = await harness.call("GET", "/api/openapi.json");
     expect(status).toBe(200);
     const seen = new Map<string, string>();
     for (const item of Object.values(apiContract.parse(data).paths)) {
       for (const op of Object.values(item)) {
-        if (op?.operationId && op["x-cli"]) seen.set(op.operationId, op["x-cli"]);
+        if (op.operationId && op["x-cli"]) seen.set(op.operationId, op["x-cli"]);
       }
     }
-    for (const o of OPERATIONS.filter((x) => x.cli)) {
-      expect(seen.get(o.operationId), o.operationId).toBe(o.cli);
+    for (const operation of OPERATIONS.filter((x) => x.cli)) {
+      expect(seen.get(operation.operationId), operation.operationId).toBe(operation.cli);
     }
   });
 });

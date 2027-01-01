@@ -1,20 +1,12 @@
 import { readFileSync, readdirSync } from "node:fs";
 import { join } from "node:path";
+import type { SQLOutputValue } from "node:sqlite";
 import { DatabaseSync } from "node:sqlite";
 
 import { expect, it } from "vitest";
 
-it("repairs renamed solo defaults in place and preserves shared defaults and their grants", () => {
-  const db = new DatabaseSync(":memory:");
-  const dir = join(__dirname, "../../db/migrations");
-  const upgrade = "20261230011706_flat_karma.sql";
-  const run = (name: string) => db.exec(readFileSync(join(dir, name), "utf8"));
-  try {
-    db.exec("PRAGMA foreign_keys = ON");
-    for (const file of readdirSync(dir).sort()) {
-      if (file.endsWith(".sql") && file < upgrade) run(file);
-    }
-    db.exec(`
+function seedDrives(db: DatabaseSync): void {
+  db.exec(`
       INSERT INTO users(id,clerk_id,email,created_at,updated_at) VALUES
         ('a','ca','a@example.com',1,1),('b','cb','b@example.com',1,1);
       INSERT INTO workspaces(id,name,owner_id,personal,created_at,updated_at) VALUES
@@ -34,8 +26,22 @@ it("repairs renamed solo defaults in place and preserves shared defaults and the
         VALUES ('page','solo','a','dr_solo','Test','stable',1,1);
       INSERT INTO folder_members(id,folder_id,user_id,created_at) VALUES ('grant','dr_used','a',1);
     `);
-    run(upgrade);
-    const rows = (sql: string) => db.prepare(sql).all();
+}
+it("repairs renamed solo defaults in place and preserves shared defaults and their grants", () => {
+  const db = new DatabaseSync(":memory:");
+  const dir = join(import.meta.dirname, "../../../db/migrations");
+  const upgrade = "20261230011706_flat_karma.sql";
+  const runMigration = (name: string): void => db.exec(readFileSync(join(dir, name), "utf8"));
+  try {
+    db.exec("PRAGMA foreign_keys = ON");
+    const files = readdirSync(dir);
+    files.sort();
+    for (const file of files) {
+      if (file.endsWith(".sql") && file < upgrade) runMigration(file);
+    }
+    seedDrives(db);
+    runMigration(upgrade);
+    const rows = (sql: string): Record<string, SQLOutputValue>[] => db.prepare(sql).all();
     expect(rows("SELECT id,name FROM folders WHERE personal=1 AND kind='drive'")).toHaveLength(4);
     expect(
       rows("SELECT id,name FROM folders WHERE personal=1 AND workspace_id='solo' ORDER BY id"),

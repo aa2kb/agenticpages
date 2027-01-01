@@ -919,12 +919,6 @@
       "typescript/strict-boolean-expressions": 1,
       "unicorn/no-array-sort": 1
     },
-    "backend/tests/apex-routes.test.ts": {
-      "standard/short-names": 1,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/no-unnecessary-condition": 4
-    },
     "backend/tests/api-contract.test.ts": {
       "complexity": 16,
       "max-depth": 4,
@@ -949,15 +943,6 @@
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 2
     },
-    "backend/tests/brand.test.ts": {
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 1
-    },
-    "backend/tests/check-workflows.test.ts": {
-      "no-template-curly-in-string": 1,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 1
-    },
     "backend/tests/clerk-sync.test.ts": {
       "max-lines": 112,
       "max-lines-per-function": 141,
@@ -970,22 +955,6 @@
       "typescript/restrict-template-expressions": 1,
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 1
-    },
-    "backend/tests/console.test.ts": {
-      "max-lines-per-function": 39,
-      "standard/clear-names": 2,
-      "standard/short-names": 2,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 3
-    },
-    "backend/tests/db-diagram/mermaid.test.ts": {
-      "standard/tests-beside-code": 1
-    },
-    "backend/tests/ops.test.ts": {
-      "max-lines-per-function": 10,
-      "standard/short-names": 5,
-      "standard/tests-beside-code": 1,
-      "typescript/no-unnecessary-condition": 1
     },
     "backend/tests/routes/files.test.ts": {
       "max-lines": 612,
@@ -1137,23 +1106,6 @@
       "typescript/return-await": 1,
       "unicorn/error-message": 2,
       "unicorn/no-array-sort": 1
-    },
-    "backend/tests/services/personal-drive.test.ts": {
-      "max-lines-per-function": 17,
-      "standard/clear-names": 1,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 2,
-      "unicorn/no-array-sort": 1,
-      "unicorn/prefer-module": 1
-    },
-    "backend/tests/services/postgres.test.ts": {
-      "standard/tests-beside-code": 1
-    },
-    "backend/tests/session-status.test.ts": {
-      "max-lines-per-function": 8,
-      "standard/short-names": 8,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 1
     },
     "backend/tests/support/env.ts": {
       "complexity put": 2

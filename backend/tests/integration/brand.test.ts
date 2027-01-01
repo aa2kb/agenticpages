@@ -9,10 +9,11 @@ import {
   markBody,
   markSvg,
   wordmarkSvg,
-} from "../lib/brand/brand";
-import { errorPage } from "../lib/serve/templates";
+} from "../../lib/brand/brand";
+import { errorPage } from "../../lib/serve/templates";
 
-const asset = (path: string) => readFileSync(new URL(`../public/${path}`, import.meta.url), "utf8");
+const asset = (path: string): string =>
+  readFileSync(new URL(`../../public/${path}`, import.meta.url), "utf8");
 
 describe("AgenticPages artwork", () => {
   it.each([

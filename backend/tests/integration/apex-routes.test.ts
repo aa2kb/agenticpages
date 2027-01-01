@@ -1,17 +1,17 @@
 import { describe, expect, it } from "vitest";
 
-import { API_PREFIXES } from "../lib/handle";
-import config, { APP_API_PATHS, APEX_API_PATHS, APEX_DOCS_PATHS } from "../void.config";
-import { testEnvironment } from "./support/test-environment";
+import { API_PREFIXES } from "../../lib/handle";
+import config, { APP_API_PATHS, APEX_API_PATHS, APEX_DOCS_PATHS } from "../../void.config";
+import { testEnvironment } from "../support/test-environment";
 
 /** Cloudflare route matching for a path pattern: exact, or a prefix when it ends in "*". */
-const matches = (pattern: string, path: string) =>
+const matches = (pattern: string, path: string): boolean =>
   pattern.endsWith("*") ? path.startsWith(pattern.slice(0, -1)) : path === pattern;
-const routed = (path: string) => APEX_API_PATHS.some((p) => matches(p, path));
-const docs = (path: string) => APEX_DOCS_PATHS.some((p) => matches(p, path));
+const routed = (path: string): boolean => APEX_API_PATHS.some((p) => matches(p, path));
+const docs = (path: string): boolean => APEX_DOCS_PATHS.some((p) => matches(p, path));
 
 it("uses a Frankfurt region hint for the database Worker", () => {
-  expect(config.cloudflare?.placement).toEqual({ region: "aws:eu-central-1" });
+  expect(config.cloudflare.placement).toEqual({ region: "aws:eu-central-1" });
 });
 
 describe("apex routes of the API Worker", () => {
@@ -46,7 +46,8 @@ describe("apex routes of the API Worker", () => {
       expect(docs(path), path).toBe(true);
     }
   });
-
+});
+describe("landing route boundaries", () => {
   it("leave the landing pages and their files to the landing Worker", () => {
     for (const path of [
       "/",
@@ -64,13 +65,15 @@ describe("apex routes of the API Worker", () => {
   });
 
   it("use only Cloudflare route patterns (a single trailing wildcard)", () => {
-    for (const p of [...APEX_API_PATHS, ...APEX_DOCS_PATHS]) expect(p, p).toMatch(/^\/[^*]*\*?$/);
+    for (const requestPath of [...APEX_API_PATHS, ...APEX_DOCS_PATHS]) {
+      expect(requestPath, requestPath).toMatch(/^\/[^*]*\*?$/);
+    }
   });
 });
 
 describe("app host routing", () => {
   it("reserves the Backend paths and leaves the rest to the Console", () => {
-    const owns = (url: string) => APP_API_PATHS.some((pattern) => matches(pattern, url));
+    const owns = (url: string): boolean => APP_API_PATHS.some((pattern) => matches(pattern, url));
     for (const path of [
       "/api",
       "/api/health",
@@ -97,7 +100,7 @@ describe("app host routing", () => {
       expect(owns(path), path).toBe(false);
     }
     if (testEnvironment.AGENTICPAGES_LOCAL === "1") return;
-    const routes = config.cloudflare?.routes ?? [];
+    const routes = config.cloudflare.routes;
     const patterns = routes.map((route) => (typeof route === "string" ? route : route.pattern));
     expect(patterns.filter((p) => p.startsWith("app.agenticpages.dev/"))).toEqual(
       APP_API_PATHS.map((p) => `app.agenticpages.dev${p}`),
@@ -108,6 +111,6 @@ describe("app host routing", () => {
     expect(patterns[0]).toBe("www.agenticpages.dev/*");
     expect(patterns).toContain("*/*");
     expect(patterns).toContain("source.agenticpages.dev");
-    expect(config.cloudflare?.vars).toMatchObject({ WORKSPACE_VIEWER: "1" });
+    expect(config.cloudflare.vars).toMatchObject({ WORKSPACE_VIEWER: "1" });
   });
 });

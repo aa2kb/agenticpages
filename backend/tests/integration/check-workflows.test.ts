@@ -1,8 +1,8 @@
 import { describe, expect, it } from "vitest";
 
-import { jobProblems, nonGitHubLabels, parseArgs } from "../../scripts/check-workflows";
+import { jobProblems, nonGitHubLabels, parseArgs } from "../../../scripts/check-workflows";
 
-const workflow = (job: string) => `name: CI\non: push\njobs:\n${job}`;
+const workflow = (job: string): string => `name: CI\non: push\njobs:\n${job}`;
 
 describe("check-workflows", () => {
   it("accepts GitHub-hosted runners with a 5 minute limit", () => {
@@ -12,7 +12,7 @@ describe("check-workflows", () => {
       "windows-latest",
       "macos-15",
       "[ubuntu-latest]",
-      "${{ matrix.os }}",
+      `\${{ matrix.os }}`,
     ]) {
       expect(
         jobProblems(

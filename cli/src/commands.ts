@@ -1,6 +1,6 @@
 /**
  * The command table. One entry per CLI command; `path` equals the `cli` string of the API operations it covers.
- * `backend/tests/ops.test.ts` checks that every operation is reachable from here.
+ * `backend/tests/integration/ops.test.ts` checks that every operation is reachable from here.
  */
 
 import { login, logout, skill, status, whoami } from "./account";

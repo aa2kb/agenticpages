@@ -1,9 +1,9 @@
 import { expect, it } from "vitest";
 
-import { createApi } from "../../lib/app";
-import { transaction, withDatabase } from "../../lib/helpers/db";
-import { createTestPool } from "../support/postgres";
-import { makeWorkerEnv } from "../support/worker-env";
+import { createApi } from "../../../lib/app";
+import { transaction, withDatabase } from "../../../lib/helpers/db";
+import { createTestPool } from "../../support/postgres";
+import { makeWorkerEnv } from "../../support/worker-env";
 
 it("uses a request-local Hyperdrive connection for health and closes it", async () => {
   const api = createApi();
