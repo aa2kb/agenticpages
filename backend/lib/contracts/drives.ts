@@ -3,7 +3,7 @@ import { OkSchema, OptionalPageQuery, PageMetaSchema } from "../helpers/schemas"
 import { wsParam } from "../services/workspaces";
 import { Person, driveFlags } from "./directory";
 
-const listDrivesResponse200 = z.object({
+export const listDrivesResponse200 = z.object({
   page: PageMetaSchema,
   drives: z.array(
     z.object({

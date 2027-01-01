@@ -49,7 +49,7 @@ export const listPages = defineOp({
   },
 });
 
-const PageRow = z
+export const PageRow = z
   .object(
     PageItemSchema.omit({
       activity: true,
