@@ -13,7 +13,7 @@ import type { Db } from "../helpers/db";
 import { badRequest, forbidden, notFound, unauthorized } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { limitRequest } from "../helpers/ratelimit";
+import { limits, limitRequest } from "../helpers/ratelimit";
 import { OkSchema } from "../helpers/schemas";
 import { assertSameOrigin } from "../middleware/auth";
 import { atLeast, loadAccess, pageRole, visiblePages } from "../services/permissions";
@@ -402,13 +402,7 @@ export function registerComments(api: OpenAPIHono<AppEnv>): void {
     if (body.internal && !atLeast(role, "edit")) {
       throw forbidden("Only people who can edit the page can leave internal notes");
     }
-    await limitRequest(
-      c,
-      `comment:${who.email}`,
-      30,
-      10 * 60_000,
-      "You're commenting very fast. Try again in a few minutes",
-    );
+    await limitRequest(c, `comment:${who.email}`, limits.comment);
     let rootId: string;
     if (body.parentId) {
       const parent = await loadThread(db, body.parentId);

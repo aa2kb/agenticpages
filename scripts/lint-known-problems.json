@@ -34,8 +34,7 @@
       "max-lines-per-function buildSkill": 28
     },
     "backend/lib/app.ts": {
-      "max-lines-per-function createApi": 82,
-      "no-magic-numbers": 1,
+      "max-lines-per-function createApi": 76,
       "standard/documented-exports": 1,
       "typescript/no-non-null-assertion": 1,
       "typescript/no-unnecessary-condition": 1,
@@ -60,21 +59,6 @@
     "backend/lib/handle.ts": {
       "complexity handleRequest": 8,
       "standard/short-names": 1
-    },
-    "backend/lib/helpers/db.ts": {
-      "max-depth": 1,
-      "no-shadow": 1,
-      "standard/documented-exports": 5,
-      "standard/one-main-export": 4,
-      "typescript/explicit-function-return-type": 3,
-      "unicorn/no-await-expression-member": 1
-    },
-    "backend/lib/helpers/ratelimit.ts": {
-      "max-params limitRequest": 2,
-      "max-params rateLimit": 2,
-      "standard/no-boolean-flags": 1,
-      "standard/one-main-export": 3,
-      "standard/short-names": 2
     },
     "backend/lib/hosting/ownership.ts": {
       "no-magic-numbers": 1,
@@ -143,11 +127,11 @@
     "backend/lib/routes/comments.ts": {
       "complexity": 34,
       "complexity visibleThreads": 3,
-      "max-lines": 364,
-      "max-lines-per-function": 39,
-      "max-lines-per-function registerComments": 158,
+      "max-lines": 358,
+      "max-lines-per-function": 33,
+      "max-lines-per-function registerComments": 152,
       "max-params visibleThreads": 1,
-      "no-magic-numbers": 2,
+      "no-magic-numbers": 1,
       "standard/documented-exports": 1,
       "standard/one-main-export": 1,
       "standard/short-names": 12,
@@ -166,7 +150,7 @@
       "complexity": 2,
       "max-lines": 239,
       "max-lines-per-function registerConnect": 169,
-      "no-magic-numbers": 12,
+      "no-magic-numbers": 2,
       "no-shadow": 2,
       "standard/documented-exports": 1,
       "standard/short-names": 1,
@@ -290,7 +274,7 @@
     },
     "backend/lib/routes/session.ts": {
       "max-lines-per-function registerSession": 15,
-      "no-magic-numbers": 4,
+      "no-magic-numbers": 3,
       "standard/documented-exports": 1,
       "typescript/strict-boolean-expressions": 1
     },
@@ -350,7 +334,7 @@
       "max-lines-per-function viewFor": 61,
       "max-params track": 1,
       "max-params viewFor": 2,
-      "no-magic-numbers": 16,
+      "no-magic-numbers": 13,
       "promise/always-return": 1,
       "standard/documented-exports": 6,
       "standard/one-main-export": 8,
@@ -426,7 +410,7 @@
     "backend/lib/serve/gate.ts": {
       "complexity handleGate": 2,
       "complexity verifyCode": 3,
-      "no-magic-numbers": 8,
+      "no-magic-numbers": 5,
       "standard/documented-exports": 1,
       "standard/short-names": 1,
       "typescript/no-base-to-string": 3,
@@ -449,7 +433,7 @@
       "max-params challenge": 1,
       "max-params collect": 2,
       "max-params verified": 1,
-      "no-magic-numbers": 4,
+      "no-magic-numbers": 2,
       "standard/documented-exports": 6,
       "standard/one-main-export": 5,
       "typescript/explicit-function-return-type": 4,
@@ -611,7 +595,7 @@
       "max-lines-per-function redeemPageLink": 13,
       "max-lines-per-function sendPageLink": 17,
       "max-params sendPageLink": 1,
-      "no-magic-numbers": 4,
+      "no-magic-numbers": 1,
       "standard/documented-exports": 5,
       "standard/one-main-export": 4,
       "typescript/explicit-function-return-type": 6,

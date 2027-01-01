@@ -12,7 +12,7 @@ import { sha256Hex, timingSafeEqual } from "../helpers/hash";
 import { newId } from "../helpers/ids";
 import { isRecord } from "../helpers/is-record";
 import { logFailure } from "../helpers/log-failure";
-import { rateLimit } from "../helpers/ratelimit";
+import { limits, rateLimit } from "../helpers/ratelimit";
 import { sendEmail } from "../services/email";
 import type { Bindings } from "../types";
 import { clearViewerCookie, mayViewPrivate, viewerCookie, viewerEmail } from "./access";
@@ -102,8 +102,8 @@ async function sendCode({ env, db, request, site }: GateContext): Promise<Respon
     .toLowerCase();
   if (!EMAIL_RE.test(email)) return err(400, "invalid_email", "Enter a valid email address");
   const ip = request.headers.get("cf-connecting-ip") ?? "unknown";
-  await rateLimit(db, `gate:ip:${ip}`, 30, 10 * 60_000);
-  await rateLimit(db, `gate:email:${site.id}:${email}`, 5, 10 * 60_000);
+  await rateLimit(db, `gate:ip:${ip}`, limits.gateIp);
+  await rateLimit(db, `gate:email:${site.id}:${email}`, limits.gateEmail);
   const reply = json({
     ok: true,
     message:
@@ -145,8 +145,7 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
   await rateLimit(
     db,
     `gate:verify-ip:${request.headers.get("cf-connecting-ip") ?? "unknown"}`,
-    60,
-    10 * 60_000,
+    limits.gateVerify,
   );
   const [row] = await db
     .select()

@@ -8,7 +8,7 @@ import { HttpError, unauthorized } from "../helpers/errors";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { defineOp, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { clientIp, limitRequest } from "../helpers/ratelimit";
+import { limits, clientIp, limitRequest } from "../helpers/ratelimit";
 import { OkSchema, UserSchema } from "../helpers/schemas";
 import { sessionCookieName } from "../middleware/auth";
 import { lockSubject, readClerkUser } from "../services/clerk-sync";
@@ -74,7 +74,7 @@ export function registerSession(api: OpenAPIHono<AppEnv>): void {
   api.openapi(exchange, async (c) => {
     const { token } = c.req.valid("json");
     const db = c.get("db");
-    await limitRequest(c, `exchange:${clientIp(c)}`, 30, 10 * 60_000);
+    await limitRequest(c, `exchange:${clientIp(c)}`, limits.session);
     if (!c.env.CLERK_SECRET_KEY) {
       throw new HttpError(503, "auth_not_configured", "Sign-in isn't configured on this server");
     }

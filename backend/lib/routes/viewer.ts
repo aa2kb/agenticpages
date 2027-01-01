@@ -28,7 +28,7 @@ import { sha256Hex, signToken, timingSafeEqual, verifyToken } from "../helpers/h
 import { newId } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { clientIp, limitRequest } from "../helpers/ratelimit";
+import { limits, clientIp, limitRequest } from "../helpers/ratelimit";
 import { paused } from "../helpers/read-only";
 import { readTokenSecret } from "../helpers/read-token-secret";
 import { OkSchema } from "../helpers/schemas";
@@ -599,8 +599,8 @@ export function registerViewer(api: OpenAPIHono<AppEnv>): void {
     if (!EMAIL_RE.test(email)) throw badRequest("Enter a valid email address", "invalid_email");
     readTokenSecret(c.env);
     const db = c.get("db");
-    await limitRequest(c, `reader:ip:${clientIp(c)}`, 30, 10 * 60_000);
-    await limitRequest(c, `reader:email:${email}`, 5, 10 * 60_000);
+    await limitRequest(c, `reader:ip:${clientIp(c)}`, limits.readerIp);
+    await limitRequest(c, `reader:email:${email}`, limits.readerEmail);
     const code = randomCode();
     await db.delete(readerCodes).where(eq(readerCodes.email, email));
     await db.delete(readerCodes).where(lt(readerCodes.expiresAt, new Date()));
@@ -638,7 +638,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>): void {
     }
     const secret = readTokenSecret(c.env);
     const db = c.get("db");
-    await limitRequest(c, `reader:verify:${clientIp(c)}`, 60, 10 * 60_000);
+    await limitRequest(c, `reader:verify:${clientIp(c)}`, limits.readerVerify);
     const [row] = await db
       .select()
       .from(readerCodes)

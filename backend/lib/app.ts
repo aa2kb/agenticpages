@@ -12,7 +12,7 @@ import { listAllowedMethods } from "./helpers/list-allowed-methods";
 import { listOperations } from "./helpers/list-operations";
 import { logFailure } from "./helpers/log-failure";
 import { defineOp, jsonResponse, z } from "./helpers/openapi";
-import { GLOBAL_LIMIT_PER_MINUTE, limitRequest } from "./helpers/ratelimit";
+import { limits, limitRequest } from "./helpers/ratelimit";
 import { maintenance, paused, safeMethod } from "./helpers/read-only";
 import { apiCors } from "./middleware/api-cors";
 import { authenticate, requireUser } from "./middleware/auth";
@@ -112,13 +112,7 @@ export function createApi(): OpenAPIHono<AppEnv> {
     const user = c.get("user");
     if (user && c.req.method !== "OPTIONS") {
       const who = c.get("apiKey") ? `k:${c.get("apiKey")!.id}` : `u:${user.id}`;
-      await limitRequest(
-        c,
-        `api:${who}`,
-        GLOBAL_LIMIT_PER_MINUTE,
-        60_000,
-        "Too many requests. Slow down and try again after Retry-After seconds",
-      );
+      await limitRequest(c, `api:${who}`, limits.api);
     }
     await next();
   });

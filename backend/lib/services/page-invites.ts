@@ -8,7 +8,7 @@ import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
-import { clientIp, rateLimit } from "../helpers/ratelimit";
+import { limits, clientIp, rateLimit } from "../helpers/ratelimit";
 import { readFailureCode } from "../helpers/read-failure-code";
 import { writeLog } from "../helpers/write-log";
 import { assertSameOrigin } from "../middleware/auth";
@@ -47,9 +47,9 @@ export async function sendPageLink(
   let step = "sender_limit";
   try {
     if (!c.env.TOKEN_ENCRYPTION_KEY || c.env.EMAIL_DELIVERY === "log") return false;
-    await rateLimit(db, `share:user:${sender.id}`, 100, 3_600_000);
+    await rateLimit(db, `share:user:${sender.id}`, limits.sender);
     step = "recipient_limit";
-    await rateLimit(db, `share:recipient:${await sha256Hex(share.email)}`, 5, 3_600_000);
+    await rateLimit(db, `share:recipient:${await sha256Hex(share.email)}`, limits.recipient);
     step = "save_link";
     // Replace the outstanding link, never change a role on resend. Existing sessions survive failed delivery.
     await db
@@ -136,7 +136,7 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
     throw forbidden();
   }
   const db = c.get("db");
-  await rateLimit(db, `invite:open:${clientIp(c)}`, 60, 600_000);
+  await rateLimit(db, `invite:open:${clientIp(c)}`, limits.inviteOpen);
   const hash = await sha256Hex(token);
   const valid = () =>
     and(

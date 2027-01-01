@@ -6,7 +6,7 @@ import { HttpError, badRequest, notFound } from "../helpers/errors";
 import { decryptText, encryptText, sha256Hex, timingSafeEqual } from "../helpers/hash";
 import { newId, randomSecret } from "../helpers/ids";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
-import { clientIp, limitRequest, rateLimit } from "../helpers/ratelimit";
+import { limits, clientIp, limitRequest, rateLimit } from "../helpers/ratelimit";
 import { OkSchema, OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
 import { hasAccountAccess, whileActive } from "../services/account-access";
 import type { AppEnv } from "../types";
@@ -272,8 +272,8 @@ export function registerConnect(api: OpenAPIHono<AppEnv>): void {
   api.openapi(exchange, async (c) => {
     const db = c.get("db");
     const { appId, appSecret, code } = c.req.valid("json");
-    await limitRequest(c, `connect-exchange-ip:${clientIp(c)}`, 30, 10 * 60_000);
-    await rateLimit(db, `connect-exchange:${appId}`, 60, 60_000);
+    await limitRequest(c, `connect-exchange-ip:${clientIp(c)}`, limits.exchangeIp);
+    await rateLimit(db, `connect-exchange:${appId}`, limits.exchangeApp);
     const app = await findApp(db, appId);
     if (!app || !timingSafeEqual(await sha256Hex(appSecret), app.appSecretHash)) {
       throw err("invalid_app_credentials", "App id or secret is wrong", 401);
@@ -304,7 +304,7 @@ export function registerConnect(api: OpenAPIHono<AppEnv>): void {
 
   api.openapi(deviceStart, async (c) => {
     const db = c.get("db");
-    await limitRequest(c, `device-start:${clientIp(c)}`, 20, 10 * 60_000);
+    await limitRequest(c, `device-start:${clientIp(c)}`, limits.start);
     const body = c.req.valid("json") ?? { clientName: "agent tool" };
     const deviceCode = randomSecret(32);
     const code = userCode();
@@ -333,8 +333,8 @@ export function registerConnect(api: OpenAPIHono<AppEnv>): void {
     const db = c.get("db");
     const { deviceCode } = c.req.valid("json");
     const hash = await sha256Hex(deviceCode);
-    await rateLimit(db, `device-poll-ip:${clientIp(c)}`, 1200, 10 * 60_000);
-    await limitRequest(c, `device-poll:${hash}`, 120, 10 * 60_000);
+    await rateLimit(db, `device-poll-ip:${clientIp(c)}`, limits.pollIp);
+    await limitRequest(c, `device-poll:${hash}`, limits.poll);
     const [session] = await db
       .select()
       .from(deviceSessions)
@@ -363,7 +363,7 @@ export function registerConnect(api: OpenAPIHono<AppEnv>): void {
   });
 
   api.openapi(deviceLookup, async (c) => {
-    await limitRequest(c, `device-lookup:${c.get("user").id}`, 60, 10 * 60_000);
+    await limitRequest(c, `device-lookup:${c.get("user").id}`, limits.lookup);
     const code = normalizeUserCode(c.req.valid("query").userCode);
     const [session] = await c
       .get("db")
@@ -389,7 +389,7 @@ export function registerConnect(api: OpenAPIHono<AppEnv>): void {
     const db = c.get("db");
     const user = c.get("user");
     const { userCode: raw, approve } = c.req.valid("json");
-    await limitRequest(c, `device-approve:${user.id}`, 30, 10 * 60_000);
+    await limitRequest(c, `device-approve:${user.id}`, limits.approve);
     const [session] = await db
       .select()
       .from(deviceSessions)
