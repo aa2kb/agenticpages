@@ -241,18 +241,6 @@
     "backend/lib/services/email.ts": {
       "no-magic-numbers": 1
     },
-    "backend/lib/services/files.ts": {
-      "max-lines": 47,
-      "max-params collectBlob": 1,
-      "max-params saveFiles": 2,
-      "no-magic-numbers": 1,
-      "standard/one-main-export": 6,
-      "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 4,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-await-expression-member": 1
-    },
     "backend/lib/services/invite-activity.ts": {
       "max-params startMessage": 1,
       "standard/no-boolean-flags": 1,
@@ -314,19 +302,6 @@
       "max-params updateAddress": 2,
       "standard/one-main-export": 1,
       "unicorn/no-nested-ternary": 2
-    },
-    "backend/lib/services/transfer.ts": {
-      "complexity": 3,
-      "complexity transferFiles": 5,
-      "max-lines-per-function": 4,
-      "max-lines-per-function transferFiles": 47,
-      "max-params transferFiles": 2,
-      "standard/clear-names": 1,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/strict-boolean-expressions": 3,
-      "unicorn/consistent-function-scoping": 1,
-      "unicorn/no-await-expression-member": 1
     },
     "backend/lib/services/users.ts": {
       "complexity syncUser": 6,

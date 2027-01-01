@@ -70,9 +70,11 @@ export function registerSingleUpload(api: OpenAPIHono<AppEnv>): void {
     if (expected && expected !== (await sha256Hex(bytes))) {
       throw badRequest("The bytes received don't match x-content-sha256", "hash_mismatch");
     }
-    const saved = await saveFiles(c.env, db, site, versionRow, [
-      { path, bytes, contentType: c.req.header("content-type") ?? undefined },
-    ]);
+    const saved = await saveFiles(c.env, db, {
+      site,
+      version: versionRow,
+      incoming: [{ path, bytes, contentType: c.req.header("content-type") ?? undefined }],
+    });
     return c.json(
       {
         file: fileView(requireRow(saved.files[0])),

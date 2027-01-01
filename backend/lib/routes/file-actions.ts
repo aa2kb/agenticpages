@@ -76,7 +76,7 @@ function registerTransferFiles(api: OpenAPIHono<AppEnv>): void {
     const site = await requireSiteAccess(c, id);
     const db = c.get("db");
     const draft = await getVersion(db, site.id, version);
-    await transferFiles(c.env, db, site, draft, c.req.valid("json"));
+    await transferFiles(c.env, db, { site, draft, transfer: c.req.valid("json") });
     return c.json(
       { version: versionView(await getVersion(db, site.id, version), site.activeVersion) },
       200,
@@ -105,7 +105,7 @@ function registerDeleteFile(api: OpenAPIHono<AppEnv>): void {
         .where(and(eq(versions.id, versionRow.id), eq(versions.defaultPage, path)));
       return deleted;
     });
-    await collectBlob(c.env, db, site.id, row.hash);
+    await collectBlob(c.env, db, { siteId: site.id, hash: row.hash });
     const [fresh] = await db.select().from(versions).where(eq(versions.id, versionRow.id)).limit(1);
     const done = await ensureDefaultPage(db, requireRow(fresh));
     return c.json({ ok: true as const, version: versionView(done, site.activeVersion) }, 200);

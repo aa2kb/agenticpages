@@ -102,7 +102,7 @@ export function registerFileUpload(api: OpenAPIHono<AppEnv>): void {
     if (incoming.length === 0) {
       throw badRequest("Nothing to store: every file was hidden or empty", "no_files");
     }
-    const saved = await saveFiles(c.env, db, site, versionRow, incoming);
+    const saved = await saveFiles(c.env, db, { site, version: versionRow, incoming });
     return c.json(
       {
         version: versionView(saved.version, site.activeVersion),
