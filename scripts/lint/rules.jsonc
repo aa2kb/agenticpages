@@ -102,6 +102,7 @@
     "standard/documented-exports": "error",
     "standard/no-boolean-flags": "error",
     "standard/no-global-state": "error",
+    "standard/no-hidden-handlers": "error",
     "standard/no-swallowed-errors": "error",
     "standard/one-main-export": "error",
     "standard/short-names": "error",

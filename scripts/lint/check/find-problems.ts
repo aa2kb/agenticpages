@@ -1,4 +1,5 @@
 import { findConfigProblems } from "./find-config-problems.ts";
+import { findEmptyPatterns } from "./find-empty-patterns.ts";
 import { findExceptionProblems } from "./find-exception-problems.ts";
 import { findFormatProblems } from "./find-format-problems.ts";
 import { findLintProblems } from "./find-lint-problems.ts";
@@ -26,6 +27,7 @@ export async function findProblems(repository: Repository): Promise<readonly Pro
     ...findSkippedOwnFiles(repository),
     ...findUntypedFiles(repository),
     ...findConfigProblems(repository),
+    ...findEmptyPatterns(repository),
     ...findExceptionProblems(repository),
   ];
 }

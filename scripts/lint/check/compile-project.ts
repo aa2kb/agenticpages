@@ -12,6 +12,9 @@ export type CompiledProject = {
   readonly project: string;
 };
 
+const noCode = "TS18003";
+const placeAdvice =
+  "When a script puts its code in another folder, let that script write this project there too.";
 const typeError = /^(?<file>.+?)\((?<line>\d+),\d+\): error (?<code>TS\d+): (?<message>.+)$/u;
 
 function parseTypeError(root: string, text: string): Problem | undefined {
@@ -31,7 +34,10 @@ export async function compileProject(root: string, project: string): Promise<Com
   });
   const lines = output.split("\n");
   const fatal = lines.find((line) => line.startsWith("error TS"));
-  if (fatal !== undefined) throw new Error(`${project} cannot be compiled. ${fatal}${errors}`);
+  if (fatal !== undefined) {
+    const advice = fatal.includes(noCode) ? ` ${placeAdvice}` : "";
+    throw new Error(`${project} cannot be compiled. ${fatal}${errors}${advice}`);
+  }
   return {
     errors: lines
       .map((line) => parseTypeError(root, line))

@@ -1,3 +1,4 @@
+import { dropUnstableProblems } from "./drop-unstable-problems.ts";
 import { findTool } from "./find-tool.ts";
 import { parseLintReport } from "./parse-lint-report.ts";
 import type { Problem } from "./problem.ts";
@@ -24,5 +25,5 @@ export async function findLintProblems({ files, root }: Repository): Promise<rea
     program: "env",
   });
   if (!output.trimStart().startsWith("{")) throw new Error(`The linter failed. ${errors}${output}`);
-  return parseLintReport(output);
+  return dropUnstableProblems(parseLintReport(output));
 }
