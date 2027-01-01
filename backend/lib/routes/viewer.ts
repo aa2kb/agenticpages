@@ -32,6 +32,7 @@ import { clientIp, limitRequest } from "../helpers/ratelimit";
 import { paused } from "../helpers/read-only";
 import { readTokenSecret } from "../helpers/read-token-secret";
 import { OkSchema } from "../helpers/schemas";
+import { readerClaims } from "../helpers/token-claims";
 import { assertSameOrigin } from "../middleware/auth";
 import { challenge, dimensions, privateRequest, verified } from "../serve/measure";
 import { frameEntry } from "../serve/source";
@@ -60,8 +61,6 @@ const EMAIL_RE = /^[^\s@]{1,64}@[^\s@]{1,255}\.[^\s@]{2,}$/;
 
 export const readerCookieName = (appUrl: string) =>
   appUrl.startsWith("https:") ? "__Host-ap_reader" : "ap_reader";
-
-type ReaderClaims = { challenge?: string; t: "reader"; em: string; ep: number; exp: number };
 
 export type Identity =
   | { kind: "user"; userId: string; email: string; name: string | null; platformAdmin: boolean }
@@ -102,8 +101,8 @@ export async function identify(c: Context<AppEnv>): Promise<Identity> {
   const key = c.env.TOKEN_ENCRYPTION_KEY;
   const value = getCookie(c, readerCookieName(c.env.APP_URL));
   if (!key || !value) return ANONYMOUS;
-  const claims = await verifyToken<ReaderClaims>(key, value);
-  if (!claims || claims.t !== "reader" || claims.exp < Date.now()) return ANONYMOUS;
+  const claims = await verifyToken(key, value, readerClaims);
+  if (!claims || claims.exp < Date.now()) return ANONYMOUS;
   const [row] = await c
     .get("db")
     .select()
@@ -678,7 +677,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
       em: email,
       ep: reader!.epoch,
       exp: Date.now() + READER_DAYS * 86_400_000,
-    } satisfies ReaderClaims);
+    } satisfies z.infer<typeof readerClaims>);
     setCookie(c, readerCookieName(c.env.APP_URL), token, {
       httpOnly: true,
       secure: c.env.APP_URL.startsWith("https:"),

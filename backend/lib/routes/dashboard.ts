@@ -4,6 +4,7 @@ import { parameters } from "../helpers/db";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import { rankCursor } from "../helpers/token-claims";
 import { requireWsAdmin, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
@@ -56,7 +57,6 @@ const op = defineOp({
   },
 });
 
-type Cursor = { t: string; scope: string; at: number; rank: number; key: string; exp: number };
 type Row = z.infer<typeof item>;
 export function registerDashboard(api: OpenAPIHono<AppEnv>) {
   api.openapi(op, async (c) => {
@@ -70,7 +70,7 @@ export function registerDashboard(api: OpenAPIHono<AppEnv>) {
     const secret = c.env.TOKEN_ENCRYPTION_KEY;
     if (!secret) throw new HttpError(503, "not_configured", "Dashboard unavailable");
     const scope = await sha256Hex(JSON.stringify([w.id, c.get("user").id, filters, source]));
-    const resume = cursor ? await verifyToken<Cursor>(secret, cursor) : null;
+    const resume = cursor ? await verifyToken(secret, cursor, rankCursor) : null;
     if (cursor && (!resume || resume.t !== "dashboard" || resume.scope !== scope)) {
       throw badRequest("Expired or mismatched dashboard cursor");
     }

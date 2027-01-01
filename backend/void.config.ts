@@ -9,18 +9,33 @@
  * blog pages on agenticpages.dev are a separate Worker from the private landing repo (docs/docs-hosting.md).
  */
 import { defineConfig } from "void/config";
+import { z } from "zod";
 
-const local = process.env.AGENTICPAGES_LOCAL === "1";
+const setting = z.string().optional();
+/** The build settings that the release job and ops/scripts/dev.sh export. */
+const { env } = z
+  .object({
+    env: z.object({
+      AGENTICPAGES_LOCAL: setting,
+      CLERK_PUBLISHABLE_KEY: setting,
+      GITHUB_SHA: setting,
+      KEEP_CONSOLE_ORIGIN: setting,
+      SOURCE_SITES: setting,
+      VITE_CLERK_PUBLISHABLE_KEY: setting,
+    }),
+  })
+  .parse(process);
+
+const local = env.AGENTICPAGES_LOCAL === "1";
 
 // The console reads Clerk's publishable key (public, pk_…) from /config.json at runtime. CI and ops/scripts/dev.sh export it.
-const clerkPublishableKey =
-  process.env.CLERK_PUBLISHABLE_KEY ?? process.env.VITE_CLERK_PUBLISHABLE_KEY;
+const clerkPublishableKey = env.CLERK_PUBLISHABLE_KEY ?? env.VITE_CLERK_PUBLISHABLE_KEY;
 const consoleVars = clerkPublishableKey ? { CLERK_PUBLISHABLE_KEY: clerkPublishableKey } : {};
 // The commit being deployed (CI sets GITHUB_SHA); shown as `version` by /api/health.
-const buildVars = process.env.GITHUB_SHA ? { GIT_SHA: process.env.GITHUB_SHA.slice(0, 12) } : {};
+const buildVars = env.GITHUB_SHA ? { GIT_SHA: env.GITHUB_SHA.slice(0, 12) } : {};
 
 // Keep individually provisioned source domains through cutover. The source parent provides wildcard TLS.
-const sourceSites = String(process.env.SOURCE_SITES || "")
+const sourceSites = (env.SOURCE_SITES ?? "")
   .split(",")
   .map((s) => s.trim())
   .filter(Boolean);
@@ -108,7 +123,7 @@ export default defineConfig({
             zone_name: "agenticpages.dev",
           })),
           // Keep the existing origin only during the first split deployment. Subsequent releases cannot claim it.
-          ...(process.env.KEEP_CONSOLE_ORIGIN === "1"
+          ...(env.KEEP_CONSOLE_ORIGIN === "1"
             ? [{ pattern: "app.agenticpages.dev", custom_domain: true as const }]
             : []),
           { pattern: "agenticpages.dev", custom_domain: true },

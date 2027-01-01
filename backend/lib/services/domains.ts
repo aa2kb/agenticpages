@@ -5,7 +5,6 @@ import type { Domain, Site, User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
-import { parseJson } from "../helpers/parse-json";
 import { reservedExtra, siteNameProblem } from "../helpers/reserved";
 /**
  * A site's extra addresses. Teams manage their own pages, so a request is live at once: there is no approval step.
@@ -17,6 +16,8 @@ import { reservedExtra, siteNameProblem } from "../helpers/reserved";
  */
 import { challenge, prove } from "../hosting/ownership";
 import type { Bindings } from "../types";
+import { readDomainProblems } from "./domain-problems";
+import type { DomainProblems } from "./domain-problems";
 import { dnsRecordExists, dnsStatusFor, saasClient } from "./saas";
 import type { DnsRecord, SaasState } from "./saas";
 
@@ -27,23 +28,15 @@ const CERT_BATCH = 50;
 type Fetch = typeof fetch;
 export type DomainContext = { env: Bindings; db: Db; fetch?: Fetch };
 
-/** What we keep in `domains.verification_errors`: the text column holds a small JSON document. */
-type Meta = { errors: string[]; records: DnsRecord[] };
-const parseMeta = (raw: string | null): Meta => {
-  if (!raw) return { errors: [], records: [] };
-  const meta = parseJson(raw) as Partial<Meta> | null | undefined;
-  if (meta === undefined || meta === null) return { errors: [raw], records: [] };
-  return {
-    errors: Array.isArray(meta.errors) ? meta.errors : [],
-    records: Array.isArray(meta.records) ? meta.records : [],
-  };
-};
 const metaFromState = (s: SaasState): string =>
-  JSON.stringify({ errors: s.errors, records: s.records } satisfies Meta);
+  JSON.stringify({ errors: s.errors, records: s.records } satisfies DomainProblems);
 
 /** Apply the same certificate and verification checks when linking and serving. */
 export function hasVerifiedCertificate(domain: Pick<Domain, "sslStatus" | "verificationErrors">) {
-  return domain.sslStatus === "active" && parseMeta(domain.verificationErrors).errors.length === 0;
+  return (
+    domain.sslStatus === "active" &&
+    readDomainProblems(domain.verificationErrors).errors.length === 0
+  );
 }
 
 export const availableDomains = (env: Pick<Bindings, "BASE_DOMAIN" | "WORKSPACE_VIEWER">) =>
@@ -53,7 +46,7 @@ export function domainView(
   env: Pick<Bindings, "SAAS_CNAME_TARGET" | "ROUTES" | "PUBLISHED_SITES">,
   d: Domain,
 ) {
-  const meta = parseMeta(d.verificationErrors);
+  const meta = readDomainProblems(d.verificationErrors);
   const dnsRecords: DnsRecord[] =
     d.type === "custom"
       ? [{ type: "CNAME", name: d.hostname, value: env.SAAS_CNAME_TARGET }, ...meta.records]
@@ -194,7 +187,7 @@ export async function addDomain(ctx: DomainContext, site: Site, user: User, inpu
     env.ROUTES &&
     env.PUBLISHED_SITES &&
     (await env.DB.query("SELECT 1 FROM retired_hosts WHERE host=$1", [target.hostname]).then(
-      (r) => r.rows[0],
+      (found) => found.rows.length > 0,
     ))
   ) {
     throw conflict("This address is waiting for a verified handover", "domain_reverification");
@@ -342,11 +335,7 @@ export async function processPendingCerts(ctx: DomainContext): Promise<CertRun> 
       if (next.dnsStatus === "failed") run.failed++;
     } catch (error) {
       // A missing token fails every row the same way: stop and let the caller see it.
-      if (
-        error instanceof Error &&
-        "status" in error &&
-        (error as { status: number }).status === 503
-      ) {
+      if (error instanceof Error && "status" in error && error.status === 503) {
         throw error;
       }
       run.errors.push(

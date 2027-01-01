@@ -7,6 +7,8 @@ import * as schema from "../../db/schema";
 import type { Bindings } from "../types";
 import { maintenance, paused } from "./read-only";
 import { startTrace } from "./start-trace";
+import { workerSettings } from "./worker-settings";
+import type { WorkerSetting } from "./worker-settings";
 import { writeLog } from "./write-log";
 
 // Epoch milliseconds, counters and SUM(integer) must remain numbers on the wire.
@@ -48,10 +50,15 @@ export async function transaction<T>(pool: Pool, work: (client: PoolClient) => P
   }
 }
 
+/** What the Worker gets from Cloudflare: the bindings, with Hyperdrive instead of an open pool and unchecked settings. */
+export type WorkerEnv = Omit<Bindings, WorkerSetting | "DB"> & {
+  HYPERDRIVE: Pick<Hyperdrive, "connectionString">;
+};
+
 // Never carry sockets between Worker invocations. Hyperdrive owns the origin pool.
-export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) => Promise<T>) {
-  const bindings = env as Omit<Bindings, "DB"> & { HYPERDRIVE: Hyperdrive };
-  const { connectionString } = bindings.HYPERDRIVE;
+export async function withDatabase<T>(env: WorkerEnv, work: (bindings: Bindings) => Promise<T>) {
+  const bindings = { ...env, ...workerSettings.parse(env) };
+  const { connectionString } = env.HYPERDRIVE;
   const pool = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 8000 });
   pool.on("error", () => {
     // workerd can deliver a socket close notification after deliberate shutdown.
@@ -77,7 +84,7 @@ export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) =
     const db = new Proxy(pool, {
       get(target, key) {
         if (key === "connect") throw maintenance();
-        if (key !== "query") return Reflect.get(target, key);
+        if (key !== "query") return Reflect.get(target, key) as unknown;
         return async (query: string | QueryConfig, values?: unknown[]): Promise<QueryResult> => {
           const client = await (transaction ??= start());
           return client.query(query, values);

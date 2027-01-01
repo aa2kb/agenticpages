@@ -8,6 +8,8 @@ import { pageInvites, readers, siteShares } from "../../db/schema";
 import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { signToken, verifyToken } from "../helpers/hash";
+import { viewerClaims } from "../helpers/token-claims";
+import type { ViewerClaims } from "../helpers/token-claims";
 import { atLeast, pageRole } from "../services/permissions";
 import type { Bindings } from "../types";
 
@@ -17,16 +19,6 @@ export const isHttps = (request: Request) => new URL(request.url).protocol === "
 
 /** `__Host-` names can't be set or overwritten from a sibling host (docs/decisions/user-content-domain.md). */
 export const viewerCookieName = (https: boolean) => (https ? "__Host-ap_viewer" : "ap_viewer");
-
-type ViewerClaims = {
-  inviteSession?: string | undefined;
-  challenge?: string | undefined;
-  t: "viewer";
-  sid: string;
-  em: string;
-  ep: number;
-  exp: number;
-};
 
 export function readCookie(request: Request, name: string): string | null {
   const header = request.headers.get("cookie");
@@ -73,13 +65,8 @@ export async function viewerProof(
   if (!env.TOKEN_ENCRYPTION_KEY) return null;
   const value = readCookie(request, viewerCookieName(isHttps(request)));
   if (!value) return null;
-  const claims = await verifyToken<ViewerClaims>(env.TOKEN_ENCRYPTION_KEY, value);
-  if (
-    !claims ||
-    claims.t !== "viewer" ||
-    claims.sid !== site.id ||
-    claims.ep !== site.viewerEpoch
-  ) {
+  const claims = await verifyToken(env.TOKEN_ENCRYPTION_KEY, value, viewerClaims);
+  if (!claims || claims.sid !== site.id || claims.ep !== site.viewerEpoch) {
     return null;
   }
   return claims;

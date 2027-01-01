@@ -4,6 +4,7 @@ import { parameters } from "../helpers/db";
 import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import { rankCursor } from "../helpers/token-claims";
 import { requireWsAdmin, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
 
@@ -87,7 +88,6 @@ const report = defineOp({
   },
 });
 
-type Cursor = { t: string; scope: string; at: number; rank: number; key: string; exp: number };
 type Summary = Omit<z.infer<typeof row>, "clickRate" | "signInRate"> & { rank: number };
 const rate = (n: number, d: number) => (d ? Math.round((1000 * n) / d) / 10 : null);
 
@@ -108,7 +108,7 @@ export function registerReports(api: OpenAPIHono<AppEnv>) {
     const secret = c.env.TOKEN_ENCRYPTION_KEY;
     if (!secret) throw new HttpError(503, "not_configured", "Reporting is unavailable");
     const scope = await sha256Hex(JSON.stringify([w.id, c.get("user").id, q]));
-    const resume = cursor ? await verifyToken<Cursor>(secret, cursor) : null;
+    const resume = cursor ? await verifyToken(secret, cursor, rankCursor) : null;
     if (cursor && (!resume || resume.t !== "reports" || resume.scope !== scope)) {
       throw badRequest("Expired or mismatched report cursor");
     }

@@ -2,6 +2,8 @@ import type { Site } from "../../db/schema";
 import { faviconSvg } from "../brand/brand";
 import { signToken, verifyToken } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
+import { viewerShellClaims } from "../helpers/token-claims";
+import type { ViewerShellClaims } from "../helpers/token-claims";
 import type { Bindings } from "../types";
 
 export function usesSource(
@@ -13,8 +15,6 @@ export function usesSource(
 
 // Embed our tab icon without fetching anything from the page owner's files.
 const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
-
-type Shell = { t: "viewer-shell"; sid: string; host: string; ep: number; exp: number };
 
 /** A host may embed exactly one trusted viewer. Site HTML is never served from this origin. */
 export async function viewerShell(request: Request, env: Bindings, site: Site) {
@@ -30,7 +30,7 @@ export async function viewerShell(request: Request, env: Bindings, site: Site) {
     host: url.hostname,
     ep: site.viewerEpoch,
     exp: Date.now() + 30 * 60_000,
-  } satisfies Shell);
+  } satisfies ViewerShellClaims);
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <title>AgenticPages</title><link rel="icon" href="${icon}"><style nonce="${nonce}">html,body,iframe{border:0;margin:0;width:100%;height:100%;display:block}</style></head>
 <body><iframe allow="fullscreen; clipboard-write" title="AgenticPages"></iframe><script nonce="${nonce}">
@@ -62,7 +62,7 @@ addEventListener('message',e=>{
 
 export async function viewerParent(env: Bindings, site: Site, proof: string) {
   if (!env.TOKEN_ENCRYPTION_KEY) return null;
-  const shell = await verifyToken<Shell>(env.TOKEN_ENCRYPTION_KEY, proof);
+  const shell = await verifyToken(env.TOKEN_ENCRYPTION_KEY, proof, viewerShellClaims);
   return shell?.t === "viewer-shell" && shell.sid === site.id && shell.ep === site.viewerEpoch
     ? shell.host
     : null;

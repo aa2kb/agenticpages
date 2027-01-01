@@ -1,12 +1,14 @@
+import type { ZodType } from "zod";
+
 import { fromBase64Url, toBase64Url } from "./ids";
 import { logUnlessMalformed } from "./log-unless-malformed";
 
 const hex = (buf: ArrayBuffer) =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
 
-export async function sha256Hex(value: string | Uint8Array | ArrayBuffer): Promise<string> {
+export async function sha256Hex(value: string | BufferSource): Promise<string> {
   const data = typeof value === "string" ? new TextEncoder().encode(value) : value;
-  return hex(await crypto.subtle.digest("SHA-256", data as BufferSource));
+  return hex(await crypto.subtle.digest("SHA-256", data));
 }
 
 async function hmacKey(secret: string): Promise<CryptoKey> {
@@ -30,10 +32,11 @@ export async function signToken(secret: string, payload: Record<string, unknown>
   return `${body}.${toBase64Url(new Uint8Array(mac))}`;
 }
 
-/** The payload of a token signed with `signToken`, or null when the signature is wrong or `exp` (ms) passed. */
-export async function verifyToken<T extends { exp?: number }>(
+/** The payload of a token signed with `signToken`, or null when the signature or shape is wrong or `exp` (ms) passed. */
+export async function verifyToken<T extends { exp: number }>(
   secret: string,
   token: string,
+  claims: ZodType<T>,
 ): Promise<T | null> {
   const [body, mac] = token.split(".");
   if (!body || !mac) return null;
@@ -41,13 +44,12 @@ export async function verifyToken<T extends { exp?: number }>(
     const signed = await crypto.subtle.verify(
       "HMAC",
       await hmacKey(secret),
-      fromBase64Url(mac) as BufferSource,
+      fromBase64Url(mac),
       new TextEncoder().encode(body),
     );
     if (!signed) return null;
-    const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(body))) as T;
-    if (typeof payload.exp === "number" && payload.exp < Date.now()) return null;
-    return payload;
+    const payload = claims.safeParse(JSON.parse(new TextDecoder().decode(fromBase64Url(body))));
+    return payload.success && payload.data.exp >= Date.now() ? payload.data : null;
   } catch (error) {
     return logUnlessMalformed("token.verify")(error);
   }
@@ -65,9 +67,7 @@ export function timingSafeEqual(a: string, b: string): boolean {
 /** AES-256-GCM helper for short-lived secrets (device-flow keys). Key is 32 bytes, base64. */
 export async function encryptText(secret: string, plain: string): Promise<string> {
   const raw = fromBase64Url(secret.trim());
-  const key = await crypto.subtle.importKey("raw", raw as BufferSource, "AES-GCM", false, [
-    "encrypt",
-  ]);
+  const key = await crypto.subtle.importKey("raw", raw, "AES-GCM", false, ["encrypt"]);
   const iv = crypto.getRandomValues(new Uint8Array(12));
   const data = await crypto.subtle.encrypt(
     { name: "AES-GCM", iv },
@@ -80,17 +80,13 @@ export async function encryptText(secret: string, plain: string): Promise<string
 export async function decryptText(secret: string, payload: string): Promise<string> {
   const [version, iv, data] = payload.split(".");
   if (version !== "v1" || !iv || !data) throw new Error("Unsupported encrypted value");
-  const key = await crypto.subtle.importKey(
-    "raw",
-    fromBase64Url(secret.trim()) as BufferSource,
-    "AES-GCM",
-    false,
-    ["decrypt"],
-  );
+  const key = await crypto.subtle.importKey("raw", fromBase64Url(secret.trim()), "AES-GCM", false, [
+    "decrypt",
+  ]);
   const plain = await crypto.subtle.decrypt(
-    { name: "AES-GCM", iv: fromBase64Url(iv) as BufferSource },
+    { name: "AES-GCM", iv: fromBase64Url(iv) },
     key,
-    fromBase64Url(data) as BufferSource,
+    fromBase64Url(data),
   );
   return new TextDecoder().decode(plain);
 }

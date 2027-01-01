@@ -1,11 +1,13 @@
-import { createApi, FALLTHROUGH_HEADER } from "./app";
+import type { ExecutionContext } from "hono";
+
+import { createApi } from "./app";
 import { handleConsoleRequest } from "./console";
+import { FALLTHROUGH_HEADER } from "./helpers/fallthrough-header";
 import { classifyHost, hostnameOf } from "./helpers/hosts";
 import { handleSiteRequest } from "./serve/site";
 import type { Bindings } from "./types";
 
 const api = createApi();
-type Ctx = Pick<ExecutionContext, "waitUntil" | "passThroughOnException">;
 
 /** API paths on the apex and the app host. */
 export const API_PREFIXES = [
@@ -40,10 +42,9 @@ function appPrefixNotFound(request: globalThis.Request): Response {
 /** The response for a request this app owns, or null to let Void answer (the docs pages, else the docs 404 page). */
 export async function handleRequest(
   request: globalThis.Request,
-  env: unknown,
-  ctx: Ctx,
+  e: Bindings,
+  ctx: ExecutionContext,
 ): Promise<Response | null> {
-  const e = env as Bindings;
   const url = new URL(request.url);
   const host = classifyHost(hostnameOf(request), e);
 
@@ -61,12 +62,10 @@ export async function handleRequest(
     (p) => url.pathname === p.replace(/\/$/, "") || url.pathname.startsWith(p),
   );
   if ((host.kind === "apex" || host.kind === "app") && owned) {
+    // Two type packages declare clone(); this picks the Workers one.
+    const source: { clone: () => Request } = request;
     const hasBody = request.method !== "GET" && request.method !== "HEAD";
-    const res = await api.fetch(
-      (hasBody ? request.clone() : request) as unknown as Request,
-      e,
-      ctx as ExecutionContext,
-    );
+    const res = await api.fetch(hasBody ? source.clone() : request, e, ctx);
     return res.headers.has(FALLTHROUGH_HEADER) ? null : res;
   }
   // Every other host is a user host (<site>.<base domain> or a custom domain): the site server always answers.

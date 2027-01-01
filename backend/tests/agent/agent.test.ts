@@ -5,10 +5,10 @@ import { join } from "node:path";
 
 import { describe, expect, it } from "vitest";
 
-import { COMPOSITE_TOOLS } from "../../lib/agent/composite";
+import { COMPOSITE_TOOLS } from "../../lib/agent/composite/composite-tools";
 import { buildInstallScript } from "../../lib/agent/install";
 import { buildSkill } from "../../lib/agent/skill";
-import type { ApiRequest, ApiResult } from "../../lib/agent/tools";
+import type { ApiRequest, ApiResult } from "../../lib/agent/tool-types";
 import { listOperations } from "../../lib/helpers/list-operations";
 import { makeHarness } from "../support/helpers";
 

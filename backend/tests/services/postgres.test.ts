@@ -3,15 +3,12 @@ import { expect, it } from "vitest";
 import { createApi } from "../../lib/app";
 import { transaction, withDatabase } from "../../lib/helpers/db";
 import { createTestPool } from "../support/postgres";
+import { makeWorkerEnv } from "../support/worker-env";
 
 it("uses a request-local Hyperdrive connection for health and closes it", async () => {
   const api = createApi();
   const pool = await withDatabase(
-    {
-      BASE_DOMAIN: "example.test",
-      APP_URL: "https://app.example.test",
-      HYPERDRIVE: { connectionString: process.env.PG_TEST_URL },
-    },
+    makeWorkerEnv({ BASE_DOMAIN: "example.test", APP_URL: "https://app.example.test" }),
     async (bindings) => {
       const result = await api.request(
         "/api/health",

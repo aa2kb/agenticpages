@@ -30,7 +30,7 @@ const BUILT = {
   "/_console/assets/app-abc123.js": { body: "console.log(1)", type: "text/javascript" },
 };
 
-const ctx = { waitUntil: () => {}, passThroughOnException: () => {} };
+const ctx = { waitUntil: () => {}, passThroughOnException: () => {}, props: {} };
 
 function setup(
   extra: Partial<Bindings> = {},

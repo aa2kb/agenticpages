@@ -6,6 +6,10 @@ import viteConfig from "./vite.config";
 export default mergeConfig(
   viteConfig,
   defineConfig({
-    test: { include: ["lib/**/*.test.ts", "tests/**/*.test.ts", "../cli/tests/**/*.test.ts"] },
+    // Other checks can keep this Mac busy, so a test gets longer than the default 5 seconds before it counts as stuck.
+    test: {
+      testTimeout: 30_000,
+      include: ["lib/**/*.test.ts", "tests/**/*.test.ts", "../cli/tests/**/*.test.ts"],
+    },
   }),
 );

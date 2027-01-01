@@ -206,7 +206,7 @@ const commentsInbox = defineOp({
 
 type Viewer = { who: Identity; role: PageRole; teamIds: Set<string>; teamEmails: Set<string> };
 
-async function team(db: Db, ws: Workspace | null, site: Site) {
+async function team(db: Db, ws: Workspace | null, site: Pick<Site, "ownerId">) {
   const teamIds = new Set<string>([site.ownerId]);
   const teamEmails = new Set<string>();
   if (ws) {
@@ -527,7 +527,7 @@ export function registerComments(api: OpenAPIHono<AppEnv>) {
     const { teamIds, teamEmails } = await team(
       db,
       ws.workspace,
-      pages[0]?.site ?? ({ ownerId: user.id } as Site),
+      pages[0]?.site ?? { ownerId: user.id },
     );
     for (const p of pages) teamIds.add(p.site.ownerId);
     const who: Identity = {

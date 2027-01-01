@@ -2,7 +2,7 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 
 import type { AppEnv } from "../types";
 import { registerAdmin } from "./admin";
-import { registerAgent } from "./agent";
+import { registerAgent } from "./agent/register-agent";
 import { registerAnalytics } from "./analytics";
 import { registerComments } from "./comments";
 import { registerConnect } from "./connect";

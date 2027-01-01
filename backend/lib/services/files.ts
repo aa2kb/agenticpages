@@ -6,10 +6,12 @@ import type { Version } from "../../db/schema";
 import { rows as selectRows } from "../helpers/db";
 import type { Db } from "../helpers/db";
 import { HttpError, badRequest } from "../helpers/errors";
-import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
+import { sha256Hex } from "../helpers/hash";
 import { newId } from "../helpers/ids";
 import { contentTypeFor } from "../helpers/mime";
 import { isHiddenEntry, normalizePath } from "../helpers/paths";
+import { toPlainBytes } from "../helpers/to-plain-bytes";
+import type { PlainBytes } from "../helpers/to-plain-bytes";
 import type { Bindings } from "../types";
 import { blobKey } from "./sites";
 import { ensureDefaultPage, recalcTotals } from "./versions";
@@ -19,12 +21,15 @@ export const MAX_FILE_BYTES = 50 * 1024 * 1024;
 /** Memory in a Worker is 128 MB, so one request carries at most this much. Bigger sites upload file by file. */
 export const MAX_REQUEST_BYTES = 64 * 1024 * 1024;
 export const MAX_FILES_PER_VERSION = 5000;
-export const UPLOAD_URL_SECONDS = 3600;
 /** Bound memory used by each parameterized insert. */
 const ROWS_PER_INSERT = 12;
 const HASHES_PER_QUERY = 90;
 
-export type Incoming = { path: string; bytes: Uint8Array; contentType?: string | undefined };
+export type Incoming = {
+  path: string;
+  bytes: PlainBytes;
+  contentType?: string | undefined;
+};
 export type StoredFile = { path: string; size: number; contentType: string; hash: string };
 
 const tooLarge = (message: string, code: string) => new HttpError(413, code, message);
@@ -82,7 +87,10 @@ export function extractZip(zip: Uint8Array): { files: Incoming[]; skipped: strin
     if (error instanceof HttpError) throw error;
     throw badRequest("This zip file can't be read", "invalid_zip");
   }
-  let list = Object.entries(entries).map(([name, bytes]) => ({ path: normalizePath(name), bytes }));
+  let list = Object.entries(entries).map(([name, bytes]) => ({
+    path: normalizePath(name),
+    bytes: toPlainBytes(bytes),
+  }));
   const tops = new Set(list.map((f) => f.path.split("/")[0]));
   if (list.length > 0 && tops.size === 1 && list.every((f) => f.path.includes("/"))) {
     list = list.map((f) => ({ ...f, path: f.path.slice(f.path.indexOf("/") + 1) }));
@@ -262,26 +270,4 @@ export async function collectBlob(
 ): Promise<void> {
   const still = await knownBlobs(db, siteId, [hash]);
   if (!still.has(hash)) await env.SITES.delete(blobKey(siteId, hash));
-}
-
-type UploadClaim = { s: string; v: number; p: string; exp: number };
-
-export const signUploadToken = (secret: string, siteId: string, version: number, path: string) =>
-  signToken(secret, {
-    s: siteId,
-    v: version,
-    p: path,
-    exp: Date.now() + UPLOAD_URL_SECONDS * 1000,
-  } satisfies UploadClaim);
-
-/** True when the token was issued for exactly this site, version and path and has not expired. */
-export async function uploadTokenAllows(
-  secret: string,
-  token: string,
-  siteId: string,
-  version: number,
-  path: string,
-): Promise<boolean> {
-  const claim = await verifyToken<UploadClaim>(secret, token);
-  return claim?.s === siteId && claim.v === version && claim.p === path;
 }

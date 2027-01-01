@@ -10,7 +10,7 @@ type TestIoOptions = { home: string; serverFetch: typeof fetch };
 /** Sends every request to the Worker's entry point, in process. */
 export function createServerFetch(harness: ServeHarness): typeof fetch {
   return async (input, init) => {
-    const context = { passThroughOnException(): void {}, waitUntil(): void {} };
+    const context = { props: {}, passThroughOnException(): void {}, waitUntil(): void {} };
     const response = await handleRequest(new Request(input, init), harness.env, context);
     return response ?? new Response("not handled", { status: 404 });
   };

@@ -4,7 +4,7 @@ import { and, eq, isNull } from "drizzle-orm";
  * session cookie on the app host. Everything under /api needs a user unless it is listed as public.
  * Cookie requests that change data also need a same-origin proof (docs/decisions/auth-session.md).
  */
-import type { MiddlewareHandler } from "hono";
+import type { Context, MiddlewareHandler } from "hono";
 import { getCookie } from "hono/cookie";
 
 import { apiKeys, sessions, users } from "../../db/schema";
@@ -114,7 +114,7 @@ async function userFromSession(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Pro
 }
 
 /** Same-origin proof for cookie requests that change data: Origin (or Sec-Fetch-Site) plus a custom header. */
-export function assertSameOrigin(c: Parameters<MiddlewareHandler<AppEnv>>[0]) {
+export function assertSameOrigin(c: Context<AppEnv>) {
   const origin = c.req.header("origin");
   const appOrigin = new URL(c.env.APP_URL).origin;
   const fetchSite = c.req.header("sec-fetch-site");

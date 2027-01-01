@@ -510,7 +510,7 @@ describe("user-content domain proofs", () => {
     const calls: string[] = [];
     const real = h.rangeR2.get.bind(h.rangeR2);
     h.rangeR2.get = async (key: string, o?: R2GetOptions) => (calls.push(key), real(key, o));
-    const ctx = { waitUntil() {}, passThroughOnException() {} };
+    const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
     const { handleRequest } = await import("../../lib/handle");
     for (const host of ["agenticpages.test", "app.agenticpages.test"]) {
       for (const path of ["/", "/a.txt", "/index.html", "/__ap/file?token=x", "/__ap/gate/info"]) {

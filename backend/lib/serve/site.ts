@@ -18,6 +18,7 @@ import { isHiddenEntry } from "../helpers/paths";
 import { message, paused, retry, safeMethod } from "../helpers/read-only";
 import { readSitePath } from "../helpers/read-site-path";
 import { isReservedHost } from "../helpers/reserved";
+import { enterClaims, fileClaims } from "../helpers/token-claims";
 import { hasVerifiedCertificate } from "../services/domains";
 import { workspaceAddress, workspaceViewerUrl, labelProblem } from "../services/subdomains";
 import type { Bindings } from "../types";
@@ -27,6 +28,7 @@ import { FRAME_TAG, frameScript } from "./frame";
 import { handleGate } from "./gate";
 import { injectSnippets } from "./inject";
 import { collect, tracker } from "./measure";
+import { openEdgeCache } from "./open-edge-cache";
 import { readTracking } from "./read-tracking";
 import { sourceAccess } from "./source";
 import { errorPage, errorStatus, gatePage, presentationPage } from "./templates";
@@ -372,16 +374,6 @@ async function internal(
   return plain(env, "not_found");
 }
 
-type EnterClaims = {
-  inviteSession?: string;
-  challenge?: string;
-  t: "enter";
-  sid: string;
-  em: string;
-  ep: number;
-  exp: number;
-};
-
 /**
  * The page viewer's hand-off: the app checked who the reader is and that they may see this page, and signed a
  * two-minute token. Here it becomes this host's own viewer cookie, then the frame goes on to the page.
@@ -397,11 +389,10 @@ async function enter(
   const token = url.searchParams.get("t");
   const claims =
     env.TOKEN_ENCRYPTION_KEY && token
-      ? await verifyToken<EnterClaims>(env.TOKEN_ENCRYPTION_KEY, token)
+      ? await verifyToken(env.TOKEN_ENCRYPTION_KEY, token, enterClaims)
       : null;
   if (
     !claims ||
-    claims.t !== "enter" ||
     claims.sid !== site.id ||
     claims.ep !== site.viewerEpoch ||
     claims.exp < Date.now()
@@ -576,12 +567,9 @@ async function signedFile(
   const token = url.searchParams.get("token");
   const claims =
     env.TOKEN_ENCRYPTION_KEY && token
-      ? await verifyToken<{ t: string; sid: string; v: number; p: string; exp: number }>(
-          env.TOKEN_ENCRYPTION_KEY,
-          token,
-        )
+      ? await verifyToken(env.TOKEN_ENCRYPTION_KEY, token, fileClaims)
       : null;
-  if (!claims || claims.t !== "file" || claims.sid !== site.id) return plain(env, "forbidden");
+  if (!claims || claims.sid !== site.id) return plain(env, "forbidden");
   const [version] = await db
     .select()
     .from(versions)
@@ -600,9 +588,6 @@ async function signedFile(
 
 type FileOptions = { status?: number; path: string; attachment?: boolean; forcePrivate?: boolean };
 
-const cacheStore = () =>
-  (globalThis as unknown as { caches?: { default?: Cache } }).caches?.default;
-
 /** Bytes of a blob. The Cache API keeps small ones near the edge: blobs are named by their hash, so they never go stale. */
 async function blobBody(
   env: Bindings,
@@ -611,7 +596,7 @@ async function blobBody(
   file: FileRow,
 ): Promise<ReadableStream | null> {
   const key = `s/${site.id}/${file.hash}`;
-  const cache = cacheStore();
+  const cache = openEdgeCache();
   const cacheKey = `https://blobs.internal/${site.id}/${file.hash}`;
   if (cache) {
     const hit = await cache.match(cacheKey);

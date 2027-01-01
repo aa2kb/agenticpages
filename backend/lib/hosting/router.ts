@@ -43,6 +43,7 @@ function resolve(prefix: string, pathname: string) {
     throw error;
   }
 }
+const hasBody = (object: R2Object): object is R2ObjectBody => "body" in object;
 const fail = (status: number) =>
   new Response(null, {
     status,
@@ -80,7 +81,7 @@ export async function serve(request: Request, env: PublicEnv) {
       path.startsWith("assets/") &&
       obj.customMetadata?.immutable === "1" &&
       !/\.html?$/i.test(path);
-    return new Response(head ? null : (obj as R2ObjectBody).body, {
+    return new Response(hasBody(obj) ? obj.body : null, {
       headers: {
         "content-length": String(obj.size),
         "content-type": contentTypeFor(path),

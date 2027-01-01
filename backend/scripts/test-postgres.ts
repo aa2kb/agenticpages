@@ -67,26 +67,35 @@ try {
       CREATE TABLE unexpected (id integer);
     `);
     await assert.rejects(() => migrate(client, file));
-    assert.equal((await client.query("SELECT to_regnamespace('drizzle') AS ns")).rows[0]?.ns, null);
+    assert.equal(
+      (await client.query<{ ns: string | null }>("SELECT to_regnamespace('drizzle') AS ns")).rows[0]
+        ?.ns,
+      null,
+    );
     db.exec("DROP TABLE unexpected");
     db.close();
     assert.equal(await migrate(client, file), migrations.length);
     assert.equal(
-      (await client.query("SELECT created_at FROM users WHERE id='old'")).rows[0].created_at,
+      (await client.query<{ created_at: string }>("SELECT created_at FROM users WHERE id='old'"))
+        .rows[0]?.created_at,
       "1800000000000",
     );
     assert.equal(
-      (await client.query("SELECT nextval('analytics_weekly_id_seq') AS n")).rows[0].n,
+      (await client.query<{ n: string }>("SELECT nextval('analytics_weekly_id_seq') AS n")).rows[0]
+        ?.n,
       "701",
     );
     assert.deepEqual(
-      (await client.query("SELECT credential FROM frame_tickets")).rows[0].credential,
+      (await client.query<{ credential: unknown }>("SELECT credential FROM frame_tickets")).rows[0]
+        ?.credential,
       { a: 2, z: 1 },
     );
     await assert.rejects(() => migrate(client, file), /empty database/);
     assert.equal(await migrate(client), 0);
-    const { rows } = await client.query("SELECT count(*) FROM pg_tables WHERE schemaname='public'");
-    assert.equal(Number(rows[0].count), 34);
+    const { rows } = await client.query<{ count: string }>(
+      "SELECT count(*) FROM pg_tables WHERE schemaname='public'",
+    );
+    assert.equal(Number(rows[0]?.count), 34);
     const base = "postgresql://test:fixture@db.horizon.psdb.cloud:5432/";
     for (const target of ["dev", "prod"]) {
       const env = {
@@ -118,7 +127,8 @@ try {
     assert.throws(() => migrationConfig(custom.replace("5432", "6432"), "pages", true));
     console.log(
       "PostgreSQL",
-      (await client.query("SHOW server_version")).rows[0].server_version,
+      (await client.query<{ server_version: string }>("SHOW server_version")).rows[0]
+        ?.server_version,
       "34 tables, migrations and repeat run verified",
     );
   } finally {

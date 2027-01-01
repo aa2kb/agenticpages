@@ -21,6 +21,7 @@ import {
 import type { Folder, Site, User } from "../../db/schema";
 import { rows as selectRows } from "../helpers/db";
 import type { Db } from "../helpers/db";
+import { distinct } from "../helpers/distinct";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
@@ -43,8 +44,10 @@ import {
   roleFor,
 } from "../services/permissions";
 import type { AccessCtx, PageRole } from "../services/permissions";
+import { requireVisibleRole } from "../services/require-visible-role";
 import { requirePage, siteHost } from "../services/sites";
 import { AccessLevelSchema, PageKindSchema, viewerUrl } from "../services/siteviews";
+import { starredItems } from "../services/starred-items";
 import {
   visibleMember,
   displayName,
@@ -563,7 +566,7 @@ async function pageBatch(c: Context<AppEnv>, ws: WsAccess, rows: { site: Site; r
     db,
     rows.map((r) => r.site.ownerId),
   );
-  const folderIds = [...new Set(rows.map((r) => r.site.folderId).filter(Boolean))] as string[];
+  const folderIds = distinct(rows.map((r) => r.site.folderId));
   const fl =
     folderIds.length > 0
       ? await db
@@ -596,17 +599,7 @@ async function pageBatch(c: Context<AppEnv>, ws: WsAccess, rows: { site: Site; r
     .where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt)))
     .groupBy(comments.siteId);
   const counts = new Map(cc.map((r) => [r.id, r]));
-  const st = await db
-    .select({ id: stars.itemId })
-    .from(stars)
-    .where(
-      and(
-        eq(stars.userId, c.get("user").id),
-        eq(stars.itemType, "page"),
-        inArray(stars.itemId, ids),
-      ),
-    );
-  const starred = new Set(st.map((s) => s.id));
+  const starred = await starredItems(db, c.get("user").id, { ids, type: "page" });
   return rows.map(({ site: s, role }) => ({
     ...pageRow(c, s, role, starred.has(s.id), ws.workspace.workspaceSubdomain),
     folderId: s.folderId && folderName.has(s.folderId) ? s.folderId : null,
@@ -640,7 +633,7 @@ function pageRow(
     accessLevel: s.accessLevel,
     audienceRole: s.audienceRole,
     starred,
-    role: role as Exclude<PageRole, "none">,
+    role: requireVisibleRole(role),
     activeVersion: s.activeVersion,
     archivedAt: s.archivedAt?.toISOString() ?? null,
     createdAt: s.createdAt.toISOString(),
@@ -653,7 +646,7 @@ async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
   if (rows.length === 0) return [];
   // Pass the workspace’s drive IDs as a single parameter.
   const ids = values(rows.map((f) => f.id));
-  const [owners, mc, pc, st] = await Promise.all([
+  const [owners, mc, pc, starred] = await Promise.all([
     usersById(
       db,
       rows.map((f) => f.ownerId),
@@ -676,20 +669,10 @@ async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
         ),
       )
       .groupBy(sites.folderId),
-    db
-      .select({ id: stars.itemId })
-      .from(stars)
-      .where(
-        and(
-          eq(stars.userId, c.get("user").id),
-          eq(stars.itemType, "folder"),
-          sql`${stars.itemId} in ${ids}`,
-        ),
-      ),
+    starredItems(db, c.get("user").id, { ids: rows.map((f) => f.id), type: "folder" }),
   ]);
   const members = new Map(mc.map((r) => [r.id, r.n]));
   const pages = new Map(pc.map((r) => [r.id!, r.n]));
-  const starred = new Set(st.map((s) => s.id));
   return rows.map((f) => ({
     id: f.id,
     name: f.name,
@@ -697,7 +680,7 @@ async function folderItems(c: Context<AppEnv>, ctx: AccessCtx, rows: Folder[]) {
     parentId: f.parentId,
     ...folderFlags(f, roleOnFolder(ctx, f)),
     owner: person(owners.get(f.ownerId), f.ownerId),
-    role: roleOnFolder(ctx, f) as Exclude<PageRole, "none">,
+    role: requireVisibleRole(roleOnFolder(ctx, f)),
     memberCount: members.get(f.id) ?? 0,
     pageCount: pages.get(f.id) ?? 0,
     starred: starred.has(f.id),

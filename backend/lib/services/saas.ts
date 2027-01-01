@@ -9,8 +9,11 @@ import { randomId } from "../helpers/ids";
  *   one step per check, so the whole flow can be tried and tested.
  * - anything else (production): calls the Cloudflare API with `CF_SAAS_TOKEN` on the zone `CF_ZONE_ID`.
  */
+import { isRecord } from "../helpers/is-record";
 import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
+import { customHostnameAnswer } from "./custom-hostname";
+import type { CustomHostname } from "./custom-hostname";
 
 export type DnsRecord = { type: "CNAME" | "TXT"; name: string; value: string };
 
@@ -80,19 +83,7 @@ function simulated(): SaasClient {
   };
 }
 
-type CfHostname = {
-  id: string;
-  status?: string;
-  ssl?: {
-    status?: string;
-    validation_records?: { txt_name?: string; txt_value?: string }[];
-    validation_errors?: { message?: string }[];
-  };
-  ownership_verification?: { type?: string; name?: string; value?: string };
-  verification_errors?: string[];
-};
-
-function fromCloudflare(h: CfHostname): SaasState {
+function fromCloudflare(h: CustomHostname): SaasState {
   const records: DnsRecord[] = [];
   const own = h.ownership_verification;
   if (own?.name && own.value) records.push({ type: "TXT", name: own.name, value: own.value });
@@ -129,7 +120,7 @@ function real(env: Bindings, doFetch: Fetch): SaasClient {
   async function call(
     path: string,
     init: RequestInit & { allowMissing?: boolean } = {},
-  ): Promise<CfHostname | null> {
+  ): Promise<CustomHostname | null> {
     let res: Response;
     try {
       res = await doFetch(`${base}${path}`, {
@@ -140,11 +131,7 @@ function real(env: Bindings, doFetch: Fetch): SaasClient {
       throw saasError("Could not reach Cloudflare. Try again in a minute.");
     }
     if (res.status === 404 && init.allowMissing) return null;
-    const body = (await readJson(res)) as {
-      success?: boolean;
-      result?: CfHostname;
-      errors?: { message?: string }[];
-    } | null;
+    const { data: body } = customHostnameAnswer.safeParse(await readJson(res));
     if (!res.ok || !body || body.success === false) {
       throw saasError(
         `Cloudflare refused the request: ${body?.errors?.[0]?.message ?? `HTTP ${res.status}`}`,
@@ -203,6 +190,6 @@ export async function dnsRecordExists(
   }
   if (res.status === 401 || res.status === 403) return false;
   if (!res.ok) throw saasError("Could not check the name with Cloudflare. Try again in a minute.");
-  const body = (await readJson(res)) as { result?: unknown[] } | null;
-  return (body?.result?.length ?? 0) > 0;
+  const body = await readJson(res);
+  return isRecord(body) && Array.isArray(body.result) && body.result.length > 0;
 }

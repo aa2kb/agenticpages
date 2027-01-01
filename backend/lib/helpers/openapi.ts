@@ -66,18 +66,18 @@ export type OpSpec<R extends RouteConfig> = R & {
 export function defineOp<R extends RouteConfig>(
   spec: OpSpec<R>,
 ): Omit<R, "operationId"> & { operationId: string } {
-  const { access, cli, cliExample, noCli, ...config } = spec;
+  const { access, cli, cliExample, noCli } = spec;
   if (!cli && !noCli) {
     throw new Error(`Operation ${spec.operationId} needs a CLI command or a noCli reason`);
   }
-  const responses = { ...config.responses } as Record<string, unknown>;
+  const responses: RouteConfig["responses"] = { ...spec.responses };
   if (access !== "public") {
     responses["401"] ??= errorResponse("Not signed in");
     responses["403"] ??= errorResponse("Not allowed");
     responses["404"] ??= errorResponse("Not found");
   }
   responses["400"] ??= errorResponse("Invalid request");
-  if (config.request?.body) responses["413"] ??= errorResponse("Request body too large");
+  if (spec.request?.body) responses["413"] ??= errorResponse("Request body too large");
   responses["429"] ??= errorResponse("Too many requests");
   const security =
     access === "public"
@@ -87,7 +87,12 @@ export function defineOp<R extends RouteConfig>(
         : [{ apiKey: [] }, { session: [] }];
   const sample = cliExample ?? (cli ? `agenticpages ${cli}` : null);
   return createRoute({
-    ...config,
+    ...spec,
+    // Ours, not OpenAPI's: they go out as the "x-" fields below.
+    access: undefined,
+    cli: undefined,
+    cliExample: undefined,
+    noCli: undefined,
     responses,
     security,
     "x-access": access,
@@ -102,7 +107,7 @@ export function defineOp<R extends RouteConfig>(
       summary: spec.summary ?? "",
     } satisfies OperationInfo,
     "x-codeSamples": sample ? [{ lang: "Shell", label: "agenticpages CLI", source: sample }] : [],
-  } as unknown as R) as never;
+  });
 }
 
 /** `{ id }` style params. */

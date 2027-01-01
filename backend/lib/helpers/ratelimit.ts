@@ -3,6 +3,7 @@ import type { Context } from "hono";
 
 import { rateLimits } from "../../db/schema";
 import { paused } from "../helpers/read-only";
+import type { AppEnv } from "../types";
 import type { Db } from "./db";
 import { HttpError } from "./errors";
 
@@ -59,14 +60,14 @@ export async function rateLimit(
 
 /** `rateLimit` that also puts the `X-RateLimit-*` headers on the response. */
 export async function limitRequest(
-  c: Context,
+  c: Context<AppEnv>,
   key: string,
   limit: number,
   windowMs: number,
   message?: string,
 ): Promise<RateInfo> {
   if (paused(c.env)) return { limit, remaining: limit, resetAt: Date.now() + windowMs };
-  const info = await rateLimit(c.get("db") as Db, key, limit, windowMs, message);
+  const info = await rateLimit(c.get("db"), key, limit, windowMs, message);
   for (const [k, v] of Object.entries(rateHeaders(info))) c.header(k, v);
   return info;
 }

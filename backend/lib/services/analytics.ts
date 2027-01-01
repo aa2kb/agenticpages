@@ -11,6 +11,8 @@ import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
+import { readVisitorDays } from "./read-visitor-days";
+import type { VisitorDay } from "./read-visitor-days";
 
 type Fetch = typeof fetch;
 export const AE_DATASET = "agenticpages_hits";
@@ -27,13 +29,6 @@ export function weekStartOf(time: number | Date): string {
     .slice(0, 10);
 }
 
-export type VisitorDay = {
-  siteId: string;
-  day: string;
-  visitor: string;
-  views: number;
-  seconds: number;
-};
 export type WeekRollup = {
   siteId: string;
   weekStart: string;
@@ -52,7 +47,7 @@ export function rollupWeeks(rows: VisitorDay[]): WeekRollup[] {
     (groups.get(key) ?? groups.set(key, []).get(key)!).push(r);
   }
   return [...groups].map(([key, list]) => {
-    const [siteId, weekStart] = key.split("|") as [string, string];
+    const [siteId = "", weekStart = ""] = key.split("|");
     const sessions = list.length;
     const bounces = list.filter((r) => r.views <= 1).length;
     const seconds = list.reduce((sum, r) => sum + r.seconds, 0);
@@ -88,19 +83,11 @@ async function queryVisitorDays(env: Bindings, since: Date, doFetch: Fetch): Pro
   if (!res.ok) {
     throw new HttpError(502, "analytics_error", `Cloudflare analytics answered HTTP ${res.status}`);
   }
-  const body = (await readJson(res)) as { data?: Record<string, unknown>[] } | null;
-  if (!body || !Array.isArray(body.data)) {
+  const visits = readVisitorDays(await readJson(res));
+  if (!visits) {
     throw new HttpError(502, "analytics_error", "Cloudflare analytics sent an unexpected answer");
   }
-  return body.data
-    .map((r) => ({
-      siteId: String(r.site_id ?? ""),
-      day: String(r.day ?? ""),
-      visitor: String(r.visitor ?? ""),
-      views: Number(r.views ?? 0),
-      seconds: Math.max(0, Number(r.seconds ?? 0)),
-    }))
-    .filter((r) => r.siteId && /^\d{4}-\d{2}-\d{2}$/.test(r.day) && Number.isFinite(r.views));
+  return visits;
 }
 
 export type SyncResult = { processed: number; updated: number; weeks: number };

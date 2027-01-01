@@ -1,12 +1,10 @@
 import { describe, expect, it } from "vitest";
 
-import { createTestPool } from "../../tests/support/postgres";
+import { makeWorkerEnv } from "../../tests/support/worker-env";
 import { withDatabase } from "./db";
+import type { WorkerEnv } from "./db";
 
-const readOnlyEnv = (): unknown => ({
-  AP_READ_ONLY: "1",
-  HYPERDRIVE: { connectionString: createTestPool().options.connectionString },
-});
+const readOnlyEnv = (): WorkerEnv => makeWorkerEnv({ AP_READ_ONLY: "1" });
 
 describe("withDatabase during read-only mode", () => {
   it("gives the rows of a query", async () => {

@@ -34,7 +34,7 @@ export async function directoryActivity(
         clicks: measured ? 0 : null,
         clickedViews: measured ? 0 : null,
         comments: 0,
-        daily: Array(30).fill(0),
+        daily: Array.from({ length: 30 }, () => 0),
       });
     }
     const slots = batch.map(() => "?").join(",");

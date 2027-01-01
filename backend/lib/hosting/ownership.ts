@@ -43,10 +43,9 @@ export async function prove(env: Bindings, d: Domain, send: typeof fetch = fetch
     [Date.now(), d.id, d.hostname],
   );
   if (saved.rowCount) return true;
-  return Boolean(
-    await env.DB.query(
-      "SELECT 1 FROM hostname_proofs h JOIN sites s ON h.workspace_id=s.workspace_id WHERE s.id=$1 AND h.domain_id=$2 AND h.hostname=$3",
-      [d.siteId, d.id, d.hostname],
-    ).then((r) => r.rows[0]),
+  const known = await env.DB.query(
+    "SELECT 1 FROM hostname_proofs h JOIN sites s ON h.workspace_id=s.workspace_id WHERE s.id=$1 AND h.domain_id=$2 AND h.hostname=$3",
+    [d.siteId, d.id, d.hostname],
   );
+  return known.rows.length > 0;
 }

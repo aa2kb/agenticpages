@@ -12,19 +12,12 @@ import { atLeast, pageRole } from "../services/permissions";
 import { workspaceViewerUrl } from "../services/subdomains";
 import type { Bindings } from "../types";
 import { readCookie, validInviteSession } from "./access";
+import { frameGrant, pausedHandoff } from "./frame-grant";
+import type { FrameGrant, PausedHandoff } from "./frame-grant";
 
 const cookieName = "__Host-ap_frame";
 const lifetime = 1800;
 type Credential = (typeof frameTickets.$inferSelect)["credential"];
-type Grant = {
-  credential: Credential;
-  t: "frame";
-  sid: string;
-  ep: number;
-  parent: string;
-  email: string | null;
-  exp: number;
-};
 
 function cleanPath(target: string) {
   if (
@@ -74,15 +67,13 @@ async function mayRead(db: Db, site: Site, email: string | null, credential: Cre
 // Bind the short-lived encrypted handoff to this client and recheck the underlying grant on every read.
 const clientTag = (r: Request) =>
   sha256Hex(JSON.stringify([r.headers.get("cf-connecting-ip"), r.headers.get("user-agent")]));
-type Handoff = Omit<Grant, "t"> & { t: "paused-frame"; target: string; client: string };
 
 async function pausedEntry(key: string, request: Request, ticket: string, site: Site) {
   try {
     if (!/^[A-Za-z0-9_-]+$/.test(ticket)) return null;
     const envelope = new TextDecoder().decode(fromBase64Url(ticket));
-    const row = JSON.parse(await decryptText(key, envelope)) as Handoff;
+    const row = pausedHandoff.parse(JSON.parse(await decryptText(key, envelope)));
     const valid =
-      row.t === "paused-frame" &&
       row.sid === site.id &&
       row.ep === site.viewerEpoch &&
       row.exp > Date.now() &&
@@ -109,7 +100,7 @@ export async function frameEntry(
   if (!env.TOKEN_ENCRYPTION_KEY || !(await mayRead(db, site, email, credential))) return null;
   if (paused(env)) {
     if (!request) return null;
-    const data: Handoff = {
+    const data: PausedHandoff = {
       t: "paused-frame",
       sid: site.id,
       ep: site.viewerEpoch,
@@ -201,7 +192,7 @@ export async function sourceAccess(
         credential: row.credential,
         email: row.email,
         exp: Date.now() + lifetime * 1000,
-      } satisfies Grant),
+      } satisfies FrameGrant),
     );
     return new Response(null, {
       status: 303,
@@ -234,16 +225,14 @@ export async function sourceAccess(
   }
   const value = readCookie(request, cookieName);
   if (!value) return null;
-  let grant: Grant;
+  let grant: FrameGrant;
   try {
-    grant = JSON.parse(await decryptText(key, value));
+    grant = frameGrant.parse(JSON.parse(await decryptText(key, value)));
   } catch (error) {
     return logUnlessMalformed("page_frame.read_cookie")(error);
   }
   if (
-    !grant ||
     !(grant.exp > Date.now()) ||
-    grant.t !== "frame" ||
     grant.sid !== site.id ||
     grant.ep !== site.viewerEpoch ||
     grant.parent !== parent ||

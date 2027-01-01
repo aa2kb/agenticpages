@@ -15,7 +15,7 @@ import {
   siteShares,
   sites,
 } from "../db/schema";
-import { createApi, MAX_JSON_BODY_BYTES } from "../lib/app";
+import { createApi } from "../lib/app";
 import { sha256Hex } from "../lib/helpers/hash";
 import { listOperations } from "../lib/helpers/list-operations";
 import { MAX_PATH_DEPTH, normalizePath } from "../lib/helpers/paths";
@@ -186,7 +186,7 @@ describe("error contract", () => {
   it("gives 413 payload_too_large above the body cap, by header or by stream", async () => {
     const h = makeHarness();
     const { key } = await h.user();
-    const big = JSON.stringify({ name: "x".repeat(MAX_JSON_BODY_BYTES) });
+    const big = JSON.stringify({ name: "x".repeat(5 * 1024 * 1024) });
     expectError(
       await h.call("POST", "/api/sites", {
         key,

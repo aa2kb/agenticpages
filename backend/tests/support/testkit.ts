@@ -34,7 +34,7 @@ export type ServeHarness = ReturnType<typeof makeServeHarness>;
 export type SeedOptions = {
   subdomain?: string;
   access?: "public" | "gated" | "private";
-  files?: Record<string, string | Uint8Array>;
+  files?: Record<string, string | Uint8Array<ArrayBuffer>>;
   defaultPage?: string | null;
   ownerEmail?: string;
   noVersion?: boolean;
@@ -147,6 +147,7 @@ export async function fetchHost(
   const ctx = {
     waitUntil: (p: Promise<unknown>) => void waits.push(p),
     passThroughOnException() {},
+    props: {},
   };
   const res = await handleRequest(
     new Request(`${https ? "https" : "http"}://${host}${path}`, rest),

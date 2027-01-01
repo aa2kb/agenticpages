@@ -3,43 +3,28 @@
  * OpenAPI document. Conventions: docs/features/api-conventions.md.
  */
 import { OpenAPIHono } from "@hono/zod-openapi";
-import { bodyLimit } from "hono/body-limit";
-import { cors } from "hono/cors";
+import type { Context } from "hono";
 
 import { apiError } from "./helpers/api-error";
-import { createDb } from "./helpers/db";
 import { errorResponse } from "./helpers/error-response";
-import { HttpError } from "./helpers/errors";
-import { randomId } from "./helpers/ids";
+import { FALLTHROUGH_HEADER } from "./helpers/fallthrough-header";
 import { listAllowedMethods } from "./helpers/list-allowed-methods";
 import { listOperations } from "./helpers/list-operations";
 import { logFailure } from "./helpers/log-failure";
 import { defineOp, jsonResponse, z } from "./helpers/openapi";
-import { enrichOpenApi } from "./helpers/openapi-doc";
 import { GLOBAL_LIMIT_PER_MINUTE, limitRequest } from "./helpers/ratelimit";
-import { readJson } from "./helpers/read-json";
 import { maintenance, paused, safeMethod } from "./helpers/read-only";
-import { traceStore } from "./helpers/trace-store";
+import { apiCors } from "./middleware/api-cors";
 import { authenticate, requireUser } from "./middleware/auth";
-import { IDEMPOTENCY_HEADER, REPLAYED_HEADER, idempotency } from "./middleware/idempotency";
+import { idempotency } from "./middleware/idempotency";
+import { limitJsonBody } from "./middleware/limit-json-body";
+import { traceRequest } from "./middleware/trace-request";
+import { completeDocument } from "./openapi/complete-document";
 import { registerRoutes } from "./routes";
 import type { AppEnv } from "./types";
 
-/** Header on the "not mine" 404: Void serves the request itself (middleware/01.hosts.ts). */
-export const FALLTHROUGH_HEADER = "x-ap-fallthrough";
-export const REQUEST_ID_HEADER = "x-request-id";
 /** The API's version (OpenAPI `info.version`). Breaking changes get a new major version and a new path. */
 export const API_VERSION = "1.0.0";
-/** Largest JSON body. File bytes go through the upload and file endpoints, which have their own limits. */
-export const MAX_JSON_BODY_BYTES = 5 * 1024 * 1024;
-
-const VALID_REQUEST_ID = /^[A-Za-z0-9._:-]{8,128}$/;
-const UPLOAD_PATHS = [
-  /^\/api\/sites\/[^/]+\/versions\/[^/]+\/upload$/,
-  /^\/api\/sites\/[^/]+\/versions\/[^/]+\/files\/.+$/,
-];
-/** Tells the landing page whether this browser has a console session (lib/routes/session.ts). */
-export const SESSION_STATUS_PATH = "/api/session/status";
 
 const healthOp = defineOp({
   method: "get",
@@ -95,80 +80,13 @@ export function createApi() {
     },
   });
 
-  // Request id, database, and the shared response headers. Error bodies get `error.requestId`.
-  api.use("*", async (c, next) => {
-    const started = performance.now();
-    const given = c.req.header(REQUEST_ID_HEADER);
-    c.set("requestId", given && VALID_REQUEST_ID.test(given) ? given : `req_${randomId(20)}`);
-    c.set("db", createDb(c.env.DB));
-    await traceStore.run(c.get("requestId"), next);
-    c.header("X-Content-Type-Options", "nosniff");
-    if (!c.req.path.startsWith("/api/") || c.res.headers.has(FALLTHROUGH_HEADER)) return;
-    c.header(REQUEST_ID_HEADER, c.get("requestId"));
-    c.header("Server-Timing", `api;dur=${(performance.now() - started).toFixed(1)}`);
-    if (c.res.status >= 400 && c.res.headers.get("content-type")?.includes("application/json")) {
-      const body = (await readJson(c.res.clone())) as { error?: Record<string, unknown> } | null;
-      if (body?.error && typeof body.error === "object" && !body.error.requestId) {
-        body.error.requestId = c.get("requestId");
-        const headers = new Headers(c.res.headers);
-        headers.delete("content-length");
-        const status = c.res.status;
-        c.res = undefined;
-        c.res = new Response(JSON.stringify(body), { status, headers });
-      }
-    }
-  });
-  // Keys work from any origin; cookies never do (no credentials), so a page elsewhere can't ride a console session.
-  // One exception: the landing page (PUBLIC_URL, exact origin) may read GET /api/session/status with credentials,
-  // which only says signed in or not (docs/decisions/auth-session.md).
-  const statusCors = cors({
-    origin: (origin, c) =>
-      origin === new URL((c.env as AppEnv["Bindings"]).PUBLIC_URL).origin ? origin : null,
-    credentials: true,
-    allowMethods: ["GET"],
-    maxAge: 600,
-  });
-  const anyOriginCors = cors({
-    origin: "*",
-    allowHeaders: [
-      "authorization",
-      "x-api-key",
-      "content-type",
-      REQUEST_ID_HEADER,
-      IDEMPOTENCY_HEADER.toLowerCase(),
-    ],
-    allowMethods: ["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-    exposeHeaders: [
-      REQUEST_ID_HEADER,
-      "retry-after",
-      "x-ratelimit-limit",
-      "x-ratelimit-remaining",
-      "x-ratelimit-reset",
-      REPLAYED_HEADER.toLowerCase(),
-    ],
-    maxAge: 86_400,
-  });
-  api.use("/api/*", (c, next) =>
-    c.req.path === SESSION_STATUS_PATH ? statusCors(c, next) : anyOriginCors(c, next),
-  );
+  api.use("*", traceRequest);
+  api.use("/api/*", apiCors);
   api.use("/api/*", async (c, next) => {
     if (paused(c.env) && !safeMethod(c.req.method)) throw maintenance();
     await next();
   });
-  // One cap for every JSON body (the upload endpoints read and limit their own bodies).
-  const limitBody = bodyLimit({
-    maxSize: MAX_JSON_BODY_BYTES,
-    onError: () => {
-      throw new HttpError(
-        413,
-        "payload_too_large",
-        `The request body is larger than ${MAX_JSON_BODY_BYTES / 1024 / 1024} MB`,
-      );
-    },
-  });
-  api.use("/api/*", (c, next) =>
-    UPLOAD_PATHS.some((re) => re.test(c.req.path)) ? next() : limitBody(c, next),
-  );
+  api.use("/api/*", limitJsonBody);
   // Unknown endpoints answer 404 (and known paths with the wrong method 405) before any key check, so callers learn
   // that a path does not exist rather than being told to sign in. The OpenAPI document is public anyway.
   api.use("/api/*", async (c, next) => {
@@ -190,7 +108,7 @@ export function createApi() {
   api.use("/api/*", authenticate);
   api.use("/api/*", requireUser);
   // A generous limit per API key or console session, across every endpoint.
-  api.use("/api/*", async (c, next) => {
+  api.use("/api/*", async (c: Context<AppEnv>, next) => {
     const user = c.get("user");
     if (user && c.req.method !== "OPTIONS") {
       const who = c.get("apiKey") ? `k:${c.get("apiKey")!.id}` : `u:${user.id}`;
@@ -248,7 +166,7 @@ export function createApi() {
       servers: [{ url: base, description: "Production" }],
       externalDocs: { url: `${base}/docs`, description: "Guides and the CLI reference" },
     });
-    return c.json(enrichOpenApi(doc as unknown as Record<string, any>, base));
+    return c.json(completeDocument(doc, base));
   });
   api.openAPIRegistry.registerComponent("securitySchemes", "apiKey", {
     type: "http",

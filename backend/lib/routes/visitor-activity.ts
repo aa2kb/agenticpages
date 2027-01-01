@@ -4,6 +4,7 @@ import { parameters } from "../helpers/db";
 import { badRequest, HttpError, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
 import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
+import { timelineCursor } from "../helpers/token-claims";
 import { requirePage } from "../services/sites";
 import { requireWsAdmin, wsParam } from "../services/workspaces";
 import type { AppEnv } from "../types";
@@ -142,19 +143,17 @@ async function requireVisitor(
   workspace: string,
   visitor: string,
 ) {
-  const row = await db
-    .query(
-      parameters(`WITH chosen AS (${scope.sql})
+  const found = await db.query(
+    parameters(`WITH chosen AS (${scope.sql})
     SELECT 1 FROM chosen s WHERE NOT EXISTS (
       SELECT 1 FROM workspace_members WHERE workspace_id=? AND lower(email)=?)
     AND (EXISTS (SELECT 1 FROM site_shares WHERE site_id=s.id AND email=?)
       OR EXISTS (SELECT 1 FROM page_visits WHERE site_id=s.id AND email=?)
       OR EXISTS (SELECT 1 FROM comments WHERE site_id=s.id AND lower(author_email)=? AND deleted_at IS NULL AND internal=0))
     LIMIT 1`),
-      [...scope.args, workspace, visitor, visitor, visitor, visitor],
-    )
-    .then((r) => r.rows[0]);
-  if (!row) throw notFound("No such visitor");
+    [...scope.args, workspace, visitor, visitor, visitor, visitor],
+  );
+  if (found.rows.length === 0) throw notFound("No such visitor");
 }
 
 type DeviceResult = z.infer<typeof deviceResult>;
@@ -212,7 +211,6 @@ async function breakdown(
   };
 }
 
-type Cursor = { t: string; scope: string; asOf: number; at: number; id: string; exp: number };
 type Event = z.infer<typeof event>;
 
 // Prefixes give events a deterministic order even if two actions have the same millisecond.
@@ -225,7 +223,7 @@ async function history(
   from: number,
   at: number,
   limit: number,
-  resume: Cursor | null,
+  resume: z.infer<typeof timelineCursor> | null,
 ) {
   // Drive message lookups from the visitor’s few shares. Reuse this set across the three mail stages.
   const query = `WITH chosen AS (${scope.sql}),
@@ -332,7 +330,7 @@ export function registerVisitorActivity(api: OpenAPIHono<AppEnv>) {
     const secret = c.env.TOKEN_ENCRYPTION_KEY;
     if (!secret) throw new HttpError(503, "not_configured", "Timeline unavailable");
     const scope = await sha256Hex(JSON.stringify([w.id, actor, visitor, q]));
-    const resume = cursor ? await verifyToken<Cursor>(secret, cursor) : null;
+    const resume = cursor ? await verifyToken(secret, cursor, timelineCursor) : null;
     if (cursor && (!resume || resume.t !== "visitor-timeline" || resume.scope !== scope)) {
       throw badRequest("Expired or mismatched timeline cursor");
     }

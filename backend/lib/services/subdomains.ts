@@ -4,6 +4,7 @@ import { sites, workspaces } from "../../db/schema";
 import type { Site, Workspace } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, HttpError, notFound } from "../helpers/errors";
+import { isUniqueViolation } from "../helpers/is-unique-violation";
 import { reservedExtra, routingProblem, siteNameProblem } from "../helpers/reserved";
 import type { Bindings } from "../types";
 
@@ -93,9 +94,9 @@ export async function updateAddress<T extends Site | Workspace>(
       })
       .where(guard)
       .returning();
-    if (row) return row as T;
+    if (row) return { ...current, ...row };
   } catch (error) {
-    if (/UNIQUE constraint/i.test(`${error}${(error as Error)?.cause ?? ""}`)) {
+    if (isUniqueViolation(error)) {
       throw conflict("That subdomain is already in use", "name_taken");
     }
     throw error;

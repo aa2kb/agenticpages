@@ -31,9 +31,11 @@ import {
 } from "../../db/schema";
 import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
+import { distinct } from "../helpers/distinct";
 import { badRequest, HttpError, notFound } from "../helpers/errors";
 import { decryptText, encryptText } from "../helpers/hash";
 import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
+import { readersCursor } from "../services/readers-cursor";
 import { requirePage } from "../services/sites";
 import { viewerUrl } from "../services/siteviews";
 import { visibleMember, displayName, requireWsAdmin, wsParam } from "../services/workspaces";
@@ -436,9 +438,7 @@ async function visitorRows(
       names.set(u.email.toLowerCase(), displayName(u) ?? names.get(u.email.toLowerCase()) ?? null);
     }
   }
-  const inviterIds = [
-    ...new Set([...acc.values()].map((a) => a.invitedBy).filter(Boolean)),
-  ] as string[];
+  const inviterIds = distinct([...acc.values()].map((a) => a.invitedBy));
   const inviters = new Map<string, string>();
   for (let i = 0; i < inviterIds.length; i += 90) {
     for (const u of await db
@@ -745,13 +745,12 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
       const secret = c.env.TOKEN_ENCRYPTION_KEY;
       if (!secret) throw new HttpError(503, "not_configured", "Reader pagination unavailable");
       const limit = q.limit ?? 25;
-      const scope = { t: "site-readers", site: site.id, editor: c.get("user").id };
+      const scope = { t: "site-readers" as const, site: site.id, editor: c.get("user").id };
       let resume: ReaderPosition | undefined;
       if (q.cursor) {
         try {
-          const data = JSON.parse(await decryptText(secret, q.cursor));
+          const data = readersCursor.parse(JSON.parse(await decryptText(secret, q.cursor)));
           if (
-            data.t !== scope.t ||
             data.site !== scope.site ||
             data.editor !== scope.editor ||
             data.expires <= Date.now()
@@ -775,7 +774,7 @@ export function registerInsights(api: OpenAPIHono<AppEnv>) {
                 lastAt: last.lastAt,
                 email: last.email,
                 expires: Date.now() + 900_000,
-              }),
+              } satisfies z.infer<typeof readersCursor>),
             )
           : null;
       return c.json({ days, readers: recent.slice(0, limit), nextCursor }, 200);

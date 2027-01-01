@@ -2,16 +2,16 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import type { Context } from "hono";
 
 import { readExecutionContext } from "../helpers/read-execution-context";
+import type { OpenApiDocument } from "../openapi/open-api-types";
 import type { AppEnv } from "../types";
-import { COMPOSITE_TOOLS } from "./composite";
-import type { buildLlmsFull } from "./llms";
-import { toolsFromOpenApi } from "./tools";
-import type { Tool } from "./tools";
+import { COMPOSITE_TOOLS } from "./composite/composite-tools";
+import type { Tool } from "./tool-types";
+import { toolsFromOpenApi } from "./tools-from-open-api";
 
-type OpenApiDocument = Parameters<typeof toolsFromOpenApi>[0] & Parameters<typeof buildLlmsFull>[1];
 type Catalog = { readonly doc: OpenApiDocument; readonly tools: Tool[] };
 type Api = OpenAPIHono<AppEnv>;
-type CatalogReader = (c: Context<AppEnv>) => Promise<Catalog>;
+/** Gives the API document and the MCP tools. */
+export type CatalogReader = (c: Context<AppEnv>) => Promise<Catalog>;
 
 async function loadCatalog(api: Api, c: Context<AppEnv>): Promise<Catalog> {
   const request = new Request(new URL("/api/openapi.json", c.env.APP_URL));

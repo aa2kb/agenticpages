@@ -189,7 +189,7 @@ export async function collect(
       !(await env.DB.query(
         "SELECT 1 FROM files f JOIN versions v ON v.id=f.version_id WHERE f.id=$1 AND v.site_id=$2 AND v.version=$3",
         [event.file, site.id, event.version],
-      ).then((r) => r.rows[0]))
+      ).then((found) => found.rows.length > 0))
     ) {
       return end(400);
     }

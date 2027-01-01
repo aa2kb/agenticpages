@@ -7,6 +7,7 @@ import { HttpError, badRequest, notFound, unauthorized } from "../helpers/errors
 import { sha256Hex } from "../helpers/hash";
 import { defineOp, ErrorBody, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { MAX_PATH_LENGTH, normalizePath, isHiddenEntry } from "../helpers/paths";
+import { readBodyBytes } from "../helpers/read-body-bytes";
 import { OptionalPageQuery, PageMetaSchema, pageOf } from "../helpers/schemas";
 import {
   MAX_FILES_PER_REQUEST,
@@ -19,14 +20,14 @@ import {
   extractZip,
   knownBlobs,
   saveFiles,
-  signUploadToken,
   upsertRows,
-  uploadTokenAllows,
 } from "../services/files";
 import type { Incoming } from "../services/files";
+import { signUploadToken } from "../services/sign-upload-token";
 import { blobKey, requireSiteAccess } from "../services/sites";
 import { VersionSchema, versionView } from "../services/siteviews";
 import { transferFiles } from "../services/transfer";
+import { uploadTokenAllows } from "../services/upload-token-allows";
 import { getVersion, ensureDefaultPage, recalcTotals } from "../services/versions";
 import type { AppEnv } from "../types";
 
@@ -375,27 +376,6 @@ const versionNumber = (raw: string | undefined) => {
   return n;
 };
 
-/** Reads a request body with a hard size limit. */
-async function readBody(req: Request, limit: number, code: string): Promise<Uint8Array> {
-  const declared = Number(req.headers.get("content-length") ?? 0);
-  if (declared > limit) {
-    throw new HttpError(
-      413,
-      code,
-      `The upload is larger than ${Math.floor(limit / 1024 / 1024)} MB`,
-    );
-  }
-  const bytes = new Uint8Array(await req.arrayBuffer());
-  if (bytes.byteLength > limit) {
-    throw new HttpError(
-      413,
-      code,
-      `The upload is larger than ${Math.floor(limit / 1024 / 1024)} MB`,
-    );
-  }
-  return bytes;
-}
-
 export function registerFiles(api: OpenAPIHono<AppEnv>) {
   api.openapi(listFiles, async (c) => {
     const { id, version } = c.req.valid("param");
@@ -498,7 +478,7 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     const urls = await Promise.all(
       c.req.valid("json").files.map(async (f) => {
         const path = normalizePath(f.path);
-        const token = await signUploadToken(secret, site.id, version, path);
+        const token = await signUploadToken(secret, { path, siteId: site.id, version });
         const encoded = path.split("/").map(encodeURIComponent).join("/");
         return {
           path,
@@ -640,8 +620,8 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     if (c.get("user")) {
       site = await requireSiteAccess(c, siteId);
     } else {
-      const secret = c.env.TOKEN_ENCRYPTION_KEY;
-      if (!token || !secret || !(await uploadTokenAllows(secret, token, siteId, version, path))) {
+      const target = { path, siteId, version };
+      if (!(await uploadTokenAllows(c.env.TOKEN_ENCRYPTION_KEY, token, target))) {
         throw unauthorized("Send an API key or a valid upload link");
       }
       [site] = await db
@@ -655,7 +635,7 @@ export function registerFiles(api: OpenAPIHono<AppEnv>) {
     if (isHiddenEntry(path)) {
       throw badRequest("Hidden files (names starting with a dot) can't be uploaded");
     }
-    const bytes = await readBody(c.req.raw, MAX_FILE_BYTES, "file_too_large");
+    const bytes = await readBodyBytes(c.req.raw, MAX_FILE_BYTES, "file_too_large");
     const expected = c.req.header("x-content-sha256")?.toLowerCase();
     if (expected && expected !== (await sha256Hex(bytes))) {
       throw badRequest("The bytes received don't match x-content-sha256", "hash_mismatch");

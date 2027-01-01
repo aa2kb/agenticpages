@@ -124,6 +124,7 @@ export async function applyEvent(
   });
 }
 
+const instanceShape = z.object({ id: z.string() });
 const countShape = z.object({ total_count: z.number().int().nonnegative() });
 
 // Build a complete snapshot before starting any writes. A missed create is
@@ -131,8 +132,8 @@ const countShape = z.object({ total_count: z.number().int().nonnegative() });
 export async function catchUp(db: Db, env: Bindings) {
   const secret = env.CLERK_SECRET_KEY;
   if (!secret || !env.CLERK_INSTANCE_ID || paused(env)) return "skipped";
-  const instance = (await read(secret, "instance")) as { id?: string };
-  if (instance?.id !== env.CLERK_INSTANCE_ID) throw unavailable();
+  const instance = instanceShape.safeParse(await read(secret, "instance"));
+  if (instance.data?.id !== env.CLERK_INSTANCE_ID) throw unavailable();
   const count = async () => {
     const r = countShape.safeParse(await read(secret, "users/count"));
     if (!r.success) throw unavailable();

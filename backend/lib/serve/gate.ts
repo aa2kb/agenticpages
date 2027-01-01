@@ -10,6 +10,7 @@ import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { sha256Hex, timingSafeEqual } from "../helpers/hash";
 import { newId } from "../helpers/ids";
+import { isRecord } from "../helpers/is-record";
 import { logFailure } from "../helpers/log-failure";
 import { rateLimit } from "../helpers/ratelimit";
 import { sendEmail } from "../services/email";
@@ -56,8 +57,8 @@ async function readJson(request: Request): Promise<Record<string, unknown>> {
     throw new HttpError(403, "forbidden", "Cross-site requests are not allowed here");
   }
   try {
-    const body = await request.json();
-    return body && typeof body === "object" ? (body as Record<string, unknown>) : {};
+    const body: unknown = await request.json();
+    return isRecord(body) ? body : {};
   } catch {
     throw new HttpError(400, "invalid_request", "Send valid JSON");
   }

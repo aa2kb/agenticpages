@@ -8,6 +8,7 @@ import { rows as selectRows } from "../helpers/db";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { randomId, newId } from "../helpers/ids";
+import { isUniqueViolation } from "../helpers/is-unique-violation";
 import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import {
   RESERVED_LABELS,
@@ -43,9 +44,6 @@ const slugify = (text: string) =>
     .replaceAll(/^-+|-+$/g, "")
     .slice(0, 63)
     .replace(/-+$/, "");
-
-const isUniqueError = (e: unknown) =>
-  /UNIQUE constraint/i.test(`${e}${(e as { cause?: unknown })?.cause ?? ""}`);
 
 async function currentVersion(db: Db, site: Site) {
   if (site.activeVersion === null) return null;
@@ -406,7 +404,7 @@ export function registerSites(api: OpenAPIHono<AppEnv>) {
           and not exists (select 1 from workspaces where workspace_subdomain = ${label})`);
       if (!inserted.rowCount) throw taken();
     } catch (error) {
-      if (isUniqueError(error)) throw taken();
+      if (isUniqueViolation(error)) throw taken();
       throw error;
     }
     const [site] = await db.select().from(sites).where(eq(sites.id, id));
