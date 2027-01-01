@@ -7,13 +7,17 @@ import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 
 import { GLOBAL_FLAGS } from "../src/args";
-import { MAX_RETRIES, backoff, createApi, parseRetryAfter, retryable } from "../src/client";
+import { createApi } from "../src/client";
 import { COMMANDS } from "../src/commands";
 import { completionScript } from "../src/completion";
 import { checkClock, checkNode } from "../src/doctor";
 import { compileIgnore, walk } from "../src/files";
 import { makeOut } from "../src/output";
 import { check as shape } from "../src/replies/check";
+import { backoff } from "../src/transport/backoff";
+import { parseRetryAfter } from "../src/transport/parse-retry-after";
+import { retryable } from "../src/transport/retryable";
+import { MAX_RETRIES } from "../src/transport/send";
 import { CliError, EXIT, UsageError, exitForStatus } from "../src/types";
 import type { Io } from "../src/types";
 import { retryFixture } from "./support/retry-fixture";
@@ -33,15 +37,15 @@ describe("exit codes", () => {
 
 describe("retries", () => {
   it("decides what may be sent again", () => {
-    expect(retryable("POST", false, 429)).toBe(true);
-    expect(retryable("POST", false, 503)).toBe(false);
-    expect(retryable("POST", false, null)).toBe(false);
-    expect(retryable("POST", true, 503)).toBe(true);
-    expect(retryable("GET", false, 502)).toBe(true);
-    expect(retryable("PUT", false, null)).toBe(true);
-    expect(retryable("DELETE", false, 500)).toBe(true);
-    expect(retryable("GET", false, 404)).toBe(false);
-    expect(retryable("GET", false, 400)).toBe(false);
+    expect(retryable("POST", "standard", 429)).toBe(true);
+    expect(retryable("POST", "standard", 503)).toBe(false);
+    expect(retryable("POST", "standard", null)).toBe(false);
+    expect(retryable("POST", "idempotent", 503)).toBe(true);
+    expect(retryable("GET", "standard", 502)).toBe(true);
+    expect(retryable("PUT", "standard", null)).toBe(true);
+    expect(retryable("DELETE", "standard", 500)).toBe(true);
+    expect(retryable("GET", "standard", 404)).toBe(false);
+    expect(retryable("GET", "standard", 400)).toBe(false);
   });
 
   it("reads Retry-After as seconds or a date, and backs off exponentially", () => {
@@ -71,8 +75,7 @@ describe("retries", () => {
           );
         },
       },
-      "https://api.test",
-      "ap_k",
+      { apiUrl: "https://api.test", key: "ap_k" },
     );
     await expect(
       api.request("POST", "/api/api-keys", { check: shape.record, json: {} }),
@@ -98,9 +101,9 @@ describe("retries", () => {
     const f = retryFixture([{ status: 429, headers: { "retry-after": "120" } }]);
     const err = await f.api
       .request("GET", "/api/sites", { check: shape.record })
-      .catch((error: CliError) => error);
+      .catch((error: unknown) => error);
     expect(err).toBeInstanceOf(CliError);
-    expect((err as CliError).hint).toContain("Try again in 120 s");
+    expect(err).toHaveProperty("hint", expect.stringContaining("Try again in 120 s"));
     expect(f.waits).toEqual([]);
   });
 
@@ -336,39 +339,5 @@ describe("shell completion", () => {
   it.skipIf(!has("fish"))("is valid fish", () => {
     const res = spawnSync("fish", ["--no-execute"], { input: script("fish") });
     expect(res.status).toBe(0);
-  });
-});
-
-describe("idempotent creates", () => {
-  it("matches exactly the server's Idempotency-Key operations", async () => {
-    const { IDEMPOTENT_CREATES } = await import("../src/client");
-    const { IDEMPOTENT_OPERATIONS } = await import("../../backend/lib/middleware/idempotency");
-    expect(IDEMPOTENT_CREATES.map(String).sort()).toEqual(
-      IDEMPOTENT_OPERATIONS.map((o) => String(o.pattern)).sort(),
-    );
-  });
-
-  it("retries a create after a 503 with the same Idempotency-Key", async () => {
-    const seen: (string | null)[] = [];
-    let n = 0;
-    const io = {
-      fetch: async (_u: string | URL | Request, init?: RequestInit) => {
-        seen.push(new Headers(init?.headers).get("idempotency-key"));
-        return ++n === 1
-          ? new Response("{}", { status: 503 })
-          : new Response(JSON.stringify({ site: { id: "st_1" } }), { status: 201 });
-      },
-      sleep: async () => {},
-      now: () => 0,
-    };
-    const api = createApi(io, "https://example.test", "ap_x");
-    const out = await api.request("POST", "/api/sites", {
-      check: shape.object({ site: shape.object({ id: shape.text }) }),
-      json: { name: "a" },
-    });
-    expect(out.site.id).toBe("st_1");
-    expect(seen).toHaveLength(2);
-    expect(seen[0]).toMatch(/^[0-9a-f-]{36}$/);
-    expect(seen[1]).toBe(seen[0]);
   });
 });

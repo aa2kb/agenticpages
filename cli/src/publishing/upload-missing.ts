@@ -1,9 +1,9 @@
 import { readFile } from "node:fs/promises";
 
-import { errorFromResponse } from "../client";
 import { pool } from "../files";
 import { bytes } from "../output";
 import { readText } from "../read-text";
+import { errorFromResponse } from "../transport/error-from-response";
 import { CliError } from "../types";
 import type { Ctx } from "../types";
 import { uploadLinks } from "../upload-links";

@@ -27,8 +27,7 @@ export function retryFixture(replies: Reply[]): RetryFixture {
       },
       now: () => 0,
     },
-    "https://api.test",
-    "ap_k",
+    { apiUrl: "https://api.test", key: "ap_k" },
     {
       onRetry: (text) => {
         notes.push(text);

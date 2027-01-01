@@ -1,6 +1,6 @@
-import { resolveSite } from "../client";
 import { table } from "../output";
 import { teamReplies } from "../replies/team";
+import { resolveSite } from "../resolve-site";
 import type { Command, Ctx } from "../types";
 import { ws } from "./workspace-id";
 import { enc, wsFlag, siteArg, filterSite, deviceDays } from "./workspace-options";

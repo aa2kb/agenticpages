@@ -26,7 +26,7 @@ export async function commandContext(io: Io, cmd: Command, parsed: Parsed): Prom
   const yes = Boolean(flags.yes);
   return {
     io,
-    api: createApi(io, config.apiUrl, config.key, { onRetry: out.info }),
+    api: createApi(io, config, { onRetry: out.info }),
     config,
     out,
     yes,

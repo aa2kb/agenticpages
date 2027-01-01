@@ -1,6 +1,6 @@
-import { resolveSite } from "../client";
 import { details, table, when } from "../output";
 import { analyticsReplies } from "../replies/analytics";
+import { resolveSite } from "../resolve-site";
 import { UsageError } from "../types";
 import type { Command, Ctx } from "../types";
 import { none } from "./empty-message";

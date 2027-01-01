@@ -1189,9 +1189,9 @@
       "typescript/promise-function-async": 1
     },
     "cli/src/account.ts": {
-      "complexity login": 2,
-      "max-lines-per-function login": 14,
-      "standard/documented-exports": 5,
+      "complexity login": 1,
+      "max-lines-per-function login": 3,
+      "standard/documented-exports": 4,
       "standard/one-main-export": 4
     },
     "cli/src/args.ts": {
@@ -1206,24 +1206,6 @@
       "typescript/explicit-function-return-type": 2,
       "typescript/no-non-null-assertion": 4,
       "typescript/prefer-optional-chain": 1
-    },
-    "cli/src/client.ts": {
-      "complexity": 17,
-      "complexity errorFromResponse": 1,
-      "complexity request": 3,
-      "max-lines-per-function createApi": 23,
-      "max-params createApi": 1,
-      "no-magic-numbers": 2,
-      "standard/clear-names": 1,
-      "standard/no-boolean-flags": 2,
-      "standard/one-main-export": 5,
-      "standard/short-names": 4,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-non-null-assertion": 5,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/promise-function-async": 1,
-      "typescript/strict-boolean-expressions": 2,
-      "unicorn/no-nested-ternary": 1
     },
     "cli/src/config.ts": {
       "max-params saveKey": 1,
@@ -1297,17 +1279,15 @@
       "typescript/strict-void-return": 1
     },
     "cli/tests/robust.unit.test.ts": {
-      "max-lines": 142,
-      "max-lines-per-function": 78,
+      "max-lines": 113,
+      "max-lines-per-function": 77,
       "standard/clear-names": 1,
       "standard/no-boolean-flags": 1,
-      "standard/short-names": 10,
+      "standard/short-names": 9,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 5,
-      "typescript/use-unknown-in-catch-callback-variable": 1,
       "unicorn/no-array-callback-reference": 1,
-      "unicorn/no-array-sort": 4,
-      "unicorn/prefer-response-static-json": 1
+      "unicorn/no-array-sort": 2
     },
     "docs/scripts/gen-cli-docs.ts": {
       "standard/clear-names": 1,

@@ -29,27 +29,33 @@ export async function whoami(ctx: Ctx): Promise<void> {
   );
 }
 
+async function saveExistingKey(ctx: Ctx, given: string): Promise<void> {
+  const { io, config, out } = ctx;
+  // A key you already have: check it, then keep it.
+  if (!given.startsWith("ap_")) {
+    throw new UsageError("That doesn't look like an AgenticPages key (they start with ap_)");
+  }
+  const api = createApi(io, { apiUrl: config.apiUrl, key: given });
+  const me = await api.request("GET", "/api/me", {
+    check: accountReplies.identity,
+  });
+  const file = await saveKey(io, config.apiUrl, given, me.user.email);
+  out.data(
+    { email: me.user.email, apiUrl: config.apiUrl, savedTo: file },
+    () => `Signed in as ${me.user.email}. Key saved to ${file}`,
+    () => me.user.email,
+  );
+}
+/** Sign in with an existing key or prompt for a device approval. */
 export async function login(ctx: Ctx): Promise<void> {
   const { io, config, out } = ctx;
   const given = ctx.str("key");
   if (given) {
-    // A key you already have: check it, then keep it.
-    if (!given.startsWith("ap_")) {
-      throw new UsageError("That doesn't look like an AgenticPages key (they start with ap_)");
-    }
-    const me = await createApi(io, config.apiUrl, given).request("GET", "/api/me", {
-      check: accountReplies.identity,
-    });
-    const file = await saveKey(io, config.apiUrl, given, me.user.email);
-    out.data(
-      { email: me.user.email, apiUrl: config.apiUrl, savedTo: file },
-      () => `Signed in as ${me.user.email}. Key saved to ${file}`,
-      () => me.user.email,
-    );
+    await saveExistingKey(ctx, given);
     return;
   }
 
-  const anon = createApi(io, config.apiUrl, null);
+  const anon = createApi(io, { apiUrl: config.apiUrl, key: null });
   const start = await anon.request("POST", "/api/connect/device", {
     check: accountReplies.device,
     json: { clientName: `agenticpages CLI on ${io.hostname}`.slice(0, 60) },

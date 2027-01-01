@@ -1,8 +1,8 @@
 import { basename } from "node:path";
 
-import { resolveSite } from "../client";
 import type { Result } from "../replies/check";
 import { publishReplies } from "../replies/publish";
+import { resolveSite } from "../resolve-site";
 import { CliError, UsageError } from "../types";
 import type { Ctx } from "../types";
 
