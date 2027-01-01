@@ -114,24 +114,6 @@
       "typescript/strict-boolean-expressions": 1,
       "unicorn/no-nested-ternary": 1
     },
-    "backend/lib/routes/sites.ts": {
-      "complexity": 23,
-      "complexity folderForWrite": 1,
-      "max-lines": 240,
-      "max-lines-per-function": 17,
-      "max-lines-per-function registerSites": 315,
-      "max-params folderForWrite": 2,
-      "no-magic-numbers": 2,
-      "standard/no-boolean-flags": 1,
-      "standard/short-names": 4,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/no-non-null-assertion": 5,
-      "typescript/no-unnecessary-type-conversion": 3,
-      "typescript/strict-boolean-expressions": 2,
-      "unicorn/no-array-sort": 1,
-      "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 1
-    },
     "backend/lib/routes/viewer.ts": {
       "complexity": 1,
       "complexity viewFor": 48,
