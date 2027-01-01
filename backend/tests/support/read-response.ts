@@ -4,8 +4,8 @@ import { responseBodies, responseFields } from "./response-fields";
 type Schema = { parse: (value: unknown) => unknown };
 type Outputs<S extends Record<string, Schema>> = { [K in keyof S]: ReturnType<S[K]["parse"]> };
 type Parsers<Shape> = { readonly [K in keyof Shape]: { parse: (value: unknown) => Shape[K] } };
-type Fields = Outputs<typeof responseFields>;
-type Bodies = Outputs<typeof responseBodies>;
+export type Fields = Outputs<typeof responseFields>;
+export type Bodies = Outputs<typeof responseBodies>;
 const fields: Parsers<Fields> = responseFields;
 const bodies: Parsers<Bodies> = responseBodies;
 type Readers = {

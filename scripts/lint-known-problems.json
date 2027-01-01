@@ -936,13 +936,6 @@
       "vitest/prefer-expect-type-of": 1,
       "vitest/prefer-strict-boolean-matchers": 8
     },
-    "backend/tests/auth.test.ts": {
-      "max-lines-per-function": 41,
-      "standard/clear-names": 1,
-      "standard/short-names": 20,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 2
-    },
     "backend/tests/clerk-sync.test.ts": {
       "max-lines": 112,
       "max-lines-per-function": 141,
@@ -979,25 +972,6 @@
       "typescript/explicit-function-return-type": 11,
       "typescript/require-array-sort-compare": 1,
       "unicorn/no-array-sort": 1
-    },
-    "backend/tests/routes/sites.test.ts": {
-      "max-lines": 338,
-      "max-lines-per-function": 160,
-      "standard/clear-names": 5,
-      "standard/short-names": 27,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 6,
-      "unicorn/no-array-sort": 1
-    },
-    "backend/tests/routes/subdomains.test.ts": {
-      "max-lines": 22,
-      "max-lines-per-function": 149,
-      "standard/clear-names": 4,
-      "standard/short-names": 8,
-      "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/require-array-sort-compare": 1,
-      "unicorn/no-array-sort": 2
     },
     "backend/tests/routes/teams.test.ts": {
       "max-lines": 957,
