@@ -127,7 +127,7 @@ export type Command = {
   examples: string[];
   /** True when the command is not a one-to-one wrapper of an operation's `cli` string (local or composed). */
   composite?: boolean;
-  run: (ctx: Ctx) => Promise<void>;
+  run: (ctx: Ctx) => void | Promise<void>;
 };
 
 /** Stable exit codes. Scripts can rely on them; they are documented in docs/features/cli.md. */

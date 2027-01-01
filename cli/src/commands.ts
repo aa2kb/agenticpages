@@ -122,7 +122,6 @@ export const COMMANDS: Command[] = [
         () => script,
         () => script,
       );
-      return Promise.resolve();
     },
   },
   {

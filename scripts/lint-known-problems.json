@@ -1225,9 +1225,6 @@
       "typescript/strict-boolean-expressions": 2,
       "unicorn/no-nested-ternary": 1
     },
-    "cli/src/commands.ts": {
-      "typescript/promise-function-async": 1
-    },
     "cli/src/completion.ts": {
       "complexity fish": 3,
       "max-depth": 3,
@@ -1342,22 +1339,6 @@
       "typescript/strict-boolean-expressions": 5,
       "unicorn/no-nested-ternary": 1,
       "unicorn/prefer-single-call": 2
-    },
-    "cli/src/teams.ts": {
-      "complexity": 9,
-      "complexity run": 4,
-      "max-lines": 1795,
-      "max-lines-per-function run": 16,
-      "no-magic-numbers": 2,
-      "prefer-template": 1,
-      "standard/clear-names": 1,
-      "standard/no-boolean-flags": 1,
-      "standard/short-names": 22,
-      "typescript/explicit-function-return-type": 12,
-      "typescript/no-non-null-assertion": 1,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 3
     },
     "cli/src/types.ts": {
       "max-classes-per-file": 1,
