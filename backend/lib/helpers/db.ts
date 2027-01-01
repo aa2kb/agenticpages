@@ -1,7 +1,7 @@
 import type { SQL } from "drizzle-orm";
 import { drizzle } from "drizzle-orm/node-postgres";
 import { Pool, types } from "pg";
-import type { PoolClient } from "pg";
+import type { PoolClient, QueryConfig, QueryResult } from "pg";
 
 import * as schema from "../../db/schema";
 import type { Bindings } from "../types";
@@ -78,9 +78,9 @@ export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) =
       get(target, key) {
         if (key === "connect") throw maintenance();
         if (key !== "query") return Reflect.get(target, key);
-        return async (...args: Parameters<PoolClient["query"]>) => {
+        return async (query: string | QueryConfig, values?: unknown[]): Promise<QueryResult> => {
           const client = await (transaction ??= start());
-          return void client.query(...args);
+          return client.query(query, values);
         };
       },
     });

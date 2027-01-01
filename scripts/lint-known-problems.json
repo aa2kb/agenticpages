@@ -142,7 +142,6 @@
       "standard/documented-exports": 5,
       "standard/one-main-export": 4,
       "typescript/explicit-function-return-type": 7,
-      "typescript/no-meaningless-void-operator": 1,
       "typescript/no-unsafe-return": 1,
       "typescript/no-unsafe-type-assertion": 1,
       "unicorn/no-await-expression-member": 1
