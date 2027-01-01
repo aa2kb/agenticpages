@@ -111,7 +111,7 @@ export async function viewFor(
   const ws = await workspaceOf(db, site);
   const root = workspaceViewerUrl(c.env, site.subdomain, ws?.workspaceSubdomain);
   if (c.env.WORKSPACE_VIEWER === "1" && !root) throw notFound("No such page");
-  const role: PageRole = await pageRole(db, site, whoOf(who), ws);
+  const role: PageRole = await pageRole(db, site, { ...whoOf(who), loadedWorkspace: ws });
   const allowed = atLeast(role, "view");
 
   const access = readerAccess(role, who);

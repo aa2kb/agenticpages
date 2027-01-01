@@ -287,20 +287,6 @@
       "unicorn/new-for-builtins": 1,
       "unicorn/no-await-expression-member": 1
     },
-    "backend/lib/services/permissions.ts": {
-      "complexity loadAccess": 16,
-      "complexity roleFor": 24,
-      "max-lines": 30,
-      "max-lines-per-function loadAccess": 33,
-      "max-lines-per-function roleFor": 3,
-      "max-params loadAccess": 1,
-      "max-params pageRole": 1,
-      "standard/one-main-export": 7,
-      "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/strict-boolean-expressions": 1,
-      "unicorn/no-nested-ternary": 1
-    },
     "backend/lib/services/saas.ts": {
       "complexity call": 3,
       "complexity dnsRecordExists": 1,

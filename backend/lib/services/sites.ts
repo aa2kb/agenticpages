@@ -45,12 +45,12 @@ export async function requirePage(
       .where(eq(workspaces.id, site.workspaceId))
       .limit(1);
   }
-  const access = await loadAccess(
-    db,
-    ws,
-    { userId: user.id, email: user.email, platformAdmin: user.isAdmin },
-    [site.id],
-  );
+  const access = await loadAccess(db, ws, {
+    userId: user.id,
+    email: user.email,
+    platformAdmin: user.isAdmin,
+    siteIds: [site.id],
+  });
   const role = roleFor(access, site);
   if (role === "none") throw notFound("No such site");
   if (!atLeast(role, min) && !access.wsRole && atLeast(min, "edit")) throw notFound("No such site");
