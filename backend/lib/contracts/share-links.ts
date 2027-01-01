@@ -1,4 +1,5 @@
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { orNull } from "../helpers/or-null";
 import { OptionalPageQuery, PageMetaSchema } from "../helpers/schemas";
 
 const MAILBOX_LENGTH = 254;
@@ -62,7 +63,7 @@ const sendSharesResponse200 = z.object({
     z.object({
       email: z.string(),
       status: delivery,
-      share: ShareSchema.nullable(),
+      share: orNull(ShareSchema),
       reason: z.string().nullable(),
     }),
   ),
