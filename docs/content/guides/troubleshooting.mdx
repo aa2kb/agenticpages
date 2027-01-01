@@ -13,7 +13,11 @@ The installer puts the CLI in `~/.agenticpages/bin`. Open a new terminal, or add
 
 ## The site shows an old version
 
-Run `agenticpages versions list my-site` and check which version is active. A publish without `--activate` does not go live until you run `agenticpages versions activate`.
+Run `agenticpages versions list my-site` and look for **yes** in the **LIVE** column. Compare that number with the one printed by `publish`.
+
+`agenticpages publish` makes the new version live by default. If you used `agenticpages publish ./dist --site my-site --no-activate`, the new version is a draft. You can activate it without uploading the folder again.
+
+For example, if version 2 is live and your draft is version 3, run `agenticpages files list my-site 3` and [review the files](/docs/versions#preview-a-file-before-publishing). Only then run `agenticpages versions activate my-site 3 --expected-active 2`. Use your own version numbers. If the live version changed, check the list again before retrying.
 
 ## The wrong page opens at the root
 
