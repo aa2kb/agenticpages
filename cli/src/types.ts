@@ -63,12 +63,13 @@ export type Config = {
 export type Api = {
   readonly apiUrl: string;
   readonly hasKey: boolean;
-  request: <T = unknown>(method: string, path: string, opts?: RequestOptions) => Promise<T>;
+  request: <T>(method: string, path: string, opts: RequestOptions<T>) => Promise<T>;
   /** Plain request to any URL without the API key (presigned uploads, skill text). */
   external: (url: string, init: RequestInit) => Promise<Response>;
 };
 
-export type RequestOptions = {
+export type RequestOptions<T> = {
+  check: (input: unknown) => input is T;
   binary?: boolean;
   query?: Record<string, string | number | boolean | undefined>;
   json?: unknown;

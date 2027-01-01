@@ -1,33 +1,10 @@
 import { details, when } from "./output";
+import type { Result } from "./replies/check";
+import type { siteReplies } from "./replies/site";
 import type { Ctx } from "./types";
 
 /** A site in the list and detail API responses. */
-export type Site = {
-  role?: string;
-  headerEnabled: boolean;
-  commentsEnabled: boolean;
-  workspaceSiteUrl?: string | null;
-  workspaceSiteReady?: boolean;
-  subdomainChangeAllowedAt?: string | null;
-  activeDomainUrl?: string | null;
-  hasHomePage?: boolean;
-  id: string;
-  name: string;
-  description: string | null;
-  subdomain: string;
-  host: string;
-  url: string;
-  viewerUrl: string;
-  accessLevel: string;
-  activeVersion: number | null;
-  analyticsEnabled: boolean;
-  sandbox: boolean;
-  kind: string;
-  source: string | null;
-  archivedAt: string | null;
-  createdAt: string;
-  updatedAt: string;
-};
+export type Site = Result<typeof siteReplies.siteDetail>["site"];
 
 function addressRows(site: Site): Parameters<typeof details>[0] {
   const rows: Parameters<typeof details>[0] = [

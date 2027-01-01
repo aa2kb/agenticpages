@@ -4,7 +4,6 @@ import { basename, dirname, resolve } from "node:path";
 import { errorFromResponse, resolveSite } from "./client";
 import {
   IGNORE_FILE,
-  MAX_FILES_PER_REQUEST,
   MAX_FILES_PER_VERSION,
   MAX_FILE_BYTES,
   detectDefaultPage,
@@ -16,25 +15,14 @@ import type { LocalFile } from "./files";
 import { bytes } from "./output";
 import { readExistingFile } from "./read-existing-file";
 import { readText } from "./read-text";
+import type { Result } from "./replies/check";
+import { publishReplies } from "./replies/publish";
 import { CliError, UsageError } from "./types";
 import type { Ctx } from "./types";
+import { uploadLinks } from "./upload-links";
 
-type Version = {
-  id: string;
-  version: number;
-  defaultPage: string | null;
-  fileCount: number;
-  totalSize: number;
-  active: boolean;
-};
-type Site = {
-  id: string;
-  name: string;
-  subdomain: string;
-  host: string;
-  url: string;
-  activeVersion: number | null;
-};
+type Version = Result<typeof publishReplies.version>["version"];
+type Site = Result<typeof publishReplies.site>["site"];
 type Hashed = LocalFile & { sha256: string };
 
 /** A name publish may turn into a new site: the subdomain rule, never an id (st_...). */
@@ -174,7 +162,8 @@ async function findSite(
     try {
       const id = await resolveSite(ctx.api, siteRef);
       return {
-        site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site,
+        site: (await ctx.api.request("GET", `/api/sites/${id}`, { check: publishReplies.site }))
+          .site,
         name: siteRef,
         subdomain: siteRef,
       };
@@ -201,7 +190,8 @@ async function findSite(
     });
     if (id) {
       return {
-        site: (await ctx.api.request<{ site: Site }>("GET", `/api/sites/${id}`)).site,
+        site: (await ctx.api.request("GET", `/api/sites/${id}`, { check: publishReplies.site }))
+          .site,
         name,
         subdomain,
       };
@@ -220,19 +210,19 @@ export async function dryRun(ctx: Ctx): Promise<DryRunResult> {
   if (checkedWithServer) {
     found = await findSite(ctx, c.root);
     if (found.site) {
-      const listed = await ctx.api.request<{ versions: Version[]; activeVersion: number | null }>(
-        "GET",
-        `/api/sites/${found.site.id}/versions`,
-      );
+      const listed = await ctx.api.request("GET", `/api/sites/${found.site.id}/versions`, {
+        check: publishReplies.versions,
+      });
       const published = listed.versions.filter((v) => v.version > 0);
       comparedWith =
         listed.activeVersion && listed.activeVersion > 0
           ? listed.activeVersion
           : (published.sort((a, b) => b.version - a.version)[0]?.version ?? null);
       if (comparedWith !== null) {
-        const res = await ctx.api.request<{ files: { path: string; hash: string }[] }>(
+        const res = await ctx.api.request(
           "GET",
           `/api/sites/${found.site.id}/versions/${comparedWith}/files`,
+          { check: publishReplies.files },
         );
         for (const f of res.files) known.set(f.path, f.hash);
       }
@@ -283,7 +273,8 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
   if (!site) {
     try {
       site = (
-        await ctx.api.request<{ site: Site }>("POST", "/api/sites", {
+        await ctx.api.request("POST", "/api/sites", {
+          check: publishReplies.site,
           json: {
             name: found.name,
             ...(found.subdomain ? { subdomain: found.subdomain } : {}),
@@ -313,18 +304,15 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
   let versionNumber: number | null = null;
   try {
     // Empty start: the new version is exactly the folder, not the folder plus the old files.
-    const made = await ctx.api.request<{ version: Version }>(
-      "POST",
-      `/api/sites/${site.id}/versions`,
-      { query: { empty: true } },
-    );
+    const made = await ctx.api.request("POST", `/api/sites/${site.id}/versions`, {
+      check: publishReplies.version,
+      query: { empty: true },
+    });
     versionNumber = made.version.version;
     const base = `/api/sites/${site.id}/versions/${versionNumber}`;
 
-    const manifest = await ctx.api.request<{
-      registered: string[];
-      missing: { path: string; sha256: string; size: number }[];
-    }>("POST", `${base}/manifest`, {
+    const manifest = await ctx.api.request("POST", `${base}/manifest`, {
+      check: publishReplies.manifest,
       json: { files: c.files.map((f) => ({ path: f.path, sha256: f.sha256, size: f.size })) },
     });
     const byPath = new Map(c.files.map((f) => [f.path, f]));
@@ -335,17 +323,7 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
     if (missing.length > 0) {
       const total = missing.reduce((n, f) => n + f.size, 0);
       ctx.out.info(`Uploading ${missing.length} of ${c.files.length} files (${bytes(total)}) ...`);
-      const links = new Map<string, string>();
-      for (let i = 0; i < missing.length; i += MAX_FILES_PER_REQUEST) {
-        const chunk = missing.slice(i, i + MAX_FILES_PER_REQUEST);
-        // Asking for links twice is harmless, so this POST may be retried.
-        const signed = await ctx.api.request<{ urls: { path: string; url: string }[] }>(
-          "POST",
-          `${base}/presign`,
-          { json: { files: chunk.map((f) => ({ path: f.path })) }, idempotent: true },
-        );
-        for (const u of signed.urls) links.set(u.path, u.url);
-      }
+      const links = await uploadLinks(ctx, base, missing);
       let done = 0;
       let sent = 0;
       const failures: CliError[] = [];
@@ -386,20 +364,23 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
 
     const defaultPage = ctx.str("default-page");
     if (defaultPage) {
-      await ctx.api.request("PUT", `${base}/default-page`, { json: { defaultPage } });
+      await ctx.api.request("PUT", `${base}/default-page`, {
+        check: publishReplies.acknowledgement,
+        json: { defaultPage },
+      });
     }
 
     let activated = false;
     if (ctx.bool("activate") !== false) {
       await ctx.api.request("PUT", `/api/sites/${site.id}/active-version`, {
+        check: publishReplies.acknowledgement,
         json: { version: versionNumber },
       });
       activated = true;
     }
-    const listed = await ctx.api.request<{ versions: Version[] }>(
-      "GET",
-      `/api/sites/${site.id}/versions`,
-    );
+    const listed = await ctx.api.request("GET", `/api/sites/${site.id}/versions`, {
+      check: publishReplies.result,
+    });
     const version = listed.versions.find((v) => v.version === versionNumber) ?? made.version;
     return {
       site: { id: site.id, name: site.name, url: site.url },

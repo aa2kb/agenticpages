@@ -1,11 +1,11 @@
-/** `agenticpages doctor`: checks the setup a script or agent depends on, and says how to fix what is wrong. */
-
 import { credentialsPath } from "./config";
+/** `agenticpages doctor`: checks the setup a script or agent depends on, and says how to fix what is wrong. */
 import { errorMessage } from "./error-message";
 import { table } from "./output";
 import { readFileInfo } from "./read-file-info";
 import { readJson } from "./read-json";
 import { readStatus } from "./read-status";
+import { doctorReplies } from "./replies/doctor";
 import { CliError } from "./types";
 import type { Ctx } from "./types";
 
@@ -120,7 +120,7 @@ export async function doctor(ctx: Ctx): Promise<void> {
     });
   } else if (reachable) {
     try {
-      const me = await api.request<{ user: { email: string; isAdmin: boolean } }>("GET", "/api/me");
+      const me = await api.request("GET", "/api/me", { check: doctorReplies.user });
       checks.push({
         name: "key",
         status: "ok",

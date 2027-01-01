@@ -1284,7 +1284,7 @@
     },
     "cli/src/account.ts": {
       "complexity login": 2,
-      "max-lines-per-function login": 21,
+      "max-lines-per-function login": 14,
       "standard/documented-exports": 5,
       "standard/one-main-export": 4
     },
@@ -1304,8 +1304,8 @@
     "cli/src/client.ts": {
       "complexity": 17,
       "complexity errorFromResponse": 1,
-      "complexity request": 9,
-      "max-lines-per-function createApi": 45,
+      "complexity request": 3,
+      "max-lines-per-function createApi": 23,
       "max-params createApi": 1,
       "no-magic-numbers": 2,
       "standard/clear-names": 1,
@@ -1315,7 +1315,6 @@
       "typescript/explicit-function-return-type": 2,
       "typescript/no-non-null-assertion": 5,
       "typescript/no-unnecessary-condition": 1,
-      "typescript/no-unsafe-type-assertion": 3,
       "typescript/promise-function-async": 1,
       "typescript/strict-boolean-expressions": 2,
       "unicorn/no-nested-ternary": 1
@@ -1323,7 +1322,7 @@
     "cli/src/commands.ts": {
       "complexity": 3,
       "complexity run": 1,
-      "max-lines": 1902,
+      "max-lines": 1842,
       "max-lines-per-function run": 22,
       "max-params": 2,
       "no-magic-numbers": 3,
@@ -1413,14 +1412,14 @@
       "complexity collect": 2,
       "complexity dryRun": 4,
       "complexity findSite": 8,
-      "complexity publish": 8,
-      "max-depth": 3,
-      "max-lines": 195,
+      "complexity publish": 6,
+      "max-depth": 2,
+      "max-lines": 177,
       "max-lines-per-function collect": 15,
       "max-lines-per-function dryRun": 9,
-      "max-lines-per-function publish": 94,
+      "max-lines-per-function publish": 86,
       "standard/one-main-export": 1,
-      "standard/short-names": 4,
+      "standard/short-names": 3,
       "typescript/no-non-null-assertion": 1,
       "typescript/strict-boolean-expressions": 1,
       "typescript/use-unknown-in-catch-callback-variable": 1,
@@ -1455,18 +1454,18 @@
     "cli/src/teams.ts": {
       "complexity": 9,
       "complexity run": 4,
-      "max-lines": 1965,
-      "max-lines-per-function run": 45,
+      "max-lines": 1795,
+      "max-lines-per-function run": 16,
       "no-magic-numbers": 2,
       "prefer-template": 1,
       "standard/clear-names": 1,
       "standard/no-boolean-flags": 1,
-      "standard/short-names": 23,
-      "typescript/explicit-function-return-type": 13,
+      "standard/short-names": 22,
+      "typescript/explicit-function-return-type": 12,
       "typescript/no-non-null-assertion": 1,
       "typescript/strict-boolean-expressions": 1,
       "unicorn/no-await-expression-member": 1,
-      "unicorn/no-nested-ternary": 4
+      "unicorn/no-nested-ternary": 3
     },
     "cli/src/types.ts": {
       "max-classes-per-file": 1,
@@ -1499,20 +1498,17 @@
       "typescript/strict-void-return": 1
     },
     "cli/tests/robust.unit.test.ts": {
-      "max-lines": 153,
-      "max-lines-per-function": 91,
-      "no-shadow": 1,
+      "max-lines": 142,
+      "max-lines-per-function": 78,
       "standard/clear-names": 1,
       "standard/no-boolean-flags": 1,
-      "standard/short-names": 11,
+      "standard/short-names": 10,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/no-base-to-string": 1,
-      "typescript/strict-void-return": 1,
+      "typescript/explicit-function-return-type": 5,
       "typescript/use-unknown-in-catch-callback-variable": 1,
       "unicorn/no-array-callback-reference": 1,
       "unicorn/no-array-sort": 4,
-      "unicorn/prefer-response-static-json": 2
+      "unicorn/prefer-response-static-json": 1
     },
     "docs/scripts/gen-cli-docs.ts": {
       "standard/clear-names": 1,

@@ -20,6 +20,10 @@ import {
 import { bytes, details, pageLine, table, when } from "./output";
 import { dryRun, publish } from "./publish";
 import { readExistingFile } from "./read-existing-file";
+import { accessReplies } from "./replies/access";
+import type { Result } from "./replies/check";
+import { contentReplies } from "./replies/content";
+import { siteReplies } from "./replies/site";
 import { siteBlock } from "./site-block";
 import type { Site } from "./site-block";
 import { TEAM_COMMANDS } from "./teams";
@@ -44,7 +48,7 @@ const pageFlags: FlagSpec[] = [
   },
 ];
 
-type Page = { total: number; page: number; limit: number; pages: number };
+type Page = Result<typeof siteReplies.sitesList>["page"];
 const KINDS = ["page", "presentation", "website", "app"];
 const LEVELS = ["private", "workspace", "domain", "gated", "public"];
 const kindFlag: FlagSpec = {
@@ -66,35 +70,9 @@ function checkKind(ctx: Ctx): string | undefined {
   }
   return k;
 }
-type Version = {
-  id: string;
-  version: number;
-  defaultPage: string | null;
-  fileCount: number;
-  totalSize: number;
-  active: boolean;
-  createdAt: string;
-};
-type Domain = {
-  id: string;
-  hostname: string;
-  type: string;
-  dnsStatus: string;
-  approvalStatus: string;
-  sslStatus: string | null;
-  dnsRecords: { type: string; name: string; value: string }[];
-  verificationErrors: string[];
-  createdAt: string;
-};
-type Key = {
-  id: string;
-  name: string;
-  prefix: string;
-  kind: string;
-  appName: string | null;
-  lastUsedAt: string | null;
-  createdAt: string;
-};
+type Version = Result<typeof contentReplies.versionDetail>["version"];
+type Domain = Result<typeof contentReplies.domainsAdd>["domain"];
+type Key = Result<typeof accessReplies.keysList>["keys"][number];
 
 const sid = (ctx: Ctx) => resolveSite(ctx.api, ctx.arg("site"));
 const enc = encodeURIComponent;
@@ -267,11 +245,10 @@ async function uploadFiles(ctx: Ctx): Promise<void> {
   for (const batch of batchUploads(uploads)) {
     const form = new FormData();
     for (const u of batch) form.append("files", new Blob([await readFile(u.abs)]), u.name);
-    const res = await ctx.api.request<{
-      version: Version;
-      files: typeof stored;
-      skipped: string[];
-    }>("POST", `/api/sites/${id}/versions/${version}/upload`, { body: form });
+    const res = await ctx.api.request("POST", `/api/sites/${id}/versions/${version}/upload`, {
+      check: contentReplies.upload,
+      body: form,
+    });
     stored.push(...res.files);
     skipped.push(...res.skipped);
     last = res.version;
@@ -463,7 +440,8 @@ export const COMMANDS: Command[] = [
       if (access !== undefined && !LEVELS.includes(access)) {
         throw new UsageError(`--access must be ${LEVELS.join(", ")} (got "${access}")`);
       }
-      const res = await ctx.api.request<{ site: Site }>("POST", "/api/sites", {
+      const res = await ctx.api.request("POST", "/api/sites", {
+        check: siteReplies.siteDetail,
         json: {
           name: ctx.optArg("name"),
           subdomain: ctx.str("subdomain"),
@@ -504,7 +482,8 @@ export const COMMANDS: Command[] = [
       "agenticpages sites list --quiet   # one site id per line",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ sites: Site[]; page: Page }>("GET", "/api/sites", {
+      const res = await ctx.api.request("GET", "/api/sites", {
+        check: siteReplies.sitesList,
         query: {
           ...paging(ctx),
           all: ctx.bool("all") ? "true" : undefined,
@@ -532,7 +511,9 @@ export const COMMANDS: Command[] = [
       "agenticpages sites get st_a1b2c3d4e5f6g7h8 --json",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ site: Site }>("GET", `/api/sites/${await sid(ctx)}`);
+      const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}`, {
+        check: siteReplies.siteDetail,
+      });
       ctx.out.data(
         res,
         () => siteBlock(res.site, ctx),
@@ -604,7 +585,8 @@ export const COMMANDS: Command[] = [
           "Pass --name, --subdomain, --description, --clear-description, --header, --analytics, --sandbox, --kind, --source or --folder.",
         );
       }
-      const res = await ctx.api.request<{ site: Site }>("PATCH", `/api/sites/${await sid(ctx)}`, {
+      const res = await ctx.api.request("PATCH", `/api/sites/${await sid(ctx)}`, {
+        check: siteReplies.siteDetail,
         json,
       });
       ctx.out.data(res, () => `Updated.\n\n${siteBlock(res.site, ctx)}`);
@@ -623,7 +605,9 @@ export const COMMANDS: Command[] = [
     async run(ctx) {
       const id = await sid(ctx);
       await ctx.confirm(`Delete site ${ctx.arg("site")}? It stops being served.`);
-      const res = await ctx.api.request("DELETE", `/api/sites/${id}`);
+      const res = await ctx.api.request("DELETE", `/api/sites/${id}`, {
+        check: siteReplies.acknowledgement,
+      });
       ctx.out.data(res, () => `Deleted ${ctx.arg("site")}.`);
     },
   },
@@ -635,16 +619,10 @@ export const COMMANDS: Command[] = [
     flags: pageFlags,
     examples: ["agenticpages sites links", "agenticpages sites links --limit 100 --json"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        links: {
-          name: string;
-          url: string;
-          accessLevel: string;
-          ownerEmail: string;
-          viewerCount: number;
-        }[];
-        page: Page;
-      }>("GET", "/api/sites/links", { query: paging(ctx) });
+      const res = await ctx.api.request("GET", "/api/sites/links", {
+        check: siteReplies.sitesLinks,
+        query: paging(ctx),
+      });
       ctx.out.data(
         res,
         () =>
@@ -732,11 +710,10 @@ export const COMMANDS: Command[] = [
         audienceRole: role,
         commentVisibility: vis === undefined ? undefined : vis === "workspace" ? null : vis,
       };
-      const res = await ctx.api.request<{ site: Site }>(
-        "PATCH",
-        `/api/sites/${await sid(ctx)}/access`,
-        { json },
-      );
+      const res = await ctx.api.request("PATCH", `/api/sites/${await sid(ctx)}/access`, {
+        check: siteReplies.siteDetail,
+        json,
+      });
       ctx.out.data(
         res,
         () =>
@@ -752,10 +729,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages sites archive my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{ site: Site }>(
-        "POST",
-        `/api/sites/${await sid(ctx)}/archive`,
-      );
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/archive`, {
+        check: siteReplies.siteDetail,
+      });
       ctx.out.data(
         res,
         () =>
@@ -771,10 +747,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages sites restore my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{ site: Site }>(
-        "POST",
-        `/api/sites/${await sid(ctx)}/restore`,
-      );
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/restore`, {
+        check: siteReplies.siteDetail,
+      });
       ctx.out.data(res, () => `Restored ${res.site.name}: ${res.site.viewerUrl}`);
     },
   },
@@ -788,9 +763,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages shares list my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        shares: { id: string; email: string; role: string; createdAt: string }[];
-      }>("GET", `/api/sites/${await sid(ctx)}/shares`);
+      const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/shares`, {
+        check: siteReplies.sharesList,
+      });
       ctx.out.data(
         res,
         () =>
@@ -841,9 +816,10 @@ export const COMMANDS: Command[] = [
         .flatMap((part) => part.split(/[,;\s]+/))
         .filter(Boolean);
       if (emails.length === 0 || emails.length > 50) throw new UsageError("Enter 1 to 50 emails");
-      const res = await ctx.api.request<{
-        results: { email: string; status: string; reason: string | null }[];
-      }>("POST", `/api/sites/${await sid(ctx)}/shares/send`, { json: { emails, role } });
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/shares/send`, {
+        check: siteReplies.sharesSend,
+        json: { emails, role },
+      });
       ctx.out.data(res, () =>
         res.results.map((r) => [r.email, r.status, r.reason].filter(Boolean).join("  ")).join("\n"),
       );
@@ -877,10 +853,8 @@ export const COMMANDS: Command[] = [
       if (role !== undefined && role !== "view" && role !== "comment") {
         throw new UsageError(`--role must be view or comment (got "${role}")`);
       }
-      const res = await ctx.api.request<{
-        delivery: string;
-        share: { id: string; email: string; role: string };
-      }>("POST", `/api/sites/${await sid(ctx)}/shares`, {
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/shares`, {
+        check: siteReplies.sharesAdd,
         json: { email: ctx.arg("email"), role, notify: ctx.bool("notify") },
       });
       ctx.out.data(
@@ -907,10 +881,10 @@ export const COMMANDS: Command[] = [
       if (role !== "view" && role !== "comment") {
         throw new UsageError(`<role> must be view or comment (got "${role}")`);
       }
-      const res = await ctx.api.request<{ share: { email: string; role: string } }>(
+      const res = await ctx.api.request(
         "PATCH",
         `/api/sites/${await sid(ctx)}/shares/${enc(ctx.arg("share"))}`,
-        { json: { role } },
+        { check: siteReplies.sharesRole, json: { role } },
       );
       ctx.out.data(res, () => `${res.share.email} can now ${res.share.role}.`);
     },
@@ -936,6 +910,7 @@ export const COMMANDS: Command[] = [
       const res = await ctx.api.request(
         "DELETE",
         `/api/sites/${id}/shares/${enc(ctx.arg("share"))}`,
+        { check: siteReplies.acknowledgement },
       );
       ctx.out.data(res, () => "Removed. The site's viewers were signed out.");
     },
@@ -948,15 +923,10 @@ export const COMMANDS: Command[] = [
     flags: pageFlags,
     examples: ["agenticpages viewers list", "agenticpages viewers list --page 1 --limit 20 --json"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        viewers: {
-          email: string;
-          siteCount: number;
-          lastSite: { host: string };
-          lastVerifiedAt: string;
-        }[];
-        page: Page;
-      }>("GET", "/api/viewers", { query: paging(ctx) });
+      const res = await ctx.api.request("GET", "/api/viewers", {
+        check: siteReplies.viewersList,
+        query: paging(ctx),
+      });
       ctx.out.data(
         res,
         () =>
@@ -1006,16 +976,13 @@ export const COMMANDS: Command[] = [
       "agenticpages versions create my-portfolio --empty",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ version: Version }>(
-        "POST",
-        `/api/sites/${await sid(ctx)}/versions`,
-        {
-          query: {
-            baseVersion: ctx.num("base-version"),
-            empty: ctx.bool("empty") ? "true" : undefined,
-          },
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/versions`, {
+        check: contentReplies.versionDetail,
+        query: {
+          baseVersion: ctx.num("base-version"),
+          empty: ctx.bool("empty") ? "true" : undefined,
         },
-      );
+      });
       ctx.out.data(
         res,
         () =>
@@ -1032,10 +999,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages versions list my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{ versions: Version[]; activeVersion: number | null }>(
-        "GET",
-        `/api/sites/${await sid(ctx)}/versions`,
-      );
+      const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/versions`, {
+        check: contentReplies.versionsList,
+      });
       ctx.out.data(
         res,
         () => versionsTable(res.versions, ctx),
@@ -1058,11 +1024,10 @@ export const COMMANDS: Command[] = [
     ],
     examples: ["agenticpages versions activate my-portfolio 3"],
     async run(ctx) {
-      const res = await ctx.api.request<{ activeVersion: number }>(
-        "PUT",
-        `/api/sites/${await sid(ctx)}/active-version`,
-        { json: { version: intArg(ctx, "version"), expectedActive: ctx.num("expected-active") } },
-      );
+      const res = await ctx.api.request("PUT", `/api/sites/${await sid(ctx)}/active-version`, {
+        check: contentReplies.versionsActivate,
+        json: { version: intArg(ctx, "version"), expectedActive: ctx.num("expected-active") },
+      });
       ctx.out.data(res, () => `Version ${res.activeVersion} is live.`);
     },
   },
@@ -1077,10 +1042,9 @@ export const COMMANDS: Command[] = [
     examples: ["agenticpages versions rollback my-portfolio"],
     async run(ctx) {
       const id = await sid(ctx);
-      const list = await ctx.api.request<{ versions: Version[]; activeVersion: number | null }>(
-        "GET",
-        `/api/sites/${id}/versions`,
-      );
+      const list = await ctx.api.request("GET", `/api/sites/${id}/versions`, {
+        check: contentReplies.versionsList,
+      });
       const live = list.activeVersion;
       const earlier =
         live === null
@@ -1093,11 +1057,10 @@ export const COMMANDS: Command[] = [
           code: "no_earlier_version",
         });
       }
-      const res = await ctx.api.request<{ activeVersion: number }>(
-        "PUT",
-        `/api/sites/${id}/active-version`,
-        { json: { version: earlier.version } },
-      );
+      const res = await ctx.api.request("PUT", `/api/sites/${id}/active-version`, {
+        check: contentReplies.versionsActivate,
+        json: { version: earlier.version },
+      });
       ctx.out.data(
         { ...res, previous: live },
         () => `Rolled back from version ${live} to version ${res.activeVersion}.`,
@@ -1121,10 +1084,10 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages versions default-page my-portfolio 3 about.html"],
     async run(ctx) {
-      const res = await ctx.api.request<{ version: Version }>(
+      const res = await ctx.api.request(
         "PUT",
         `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/default-page`,
-        { json: { defaultPage: ctx.arg("file") } },
+        { check: contentReplies.versionDetail, json: { defaultPage: ctx.arg("file") } },
       );
       ctx.out.data(
         res,
@@ -1176,18 +1139,11 @@ export const COMMANDS: Command[] = [
     flags: pageFlags,
     examples: ["agenticpages files list my-portfolio 3"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        version: Version;
-        files: {
-          path: string;
-          size: number;
-          contentType: string;
-          createdAt: string;
-          modifiedAt: string;
-        }[];
-      }>("GET", `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files`, {
-        query: paging(ctx),
-      });
+      const res = await ctx.api.request(
+        "GET",
+        `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files`,
+        { check: contentReplies.filesList, query: paging(ctx) },
+      );
       ctx.out.data(
         res,
         () =>
@@ -1233,10 +1189,10 @@ export const COMMANDS: Command[] = [
       const output = ctx.str("output");
       if (!output) throw new UsageError("Choose a new local file with --output.");
       const path = ctx.arg("path");
-      const data = await ctx.api.request<Uint8Array>(
+      const data = await ctx.api.request(
         "GET",
         `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files/preview`,
-        { binary: true, query: { path } },
+        { check: contentReplies.bytes, binary: true, query: { path } },
       );
       await writeFile(resolve(ctx.io.cwd, output), data, { flag: "wx", mode: 0o600 });
       ctx.out.data(
@@ -1272,10 +1228,10 @@ export const COMMANDS: Command[] = [
       const action = ctx.arg("action");
       if (action !== "copy" && action !== "move") throw new UsageError("Use copy or move");
       const json = { action, from: ctx.arg("from"), to: ctx.arg("to") };
-      const res = await ctx.api.request<{ version: Version }>(
+      const res = await ctx.api.request(
         "POST",
         `/api/sites/${await sid(ctx)}/versions/${intArg(ctx, "version")}/files/transfer`,
-        { json },
+        { check: contentReplies.versionDetail, json },
       );
       ctx.out.data(
         res,
@@ -1302,11 +1258,10 @@ export const COMMANDS: Command[] = [
       const id = await sid(ctx);
       const version = intArg(ctx, "version");
       await ctx.confirm(`Delete ${ctx.arg("path")} from version ${version}?`);
-      const res = await ctx.api.request<{ version: Version }>(
-        "DELETE",
-        `/api/sites/${id}/versions/${version}/files`,
-        { json: { path: ctx.arg("path") } },
-      );
+      const res = await ctx.api.request("DELETE", `/api/sites/${id}/versions/${version}/files`, {
+        check: contentReplies.versionDetail,
+        json: { path: ctx.arg("path") },
+      });
       ctx.out.data(
         res,
         () =>
@@ -1490,10 +1445,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages domains available"],
     async run(ctx) {
-      const res = await ctx.api.request<{ domains: string[] }>(
-        "GET",
-        "/api/sites/available-domains",
-      );
+      const res = await ctx.api.request("GET", "/api/sites/available-domains", {
+        check: contentReplies.domainsAvailable,
+      });
       ctx.out.data(
         res,
         () => res.domains.join("\n"),
@@ -1509,10 +1463,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages domains reserved"],
     async run(ctx) {
-      const res = await ctx.api.request<{ reserved: string[]; rules: string }>(
-        "GET",
-        "/api/sites/reserved-subdomains",
-      );
+      const res = await ctx.api.request("GET", "/api/sites/reserved-subdomains", {
+        check: contentReplies.domainsReserved,
+      });
       ctx.out.data(
         res,
         () => `${res.rules}\n\n${res.reserved.join(", ")}`,
@@ -1528,11 +1481,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages domains list my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        domains: Domain[];
-        cnameTarget: string;
-        maxDomains: number;
-      }>("GET", `/api/sites/${await sid(ctx)}/domains`);
+      const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/domains`, {
+        check: contentReplies.domainsList,
+      });
       ctx.out.data(
         res,
         () =>
@@ -1584,13 +1535,10 @@ export const COMMANDS: Command[] = [
       if (ctx.has("fqdn") && (ctx.has("name") || ctx.has("domain"))) {
         throw new UsageError("--fqdn can't be combined with --name or --domain");
       }
-      const res = await ctx.api.request<{ domain: Domain; cnameTarget: string }>(
-        "POST",
-        `/api/sites/${await sid(ctx)}/domains`,
-        {
-          json: { name: ctx.str("name"), domain: ctx.str("domain"), fqdn: ctx.str("fqdn") },
-        },
-      );
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/domains`, {
+        check: contentReplies.domainsAdd,
+        json: { name: ctx.str("name"), domain: ctx.str("domain"), fqdn: ctx.str("fqdn") },
+      });
       ctx.out.data(
         res,
         () =>
@@ -1607,10 +1555,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages domains verify my-portfolio"],
     async run(ctx) {
-      const res = await ctx.api.request<{ domains: Domain[] }>(
-        "POST",
-        `/api/sites/${await sid(ctx)}/domains/verify`,
-      );
+      const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/domains/verify`, {
+        check: contentReplies.domainsVerify,
+      });
       ctx.out.data(
         res,
         () =>
@@ -1642,6 +1589,7 @@ export const COMMANDS: Command[] = [
       const res = await ctx.api.request(
         "DELETE",
         `/api/sites/${id}/domains/${enc(ctx.arg("domain"))}`,
+        { check: siteReplies.acknowledgement },
       );
       ctx.out.data(res, () => "Removed.");
     },
@@ -1663,16 +1611,8 @@ export const COMMANDS: Command[] = [
     ],
     examples: ["agenticpages analytics weekly my-portfolio --weeks 12"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        enabled: boolean;
-        weeks: {
-          weekStart: string;
-          visitors: number | null;
-          pageviews: number | null;
-          sessions: number | null;
-        }[];
-        summary: { syncedAt: string | null };
-      }>("GET", `/api/sites/${await sid(ctx)}/analytics/weekly`, {
+      const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/analytics/weekly`, {
+        check: contentReplies.analyticsWeekly,
         query: { weeks: ctx.num("weeks") },
       });
       ctx.out.data(res, () => {
@@ -1706,11 +1646,10 @@ export const COMMANDS: Command[] = [
       "agenticpages keys create ci --quiet   # prints only the secret",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ apiKey: string; key: { id: string } }>(
-        "POST",
-        "/api/api-keys",
-        { json: { name: ctx.arg("name") } },
-      );
+      const res = await ctx.api.request("POST", "/api/api-keys", {
+        check: accessReplies.keysCreate,
+        json: { name: ctx.arg("name") },
+      });
       ctx.out.data(
         res,
         () => `Created ${res.key.id}. Copy the key now, it is not shown again:\n\n${res.apiKey}`,
@@ -1726,7 +1665,7 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages keys list"],
     async run(ctx) {
-      const res = await ctx.api.request<{ keys: Key[] }>("GET", "/api/api-keys");
+      const res = await ctx.api.request("GET", "/api/api-keys", { check: accessReplies.keysList });
       ctx.out.data(
         res,
         () => keysTable(res.keys, ctx),
@@ -1746,7 +1685,9 @@ export const COMMANDS: Command[] = [
     ],
     async run(ctx) {
       await ctx.confirm(`Revoke key ${ctx.arg("id")}? Anything using it stops working.`);
-      const res = await ctx.api.request("DELETE", `/api/api-keys/${enc(ctx.arg("id"))}`);
+      const res = await ctx.api.request("DELETE", `/api/api-keys/${enc(ctx.arg("id"))}`, {
+        check: siteReplies.acknowledgement,
+      });
       ctx.out.data(res, () => `Revoked ${ctx.arg("id")}.`);
     },
   },
@@ -1760,11 +1701,10 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages connect app-info app_example"],
     async run(ctx) {
-      const res = await ctx.api.request<{ name: string; appId: string; callbackUrl: string }>(
-        "GET",
-        "/api/connect/app-info",
-        { query: { app_id: ctx.arg("app-id") } },
-      );
+      const res = await ctx.api.request("GET", "/api/connect/app-info", {
+        check: accessReplies.connectAppInfo,
+        query: { app_id: ctx.arg("app-id") },
+      });
       ctx.out.data(res, () =>
         details(
           [
@@ -1785,11 +1725,10 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages connect authorize app_example"],
     async run(ctx) {
-      const res = await ctx.api.request<{ code: string; callbackUrl: string; redirectUrl: string }>(
-        "POST",
-        "/api/connect/authorize",
-        { json: { appId: ctx.arg("app-id") } },
-      );
+      const res = await ctx.api.request("POST", "/api/connect/authorize", {
+        check: accessReplies.connectAuthorize,
+        json: { appId: ctx.arg("app-id") },
+      });
       ctx.out.data(
         res,
         () =>
@@ -1838,11 +1777,10 @@ export const COMMANDS: Command[] = [
           "Pass --app-id, --code and --app-secret (or set AGENTICPAGES_APP_SECRET)",
         );
       }
-      const res = await ctx.api.request<{ apiKey: string; user: { id: string; email: string } }>(
-        "POST",
-        "/api/connect/exchange",
-        { json: { appId, appSecret, code } },
-      );
+      const res = await ctx.api.request("POST", "/api/connect/exchange", {
+        check: accessReplies.connectExchange,
+        json: { appId, appSecret, code },
+      });
       ctx.out.data(
         res,
         () => `Connected ${res.user.email}. API key (shown once):\n\n${res.apiKey}`,
@@ -1858,7 +1796,9 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages connect list"],
     async run(ctx) {
-      const res = await ctx.api.request<{ connections: Key[] }>("GET", "/api/connect/connections");
+      const res = await ctx.api.request("GET", "/api/connect/connections", {
+        check: accessReplies.connectList,
+      });
       ctx.out.data(
         res,
         () => keysTable(res.connections, ctx),
@@ -1880,7 +1820,11 @@ export const COMMANDS: Command[] = [
     ],
     async run(ctx) {
       await ctx.confirm(`Disconnect ${ctx.arg("id")}? Its key stops working.`);
-      const res = await ctx.api.request("DELETE", `/api/connect/connections/${enc(ctx.arg("id"))}`);
+      const res = await ctx.api.request(
+        "DELETE",
+        `/api/connect/connections/${enc(ctx.arg("id"))}`,
+        { check: siteReplies.acknowledgement },
+      );
       ctx.out.data(res, () => `Disconnected ${ctx.arg("id")}.`);
     },
   },
@@ -1894,12 +1838,10 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages connect device show BCDF-GH23"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        clientName: string;
-        userCode: string;
-        status: string;
-        expiresAt: string;
-      }>("GET", "/api/connect/device/lookup", { query: { userCode: ctx.arg("code") } });
+      const res = await ctx.api.request("GET", "/api/connect/device/lookup", {
+        check: accessReplies.connectDeviceShow,
+        query: { userCode: ctx.arg("code") },
+      });
       ctx.out.data(
         res,
         () =>
@@ -1933,6 +1875,7 @@ export const COMMANDS: Command[] = [
     async run(ctx) {
       const approve = !ctx.bool("deny");
       const res = await ctx.api.request("POST", "/api/connect/device/approve", {
+        check: siteReplies.acknowledgement,
         json: { userCode: ctx.arg("code"), approve },
       });
       ctx.out.data(res, () =>
@@ -1950,9 +1893,7 @@ export const COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages apps list"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        apps: { id: string; name: string; appId: string; callbackUrl: string }[];
-      }>("GET", "/api/apps");
+      const res = await ctx.api.request("GET", "/api/apps", { check: accessReplies.appsList });
       ctx.out.data(
         res,
         () =>
@@ -1990,10 +1931,8 @@ export const COMMANDS: Command[] = [
       if (!ctx.has("name") || !ctx.has("callback")) {
         throw new UsageError("Pass --name and --callback");
       }
-      const res = await ctx.api.request<{
-        app: { id: string; appId: string; name: string };
-        appSecret: string;
-      }>("POST", "/api/apps", {
+      const res = await ctx.api.request("POST", "/api/apps", {
+        check: accessReplies.appsCreate,
         json: { name: ctx.str("name"), callbackUrl: ctx.str("callback") },
       });
       ctx.out.data(
@@ -2025,11 +1964,10 @@ export const COMMANDS: Command[] = [
       if (!ctx.has("name") && !ctx.has("callback")) {
         throw new UsageError("Nothing to change", "Pass --name and/or --callback.");
       }
-      const res = await ctx.api.request<{ app: { name: string; callbackUrl: string } }>(
-        "PATCH",
-        `/api/apps/${enc(ctx.arg("id"))}`,
-        { json: { name: ctx.str("name"), callbackUrl: ctx.str("callback") } },
-      );
+      const res = await ctx.api.request("PATCH", `/api/apps/${enc(ctx.arg("id"))}`, {
+        check: accessReplies.appsUpdate,
+        json: { name: ctx.str("name"), callbackUrl: ctx.str("callback") },
+      });
       ctx.out.data(res, () => `Updated ${res.app.name} (${res.app.callbackUrl}).`);
     },
   },
@@ -2047,9 +1985,10 @@ export const COMMANDS: Command[] = [
       await ctx.confirm(
         `Reset the credentials of ${ctx.arg("id")}? The old app id and secret stop working.`,
       );
-      const res = await ctx.api.request<{ app: { appId: string }; appSecret: string }>(
+      const res = await ctx.api.request(
         "POST",
         `/api/apps/${enc(ctx.arg("id"))}/reset-credentials`,
+        { check: accessReplies.appsReset },
       );
       ctx.out.data(
         res,
@@ -2074,7 +2013,9 @@ export const COMMANDS: Command[] = [
     examples: ["agenticpages apps delete ap_a1b2c3d4e5f6g7h8 --yes"],
     async run(ctx) {
       await ctx.confirm(`Delete app ${ctx.arg("id")} and revoke every key it issued?`);
-      const res = await ctx.api.request("DELETE", `/api/apps/${enc(ctx.arg("id"))}`);
+      const res = await ctx.api.request("DELETE", `/api/apps/${enc(ctx.arg("id"))}`, {
+        check: siteReplies.acknowledgement,
+      });
       ctx.out.data(res, () => `Deleted ${ctx.arg("id")}.`);
     },
   },
@@ -2094,10 +2035,10 @@ export const COMMANDS: Command[] = [
     ],
     examples: ["agenticpages users list --search ann"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        users: { id: string; email: string; isAdmin: boolean; createdAt: string }[];
-        page: Page;
-      }>("GET", "/api/users", { query: { ...paging(ctx), search: ctx.str("search") } });
+      const res = await ctx.api.request("GET", "/api/users", {
+        check: accessReplies.usersList,
+        query: { ...paging(ctx), search: ctx.str("search") },
+      });
       ctx.out.data(
         res,
         () =>
@@ -2134,11 +2075,10 @@ export const COMMANDS: Command[] = [
       if (Boolean(ctx.bool("on")) === Boolean(ctx.bool("off"))) {
         throw new UsageError("Pass exactly one of --on or --off");
       }
-      const res = await ctx.api.request<{ user: { email: string; isAdmin: boolean } }>(
-        "PATCH",
-        `/api/users/${enc(ctx.arg("id"))}/admin`,
-        { json: { isAdmin: Boolean(ctx.bool("on")) } },
-      );
+      const res = await ctx.api.request("PATCH", `/api/users/${enc(ctx.arg("id"))}/admin`, {
+        check: accessReplies.usersAdmin,
+        json: { isAdmin: Boolean(ctx.bool("on")) },
+      });
       ctx.out.data(
         res,
         () => `${res.user.email} is ${res.user.isAdmin ? "now an admin" : "no longer an admin"}.`,

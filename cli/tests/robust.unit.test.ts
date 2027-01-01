@@ -13,8 +13,10 @@ import { completionScript } from "../src/completion";
 import { checkClock, checkNode } from "../src/doctor";
 import { compileIgnore, walk } from "../src/files";
 import { makeOut } from "../src/output";
+import { check as shape } from "../src/replies/check";
 import { CliError, EXIT, UsageError, exitForStatus } from "../src/types";
 import type { Io } from "../src/types";
+import { retryFixture } from "./support/retry-fixture";
 
 const has = (bin: string) => spawnSync("sh", ["-c", `command -v ${bin}`]).status === 0;
 
@@ -52,36 +54,6 @@ describe("retries", () => {
     expect(backoff(0, () => 1)).toBe(625);
   });
 
-  type Reply = number | "network" | { status: number; headers?: Record<string, string> };
-  function fake(replies: Reply[]) {
-    const calls: string[] = [];
-    const waits: number[] = [];
-    const notes: string[] = [];
-    const io = {
-      fetch: (async (url: string | URL | Request, init?: RequestInit) => {
-        calls.push(`${init?.method ?? "GET"} ${String(url)}`);
-        const r = replies.shift() ?? 200;
-        if (r === "network") throw new TypeError("fetch failed", { cause: { code: "ECONNRESET" } });
-        const { status, headers = {} } = typeof r === "number" ? { status: r } : r;
-        return new Response(
-          JSON.stringify(
-            status < 400
-              ? { ok: true }
-              : { error: { code: `e${status}`, message: `failed ${status}` } },
-          ),
-          { status, headers: { "content-type": "application/json", ...headers } },
-        );
-      }) as typeof fetch,
-      sleep: async (ms: number) => void waits.push(ms),
-      now: () => 0,
-    };
-    const api = createApi(io, "https://api.test", "ap_k", {
-      onRetry: (t) => notes.push(t),
-      random: () => 0.5,
-    });
-    return { api, calls, waits, notes };
-  }
-
   it("immediately reports maintenance even on idempotent writes", async () => {
     let calls = 0;
     const message = "AgenticPages is temporarily read-only for maintenance.";
@@ -102,7 +74,9 @@ describe("retries", () => {
       "https://api.test",
       "ap_k",
     );
-    await expect(api.request("POST", "/api/api-keys", { json: {} })).rejects.toMatchObject({
+    await expect(
+      api.request("POST", "/api/api-keys", { check: shape.record, json: {} }),
+    ).rejects.toMatchObject({
       status: 503,
       message,
       code: "read_only",
@@ -111,44 +85,58 @@ describe("retries", () => {
   });
 
   it("retries 429 on any method and honours Retry-After", async () => {
-    const f = fake([{ status: 429, headers: { "retry-after": "2" } }, 200]);
-    expect(await f.api.request("POST", "/api/sites", { json: {} })).toEqual({ ok: true });
+    const f = retryFixture([{ status: 429, headers: { "retry-after": "2" } }, 200]);
+    expect(await f.api.request("POST", "/api/sites", { check: shape.record, json: {} })).toEqual({
+      ok: true,
+    });
     expect(f.calls).toHaveLength(2);
     expect(f.waits).toEqual([2000]);
     expect(f.notes[0]).toContain("Rate limited; retrying in 2.0 s (1/4)");
   });
 
   it("does not wait for a Retry-After over a minute: the error says when to try again", async () => {
-    const f = fake([{ status: 429, headers: { "retry-after": "120" } }]);
-    const err = await f.api.request("GET", "/api/sites").catch((error: CliError) => error);
+    const f = retryFixture([{ status: 429, headers: { "retry-after": "120" } }]);
+    const err = await f.api
+      .request("GET", "/api/sites", { check: shape.record })
+      .catch((error: CliError) => error);
     expect(err).toBeInstanceOf(CliError);
     expect((err as CliError).hint).toContain("Try again in 120 s");
     expect(f.waits).toEqual([]);
   });
 
   it("retries 5xx and network errors only when sending twice is safe", async () => {
-    const post = fake([503]);
+    const post = retryFixture([503]);
     await expect(
-      post.api.request("POST", "/api/sites/st_1/shares", { json: {} }),
+      post.api.request("POST", "/api/sites/st_1/shares", { check: shape.record, json: {} }),
     ).rejects.toMatchObject({ status: 503, exit: 1 });
     expect(post.calls).toHaveLength(1);
 
-    const marked = fake([503, 200]);
-    await marked.api.request("POST", "/x/presign", { json: {}, idempotent: true });
+    const marked = retryFixture([503, 200]);
+    await marked.api.request("POST", "/x/presign", {
+      check: shape.record,
+      json: {},
+      idempotent: true,
+    });
     expect(marked.calls).toHaveLength(2);
 
-    const get = fake(["network", 502, 200]);
-    expect(await get.api.request("GET", "/api/sites")).toEqual({ ok: true });
+    const get = retryFixture(["network", 502, 200]);
+    expect(await get.api.request("GET", "/api/sites", { check: shape.record })).toEqual({
+      ok: true,
+    });
     expect(get.waits).toEqual([500, 1000]);
 
-    const down = fake([500, 500, 500, 500, 500, 500]);
-    await expect(down.api.request("GET", "/api/sites")).rejects.toMatchObject({ status: 500 });
+    const down = retryFixture([500, 500, 500, 500, 500, 500]);
+    await expect(
+      down.api.request("GET", "/api/sites", { check: shape.record }),
+    ).rejects.toMatchObject({ status: 500 });
     expect(down.calls).toHaveLength(MAX_RETRIES + 1);
   });
 
   it("does not retry client errors", async () => {
-    const f = fake([404]);
-    await expect(f.api.request("GET", "/api/sites/st_1")).rejects.toMatchObject({
+    const f = retryFixture([404]);
+    await expect(
+      f.api.request("GET", "/api/sites/st_1", { check: shape.record }),
+    ).rejects.toMatchObject({
       status: 404,
       exit: 4,
     });
@@ -156,7 +144,7 @@ describe("retries", () => {
   });
 
   it("retries uploads to signed links too", async () => {
-    const f = fake([503, 200]);
+    const f = retryFixture([503, 200]);
     const res = await f.api.external("https://files.test/put", { method: "PUT", body: "x" });
     expect(res.status).toBe(200);
     expect(f.calls).toEqual(["PUT https://files.test/put", "PUT https://files.test/put"]);
@@ -361,7 +349,6 @@ describe("idempotent creates", () => {
   });
 
   it("retries a create after a 503 with the same Idempotency-Key", async () => {
-    const { createApi } = await import("../src/client");
     const seen: (string | null)[] = [];
     let n = 0;
     const io = {
@@ -375,7 +362,8 @@ describe("idempotent creates", () => {
       now: () => 0,
     };
     const api = createApi(io, "https://example.test", "ap_x");
-    const out = await api.request<{ site: { id: string } }>("POST", "/api/sites", {
+    const out = await api.request("POST", "/api/sites", {
+      check: shape.object({ site: shape.object({ id: shape.text }) }),
       json: { name: "a" },
     });
     expect(out.site.id).toBe("st_1");

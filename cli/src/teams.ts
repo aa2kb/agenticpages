@@ -9,6 +9,11 @@ import { extname, resolve } from "node:path";
 import { resolveSite } from "./client";
 import { metricValue } from "./metric-value";
 import { details, table, when } from "./output";
+import { analyticsReplies } from "./replies/analytics";
+import type { Result } from "./replies/check";
+import { directoryReplies } from "./replies/directory";
+import { discussionReplies } from "./replies/discussion";
+import { teamReplies } from "./replies/team";
 import { UsageError } from "./types";
 import type { ArgSpec, Command, Ctx, FlagSpec } from "./types";
 
@@ -65,12 +70,7 @@ async function showDevices(ctx: Ctx, url: string, siteOnly = false) {
         source: ctx.str("source"),
         kind: ctx.str("kind"),
       };
-  const res = await ctx.api.request<{
-    source: string;
-    days: number;
-    enabled: boolean;
-    items: { device: string; views: number; clicks: number | null; sessions: number | null }[];
-  }>("GET", url, { query });
+  const res = await ctx.api.request("GET", url, { check: teamReplies.devices, query });
   ctx.out.data(res, () =>
     [
       `${res.days} days · ${res.source}${res.enabled ? "" : " · paused"}`,
@@ -88,96 +88,17 @@ async function showDevices(ctx: Ctx, url: string, siteOnly = false) {
   );
 }
 
-type Workspace = {
-  workspaceSubdomain?: string | null;
-  subdomainChangeAllowedAt?: string | null;
-  id: string;
-  name: string;
-  personal: boolean;
-  role: string;
-  current: boolean;
-  memberCount?: number;
-  domain: string | null;
-  domainVerified: boolean;
-  domainRecord: { type: string; name: string; value: string } | null;
-  settings: {
-    detailedAnalytics: boolean;
-    allowJoin: boolean;
-    domainSharing: boolean;
-    clientAccess: boolean;
-    analyticsEnabled: boolean;
-    commentsEnabled: boolean;
-    commentVisibility: string;
-    headerLogo: string | null;
-    headerBackground: string | null;
-    headerText: string | null;
-    headerAccent: string | null;
-    headerShowName: boolean;
-    headerLabel: string | null;
-    headerNotice: string | null;
-  };
-  createdAt: string;
-};
-type Member = {
-  id: string;
-  email: string;
-  name: string | null;
-  role: string;
-  status: string;
-  joinedAt: string | null;
-  createdAt: string;
-};
+type Workspace = Result<typeof teamReplies.workspaceDetail>["workspace"];
+type Member = Result<typeof teamReplies.membersRole>["member"];
 type Person = { email: string; name: string | null };
-type PageItem = {
-  id: string;
-  name: string;
-  subdomain: string;
-  url: string;
-  viewerUrl: string;
-  kind: string;
-  folderName: string | null;
-  owner: Person;
-  accessLevel: string;
-  guestCount: number;
-  commentCount: number;
-  openComments: number;
-  starred: boolean;
-  role: string;
-  updatedAt: string;
-};
-type FolderItem = {
-  id: string;
-  name: string;
-  kind: string;
-  owner: Person;
-  role: string;
-  memberCount: number;
-  pageCount: number;
-  starred: boolean;
-  updatedAt: string;
-};
-type Thread = {
-  id: string;
-  author: Person & { team: boolean; you: boolean };
-  body: string;
-  path: string | null;
-  internal: boolean;
-  resolved: boolean;
-  createdAt: string;
-  replies: { id: string; author: Person; body: string; createdAt: string }[];
-};
-type Visitor = {
-  email: string;
-  name: string | null;
-  status: string;
-  source: { type: string; by: string | null };
-  lastPage: { name: string } | null;
-  pages: number;
-  views: number;
-  comments: number;
-  lastSeenAt: string | null;
-};
+type Thread = Result<typeof discussionReplies.threadDetail>["thread"];
+type Visitor = Result<typeof discussionReplies.visitorsGet>["visitor"];
 
+function visitorSource(visitor: Visitor): string {
+  const { type, by } = visitor.source;
+  if (type === "invited") return by ? `Invited by ${by}` : "Invited";
+  return type === "comment" ? "Public comment" : "Email link";
+}
 const who = (p: Person) => p.name ?? p.email;
 
 const wsBlock = (w: Workspace, ctx: Ctx) => {
@@ -366,7 +287,9 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages workspaces list"],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspaces: Workspace[] }>("GET", "/api/workspaces");
+      const res = await ctx.api.request("GET", "/api/workspaces", {
+        check: teamReplies.workspacesList,
+      });
       ctx.out.data(
         res,
         () =>
@@ -394,14 +317,9 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages workspaces joinable"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        workspaces: {
-          id: string;
-          name: string;
-          domain: string | null;
-          memberCount?: number;
-        }[];
-      }>("GET", "/api/workspaces/joinable");
+      const res = await ctx.api.request("GET", "/api/workspaces/joinable", {
+        check: teamReplies.workspacesJoinable,
+      });
       ctx.out.data(
         res,
         () =>
@@ -424,7 +342,8 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ['agenticpages workspaces create "Acme"'],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspace: Workspace }>("POST", "/api/workspaces", {
+      const res = await ctx.api.request("POST", "/api/workspaces", {
+        check: teamReplies.workspaceDetail,
         json: { name: ctx.arg("name") },
       });
       ctx.out.data(
@@ -445,9 +364,10 @@ export const TEAM_COMMANDS: Command[] = [
       "agenticpages workspaces get ws_a1b2c3d4e5f6g7h8 --json",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspace: Workspace }>(
+      const res = await ctx.api.request(
         "GET",
         `/api/workspaces/${enc(ctx.optArg("workspace") ?? "current")}`,
+        { check: teamReplies.workspaceDetail },
       );
       ctx.out.data(
         res,
@@ -515,11 +435,10 @@ export const TEAM_COMMANDS: Command[] = [
           "Pass at least one setting flag. See `agenticpages workspaces update --help`.",
         );
       }
-      const res = await ctx.api.request<{ workspace: Workspace }>(
-        "PATCH",
-        `/api/workspaces/${ws(ctx)}`,
-        { json },
-      );
+      const res = await ctx.api.request("PATCH", `/api/workspaces/${ws(ctx)}`, {
+        check: teamReplies.workspaceDetail,
+        json,
+      });
       ctx.out.data(res, () => `Updated.\n\n${wsBlock(res.workspace, ctx)}`);
     },
   },
@@ -532,7 +451,9 @@ export const TEAM_COMMANDS: Command[] = [
     examples: ["agenticpages workspaces delete ws_a1b2c3d4e5f6g7h8 --yes"],
     async run(ctx) {
       await ctx.confirm(`Delete workspace ${ctx.arg("workspace")}? Its members lose access.`);
-      const res = await ctx.api.request("DELETE", `/api/workspaces/${enc(ctx.arg("workspace"))}`);
+      const res = await ctx.api.request("DELETE", `/api/workspaces/${enc(ctx.arg("workspace"))}`, {
+        check: teamReplies.acknowledgement,
+      });
       ctx.out.data(res, () => "Deleted.");
     },
   },
@@ -544,9 +465,10 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages workspaces switch ws_a1b2c3d4e5f6g7h8"],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspace: Workspace }>(
+      const res = await ctx.api.request(
         "POST",
         `/api/workspaces/${enc(ctx.arg("workspace"))}/switch`,
+        { check: teamReplies.workspaceDetail },
       );
       ctx.out.data(
         res,
@@ -563,9 +485,10 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages workspaces join ws_a1b2c3d4e5f6g7h8"],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspace: Workspace }>(
+      const res = await ctx.api.request(
         "POST",
         `/api/workspaces/${enc(ctx.arg("workspace"))}/join`,
+        { check: teamReplies.workspaceDetail },
       );
       ctx.out.data(
         res,
@@ -586,6 +509,7 @@ export const TEAM_COMMANDS: Command[] = [
       const res = await ctx.api.request(
         "POST",
         `/api/workspaces/${enc(ctx.arg("workspace"))}/leave`,
+        { check: teamReplies.acknowledgement },
       );
       ctx.out.data(res, () => "You left the workspace.");
     },
@@ -604,11 +528,10 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [wsFlag],
     examples: ["agenticpages workspaces domain set acme.com"],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspace: Workspace }>(
-        "PUT",
-        `/api/workspaces/${ws(ctx)}/domain`,
-        { json: { domain: ctx.arg("domain") } },
-      );
+      const res = await ctx.api.request("PUT", `/api/workspaces/${ws(ctx)}/domain`, {
+        check: teamReplies.workspaceDetail,
+        json: { domain: ctx.arg("domain") },
+      });
       ctx.out.data(res, () => wsBlock(res.workspace, ctx));
     },
   },
@@ -620,10 +543,9 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [wsFlag],
     examples: ["agenticpages workspaces domain verify"],
     async run(ctx) {
-      const res = await ctx.api.request<{ workspace: Workspace }>(
-        "POST",
-        `/api/workspaces/${ws(ctx)}/domain/verify`,
-      );
+      const res = await ctx.api.request("POST", `/api/workspaces/${ws(ctx)}/domain/verify`, {
+        check: teamReplies.workspaceDetail,
+      });
       ctx.out.data(res, () =>
         res.workspace.domainVerified
           ? `${res.workspace.domain} is verified.`
@@ -642,7 +564,9 @@ export const TEAM_COMMANDS: Command[] = [
       await ctx.confirm(
         "Remove the work domain? Domain sharing and joining with a work email stop.",
       );
-      const res = await ctx.api.request("DELETE", `/api/workspaces/${ws(ctx)}/domain`);
+      const res = await ctx.api.request("DELETE", `/api/workspaces/${ws(ctx)}/domain`, {
+        check: teamReplies.acknowledgement,
+      });
       ctx.out.data(res, () => "Removed.");
     },
   },
@@ -668,11 +592,10 @@ export const TEAM_COMMANDS: Command[] = [
       "agenticpages members list --workspace ws_a1b2c3d4e5f6g7h8 --json",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ members: Member[] }>(
-        "GET",
-        `/api/workspaces/${ws(ctx)}/members`,
-        { query: { page: ctx.num("page"), limit: ctx.num("limit") } },
-      );
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/members`, {
+        check: teamReplies.membersList,
+        query: { page: ctx.num("page"), limit: ctx.num("limit") },
+      });
       ctx.out.data(
         res,
         () => membersTable(res.members, ctx),
@@ -710,10 +633,8 @@ export const TEAM_COMMANDS: Command[] = [
       if (role !== "member" && role !== "admin") {
         throw new UsageError(`--role must be member or admin (got "${role}")`);
       }
-      const res = await ctx.api.request<{
-        members: Member[];
-        skipped: { email: string; reason: string }[];
-      }>("POST", `/api/workspaces/${ws(ctx)}/members`, {
+      const res = await ctx.api.request("POST", `/api/workspaces/${ws(ctx)}/members`, {
+        check: teamReplies.membersInvite,
         json: { emails: ctx.rest("emails"), role },
       });
       ctx.out.data(res, () =>
@@ -741,10 +662,10 @@ export const TEAM_COMMANDS: Command[] = [
       if (role !== "member" && role !== "admin") {
         throw new UsageError(`<role> must be member or admin (got "${role}")`);
       }
-      const res = await ctx.api.request<{ member: Member }>(
+      const res = await ctx.api.request(
         "PATCH",
         `/api/workspaces/${ws(ctx)}/members/${enc(ctx.arg("member"))}`,
-        { json: { role } },
+        { check: teamReplies.membersRole, json: { role } },
       );
       ctx.out.data(res, () => `${res.member.email} is now ${res.member.role}.`);
     },
@@ -763,6 +684,7 @@ export const TEAM_COMMANDS: Command[] = [
       const res = await ctx.api.request(
         "DELETE",
         `/api/workspaces/${ws(ctx)}/members/${enc(ctx.arg("member"))}`,
+        { check: teamReplies.acknowledgement },
       );
       ctx.out.data(res, () => "Removed.");
     },
@@ -784,14 +706,8 @@ export const TEAM_COMMANDS: Command[] = [
     ],
     examples: ["agenticpages activity list --limit 50"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        activity: {
-          actorEmail: string;
-          action: string;
-          targetName: string | null;
-          createdAt: string;
-        }[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/activity`, {
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/activity`, {
+        check: teamReplies.activityList,
         query: { page: ctx.num("page"), limit: ctx.num("limit") },
       });
       ctx.out.data(res, () =>
@@ -844,10 +760,8 @@ export const TEAM_COMMANDS: Command[] = [
       "agenticpages pages rows --view starred --limit 10",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        pages: Pick<PageItem, "id" | "name" | "role" | "updatedAt">[];
-        page: { page: number; pages: number };
-      }>("GET", `/api/workspaces/${ws(ctx)}/pages/rows`, {
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/pages/rows`, {
+        check: directoryReplies.pagesRows,
         query: {
           view: ctx.str("view"),
           folder: ctx.str("folder"),
@@ -885,12 +799,11 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [wsFlag],
     examples: ["agenticpages pages metrics daily st_a1b2c3d4e5f6g7h8"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        source: string;
-        items: ({ id: string } & Record<string, unknown>)[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/pages/metrics/${enc(ctx.arg("metric"))}`, {
-        query: { ids: ctx.arg("ids") },
-      });
+      const res = await ctx.api.request(
+        "GET",
+        `/api/workspaces/${ws(ctx)}/pages/metrics/${enc(ctx.arg("metric"))}`,
+        { check: directoryReplies.pagesMetrics, query: { ids: ctx.arg("ids") } },
+      );
       ctx.out.data(res, () => {
         if (res.items.length === 0) return none(ctx, "No accessible pages for this metric.");
         const fields = Object.keys(res.items[0]!).filter((key) => key !== "id");
@@ -953,11 +866,8 @@ export const TEAM_COMMANDS: Command[] = [
       "agenticpages pages list --folder fd_a1b2c3d4e5f6g7h8 --type presentation",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        breadcrumb: { name: string }[];
-        folders: FolderItem[];
-        pages: PageItem[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/pages`, {
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/pages`, {
+        check: directoryReplies.pagesList,
         query: {
           activity: ctx.bool("activity") ? "30" : undefined,
           view: ctx.str("view"),
@@ -1020,12 +930,10 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages pages open q3-review", "agenticpages pages open q3-review --json"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        access: string;
-        role: string;
-        page: { name: string; viewerUrl: string; url: string } | null;
-        comments: { enabled: boolean; count: number };
-      }>("GET", `/api/view/${enc(ctx.arg("page"))}`, { query: { track: "false" } });
+      const res = await ctx.api.request("GET", `/api/view/${enc(ctx.arg("page"))}`, {
+        check: directoryReplies.pagesOpen,
+        query: { track: "false" },
+      });
       ctx.out.data(
         res,
         () =>
@@ -1052,18 +960,9 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [wsFlag],
     examples: ["agenticpages dashboard", "agenticpages dashboard --json"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        stats: { myPages: number; views: number; openComments: number; starred: number };
-        continue: (PageItem & { lastOpenedAt: string })[];
-        recentComments: {
-          pageName: string;
-          authorEmail: string;
-          authorName: string | null;
-          body: string;
-          createdAt: string;
-        }[];
-        shared: PageItem[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/dashboard`);
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/dashboard`, {
+        check: directoryReplies.dashboard,
+      });
       ctx.out.data(res, () =>
         [
           details(
@@ -1115,15 +1014,8 @@ export const TEAM_COMMANDS: Command[] = [
       "agenticpages drives list --workspace ws_a1b2c3d4e5f6g7h8 --json",
     ],
     async run(ctx) {
-      const data = await ctx.api.request<{
-        drives: {
-          id: string;
-          name: string;
-          role: string;
-          memberCount: number;
-          owner?: Person;
-        }[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/drives`, {
+      const data = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/drives`, {
+        check: directoryReplies.drivesList,
         query: { page: ctx.num("page"), limit: ctx.num("limit") },
       });
       ctx.out.data(
@@ -1152,9 +1044,10 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [wsFlag],
     examples: ["agenticpages drives join dr_fd_example"],
     async run(ctx) {
-      const data = await ctx.api.request<{ ok: boolean }>(
+      const data = await ctx.api.request(
         "POST",
         `/api/workspaces/${ws(ctx)}/drives/${enc(ctx.arg("drive"))}/join`,
+        { check: directoryReplies.drivesJoin },
       );
       ctx.out.data(
         data,
@@ -1185,17 +1078,14 @@ export const TEAM_COMMANDS: Command[] = [
       'agenticpages folders create "Decks" --in fd_a1b2c3d4e5f6g7h8',
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ folder: FolderItem }>(
-        "POST",
-        `/api/workspaces/${ws(ctx)}/folders`,
-        {
-          json: {
-            name: ctx.arg("name"),
-            kind: ctx.bool("drive") ? "drive" : "folder",
-            parentId: ctx.str("in"),
-          },
+      const res = await ctx.api.request("POST", `/api/workspaces/${ws(ctx)}/folders`, {
+        check: directoryReplies.folderDetail,
+        json: {
+          name: ctx.arg("name"),
+          kind: ctx.bool("drive") ? "drive" : "folder",
+          parentId: ctx.str("in"),
         },
-      );
+      });
       ctx.out.data(
         res,
         () => `Created ${res.folder.kind} ${res.folder.name} (${res.folder.id}).`,
@@ -1211,10 +1101,9 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ["agenticpages folders get fd_a1b2c3d4e5f6g7h8"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        folder: FolderItem;
-        members: { id: string; email: string; name: string | null; role: string }[];
-      }>("GET", `/api/folders/${enc(ctx.arg("folder"))}`);
+      const res = await ctx.api.request("GET", `/api/folders/${enc(ctx.arg("folder"))}`, {
+        check: directoryReplies.foldersGet,
+      });
       ctx.out.data(res, () =>
         [
           details(
@@ -1247,11 +1136,10 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [],
     examples: ['agenticpages folders rename fd_a1b2c3d4e5f6g7h8 "Q4 reviews"'],
     async run(ctx) {
-      const res = await ctx.api.request<{ folder: FolderItem }>(
-        "PATCH",
-        `/api/folders/${enc(ctx.arg("folder"))}`,
-        { json: { name: ctx.arg("name") } },
-      );
+      const res = await ctx.api.request("PATCH", `/api/folders/${enc(ctx.arg("folder"))}`, {
+        check: directoryReplies.folderDetail,
+        json: { name: ctx.arg("name") },
+      });
       ctx.out.data(res, () => `Renamed to ${res.folder.name}.`);
     },
   },
@@ -1265,7 +1153,9 @@ export const TEAM_COMMANDS: Command[] = [
     examples: ["agenticpages folders delete fd_a1b2c3d4e5f6g7h8 --yes"],
     async run(ctx) {
       await ctx.confirm(`Delete ${ctx.arg("folder")}? Its pages are kept and move up a level.`);
-      const res = await ctx.api.request("DELETE", `/api/folders/${enc(ctx.arg("folder"))}`);
+      const res = await ctx.api.request("DELETE", `/api/folders/${enc(ctx.arg("folder"))}`, {
+        check: teamReplies.acknowledgement,
+      });
       ctx.out.data(res, () => "Deleted.");
     },
   },
@@ -1292,11 +1182,10 @@ export const TEAM_COMMANDS: Command[] = [
       if (role !== "viewer" && role !== "editor") {
         throw new UsageError(`--role must be viewer or editor (got "${role}")`);
       }
-      const res = await ctx.api.request<{ member: { id: string; email: string; role: string } }>(
-        "POST",
-        `/api/folders/${enc(ctx.arg("folder"))}/members`,
-        { json: { email: ctx.arg("email"), role } },
-      );
+      const res = await ctx.api.request("POST", `/api/folders/${enc(ctx.arg("folder"))}/members`, {
+        check: directoryReplies.foldersShare,
+        json: { email: ctx.arg("email"), role },
+      });
       ctx.out.data(
         res,
         () => `Shared with ${res.member.email} as ${res.member.role} (${res.member.id}).`,
@@ -1324,10 +1213,10 @@ export const TEAM_COMMANDS: Command[] = [
       if (role !== "viewer" && role !== "editor") {
         throw new UsageError(`<role> must be viewer or editor (got "${role}")`);
       }
-      const res = await ctx.api.request<{ member: { email: string; role: string } }>(
+      const res = await ctx.api.request(
         "PATCH",
         `/api/folders/${enc(ctx.arg("folder"))}/members/${enc(ctx.arg("member"))}`,
-        { json: { role } },
+        { check: directoryReplies.foldersRole, json: { role } },
       );
       ctx.out.data(res, () => `${res.member.email} is now ${res.member.role}.`);
     },
@@ -1350,6 +1239,7 @@ export const TEAM_COMMANDS: Command[] = [
       const res = await ctx.api.request(
         "DELETE",
         `/api/folders/${enc(ctx.arg("folder"))}/members/${enc(ctx.arg("member"))}`,
+        { check: teamReplies.acknowledgement },
       );
       ctx.out.data(res, () => "Removed.");
     },
@@ -1371,6 +1261,7 @@ export const TEAM_COMMANDS: Command[] = [
     async run(ctx) {
       const id = ctx.arg("item");
       const res = await ctx.api.request("PUT", "/api/stars", {
+        check: teamReplies.acknowledgement,
         json: { type: id.startsWith("fd_") ? "folder" : "page", id },
       });
       ctx.out.data(res, () => "Starred.");
@@ -1390,6 +1281,7 @@ export const TEAM_COMMANDS: Command[] = [
       const res = await ctx.api.request(
         "DELETE",
         `/api/stars/${id.startsWith("fd_") ? "folder" : "page"}/${enc(id)}`,
+        { check: teamReplies.acknowledgement },
       );
       ctx.out.data(res, () => "Unstarred.");
     },
@@ -1414,11 +1306,10 @@ export const TEAM_COMMANDS: Command[] = [
       "agenticpages comments list q3-review --status open --json",
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ enabled: boolean; threads: Thread[] }>(
-        "GET",
-        `/api/sites/${pageRef(ctx)}/comments`,
-        { query: { status: ctx.str("status") } },
-      );
+      const res = await ctx.api.request("GET", `/api/sites/${pageRef(ctx)}/comments`, {
+        check: discussionReplies.commentsList,
+        query: { status: ctx.str("status") },
+      });
       ctx.out.data(
         res,
         () =>
@@ -1467,18 +1358,15 @@ export const TEAM_COMMANDS: Command[] = [
       'agenticpages comments add q3-review "Done" --reply-to cm_a1b2c3d4e5f6g7h8',
     ],
     async run(ctx) {
-      const res = await ctx.api.request<{ thread: Thread }>(
-        "POST",
-        `/api/sites/${pageRef(ctx)}/comments`,
-        {
-          json: {
-            body: ctx.arg("text"),
-            parentId: ctx.str("reply-to"),
-            path: ctx.str("path"),
-            internal: ctx.bool("internal"),
-          },
+      const res = await ctx.api.request("POST", `/api/sites/${pageRef(ctx)}/comments`, {
+        check: discussionReplies.threadDetail,
+        json: {
+          body: ctx.arg("text"),
+          parentId: ctx.str("reply-to"),
+          path: ctx.str("path"),
+          internal: ctx.bool("internal"),
         },
-      );
+      });
       ctx.out.data(
         res,
         () => `Posted.\n\n${threadsText([res.thread], ctx)}`,
@@ -1514,11 +1402,10 @@ export const TEAM_COMMANDS: Command[] = [
       if (json.resolved === undefined && json.body === undefined) {
         throw new UsageError("Nothing to change", "Pass --resolved, --no-resolved or --text.");
       }
-      const res = await ctx.api.request<{ thread: Thread }>(
-        "PATCH",
-        `/api/comments/${enc(ctx.arg("comment"))}`,
-        { json },
-      );
+      const res = await ctx.api.request("PATCH", `/api/comments/${enc(ctx.arg("comment"))}`, {
+        check: discussionReplies.threadDetail,
+        json,
+      });
       ctx.out.data(res, () => threadsText([res.thread], ctx));
     },
   },
@@ -1531,7 +1418,9 @@ export const TEAM_COMMANDS: Command[] = [
     examples: ["agenticpages comments delete cm_a1b2c3d4e5f6g7h8 --yes"],
     async run(ctx) {
       await ctx.confirm(`Delete comment ${ctx.arg("comment")}?`);
-      const res = await ctx.api.request("DELETE", `/api/comments/${enc(ctx.arg("comment"))}`);
+      const res = await ctx.api.request("DELETE", `/api/comments/${enc(ctx.arg("comment"))}`, {
+        check: teamReplies.acknowledgement,
+      });
       ctx.out.data(res, () => "Deleted.");
     },
   },
@@ -1552,15 +1441,8 @@ export const TEAM_COMMANDS: Command[] = [
     ],
     examples: ["agenticpages comments inbox", "agenticpages comments inbox --filter all --mine"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        stats: { open: number; internal: number; resolved: number };
-        groups: {
-          page: { name: string; viewerUrl: string };
-          open: number;
-          total: number;
-          threads: Thread[];
-        }[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/comments`, {
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/comments`, {
+        check: discussionReplies.commentsInbox,
         query: { filter: ctx.str("filter"), mine: ctx.bool("mine") ? "true" : undefined },
       });
       ctx.out.data(res, () =>
@@ -1594,18 +1476,11 @@ export const TEAM_COMMANDS: Command[] = [
     ],
     examples: ["agenticpages visitors list", "agenticpages visitors list --status invited --json"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        stats: { active: number; invited: number; views: number };
-        visitors: Visitor[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/visitors`, {
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/visitors`, {
+        check: discussionReplies.visitorsList,
         query: { status: ctx.str("status"), q: ctx.str("search") },
       });
-      const source = (v: Visitor) =>
-        v.source.type === "invited"
-          ? `Invited${v.source.by ? ` by ${v.source.by}` : ""}`
-          : v.source.type === "comment"
-            ? "Public comment"
-            : "Email link";
+
       ctx.out.data(
         res,
         () =>
@@ -1629,7 +1504,7 @@ export const TEAM_COMMANDS: Command[] = [
                     v.email,
                     v.name ?? "-",
                     v.status,
-                    source(v),
+                    visitorSource(v),
                     v.lastPage?.name ?? "-",
                     String(v.views),
                     String(v.comments),
@@ -1651,17 +1526,11 @@ export const TEAM_COMMANDS: Command[] = [
     flags: [wsFlag],
     examples: ["agenticpages visitors get ana@client.com"],
     async run(ctx) {
-      const res = await ctx.api.request<{
-        visitor: Visitor;
-        pages: {
-          page: { name: string };
-          views: number;
-          lastAt: string | null;
-          comments: number;
-          invited: boolean;
-        }[];
-        recentComments: { page: { name: string }; body: string; createdAt: string }[];
-      }>("GET", `/api/workspaces/${ws(ctx)}/visitors/${enc(ctx.arg("email"))}`);
+      const res = await ctx.api.request(
+        "GET",
+        `/api/workspaces/${ws(ctx)}/visitors/${enc(ctx.arg("email"))}`,
+        { check: discussionReplies.visitorsGet },
+      );
       ctx.out.data(res, () =>
         [
           details(
@@ -1735,21 +1604,11 @@ export const TEAM_COMMANDS: Command[] = [
         cursor: ctx.str("cursor"),
         limit: ctx.num("limit"),
       };
-      const res = await ctx.api.request<{
-        items: {
-          at: number;
-          type: string;
-          siteName: string;
-          device: string | null;
-          browser: string | null;
-          platform: string | null;
-          path: string | null;
-          target: string | null;
-          version: number | null;
-          commentId: string | null;
-        }[];
-        nextCursor: string | null;
-      }>("GET", `/api/workspaces/${ws(ctx)}/visitors/${enc(ctx.arg("email"))}/timeline`, { query });
+      const res = await ctx.api.request(
+        "GET",
+        `/api/workspaces/${ws(ctx)}/visitors/${enc(ctx.arg("email"))}/timeline`,
+        { check: discussionReplies.visitorsTimeline, query },
+      );
       const labels: Record<string, string> = {
         email_open: "Email image loaded",
         email_sent: "Email accepted",
@@ -1895,14 +1754,10 @@ export const TEAM_COMMANDS: Command[] = [
         if (v !== undefined) query[k] = String(v);
       }
       type Counts = { views: number; matched: number; clicks: number | null };
-      const res = await ctx.api.request<{
-        source: string;
-        days: number;
-        total: Counts | null;
-        previous: Counts | null;
-        items: (Counts & { label: string; openThreads: number | null })[];
-        nextCursor: string | null;
-      }>("GET", `/api/workspaces/${ws(ctx)}/dashboard/traffic`, { query });
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/dashboard/traffic`, {
+        check: analyticsReplies.analyticsDashboard,
+        query,
+      });
       const format = (r: Counts) =>
         r.clicks === null
           ? `${r.views} opens · ${r.matched} known`
@@ -1983,12 +1838,10 @@ export const TEAM_COMMANDS: Command[] = [
         const v = k === "days" || k === "limit" ? ctx.num(k) : ctx.str(k);
         if (v !== undefined) query[k] = String(v);
       }
-      const res = await ctx.api.request<{
-        items: Record<string, string | number | null>[];
-        nextCursor: string | null;
-        days: number;
-        enabled: boolean;
-      }>("GET", `/api/workspaces/${ws(ctx)}/reports`, { query });
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/reports`, {
+        check: analyticsReplies.analyticsReport,
+        query,
+      });
       ctx.out.data(res, () =>
         [
           `${res.days} days · ${res.enabled ? "Measuring" : "Paused"}`,
@@ -2038,24 +1891,8 @@ export const TEAM_COMMANDS: Command[] = [
       if (days !== undefined && ![7, 30, 90].includes(days)) {
         throw new UsageError("--days must be 7, 30 or 90");
       }
-      const res = await ctx.api.request<{
-        days: number;
-        totals: Record<string, number>;
-        topPages: {
-          page: { name: string };
-          views: number;
-          visitors: number;
-          comments: number;
-        }[];
-        people: {
-          email: string;
-          name: string | null;
-          pages: number;
-          views: number;
-          comments: number;
-        }[];
-        readerMix: { team: number; guests: number; anonymous: number };
-      }>("GET", `/api/workspaces/${ws(ctx)}/analytics`, {
+      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/analytics`, {
+        check: analyticsReplies.analyticsWorkspace,
         query: { days: days === undefined ? undefined : String(days), folder: ctx.str("folder") },
       });
       ctx.out.data(res, () =>
@@ -2148,16 +1985,10 @@ export const TEAM_COMMANDS: Command[] = [
         throw new UsageError("--limit must be between 1 and 25");
       }
       const id = await resolveSite(ctx.api, ctx.arg("site"));
-      const res = await ctx.api.request<{
-        totals?: { views: number; visitors: number; comments: number; openComments: number };
-        readers?: {
-          email: string;
-          name: string | null;
-          team: boolean;
-          views: number;
-          lastAt: string;
-        }[];
-      }>("GET", `/api/sites/${enc(id)}/stats`, { query: { days, section, cursor, limit } });
+      const res = await ctx.api.request("GET", `/api/sites/${enc(id)}/stats`, {
+        check: analyticsReplies.sitesStats,
+        query: { days, section, cursor, limit },
+      });
       ctx.out.data(res, () => {
         const lines = [];
         const t = res.totals;

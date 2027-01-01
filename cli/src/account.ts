@@ -3,22 +3,12 @@ import { DEFAULT_URLS } from "../../backend/lib/agent/urls";
 import { createApi } from "./client";
 import { forgetKey, saveKey, credentialsPath } from "./config";
 import { details } from "./output";
+import { accountReplies } from "./replies/account";
 import { CliError, UsageError } from "./types";
 import type { Api, Ctx } from "./types";
 
-type Me = {
-  user: {
-    id: string;
-    email: string;
-    firstName: string | null;
-    lastName: string | null;
-    isAdmin: boolean;
-  };
-  via: string;
-};
-
 export async function whoami(ctx: Ctx): Promise<void> {
-  const me = await ctx.api.request<Me>("GET", "/api/me");
+  const me = await ctx.api.request("GET", "/api/me", { check: accountReplies.identity });
   ctx.out.data(
     { ...me, apiUrl: ctx.api.apiUrl },
     () =>
@@ -47,7 +37,9 @@ export async function login(ctx: Ctx): Promise<void> {
     if (!given.startsWith("ap_")) {
       throw new UsageError("That doesn't look like an AgenticPages key (they start with ap_)");
     }
-    const me = await createApi(io, config.apiUrl, given).request<Me>("GET", "/api/me");
+    const me = await createApi(io, config.apiUrl, given).request("GET", "/api/me", {
+      check: accountReplies.identity,
+    });
     const file = await saveKey(io, config.apiUrl, given, me.user.email);
     out.data(
       { email: me.user.email, apiUrl: config.apiUrl, savedTo: file },
@@ -58,14 +50,8 @@ export async function login(ctx: Ctx): Promise<void> {
   }
 
   const anon = createApi(io, config.apiUrl, null);
-  const start = await anon.request<{
-    deviceCode: string;
-    userCode: string;
-    verificationUri: string;
-    verificationUriComplete: string;
-    expiresIn: number;
-    interval: number;
-  }>("POST", "/api/connect/device", {
+  const start = await anon.request("POST", "/api/connect/device", {
+    check: accountReplies.device,
     json: { clientName: `agenticpages CLI on ${io.hostname}`.slice(0, 60) },
   });
   out.info(`To sign in, open ${out.style.bold(start.verificationUriComplete)}`);
@@ -80,11 +66,8 @@ export async function login(ctx: Ctx): Promise<void> {
   const interval = Math.max(1, start.interval) * 1000;
   const polls = Math.ceil((start.expiresIn * 1000) / interval) + 1;
   for (let i = 0; i < polls; i++) {
-    const res = await anon.request<{
-      status: "pending" | "approved" | "denied" | "expired";
-      apiKey?: string;
-      user?: { email: string };
-    }>("POST", "/api/connect/device/poll", {
+    const res = await anon.request("POST", "/api/connect/device/poll", {
+      check: accountReplies.poll,
       json: { deviceCode: start.deviceCode },
       idempotent: true,
     });
@@ -130,7 +113,7 @@ export async function logout(ctx: Ctx): Promise<void> {
 }
 
 export async function status(ctx: Ctx): Promise<void> {
-  const health = await ctx.api.request<{ status: string; database: boolean }>("GET", "/api/health");
+  const health = await ctx.api.request("GET", "/api/health", { check: accountReplies.health });
   const signedIn = ctx.api.hasKey;
   ctx.out.data(
     { ...health, apiUrl: ctx.api.apiUrl, signedIn },

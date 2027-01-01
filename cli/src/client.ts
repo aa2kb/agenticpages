@@ -3,6 +3,8 @@ import { randomUUID } from "node:crypto";
 import { networkDetail } from "./network-detail";
 import { readErrorBody } from "./read-error-body";
 import { readText } from "./read-text";
+import { clientReplies } from "./replies/client";
+import { readReply } from "./replies/read-reply";
 import { CliError } from "./types";
 import type { Api, Io, RequestOptions } from "./types";
 
@@ -125,11 +127,7 @@ export function createApi(
     apiUrl,
     hasKey: key !== null,
     external,
-    async request<T = unknown>(
-      method: string,
-      path: string,
-      opts: RequestOptions = {},
-    ): Promise<T> {
+    async request<T>(method: string, path: string, opts: RequestOptions<T>): Promise<T> {
       const url = new URL(path, `${apiUrl}/`);
       for (const [k, v] of Object.entries(opts.query ?? {})) {
         if (v !== undefined) url.searchParams.set(k, String(v));
@@ -154,25 +152,7 @@ export function createApi(
         idempotent,
       );
       if (!res.ok) throw await errorFromResponse(res);
-      if (opts.binary) {
-        if (res.headers.get("content-type")?.split(";")[0] !== "application/octet-stream") {
-          throw new CliError("Expected file bytes from the API.", {
-            code: "unexpected_response",
-            status: res.status,
-          });
-        }
-        return new Uint8Array(await res.arrayBuffer()) as T;
-      }
-      const text = await res.text();
-      if (!text) return {} as T;
-      try {
-        return JSON.parse(text) as T;
-      } catch {
-        throw new CliError(`The server did not answer with JSON. Check --api-url (${apiUrl})`, {
-          code: "unexpected_response",
-          status: res.status,
-        });
-      }
+      return readReply(res, opts, apiUrl);
     },
   };
 }
@@ -183,10 +163,10 @@ export async function resolveSite(api: Api, ref: string): Promise<string> {
   const address = ref.replace(/^https?:\/\//i, "").split(/[?#]/, 1)[0]!;
   const wanted = address.split("/", 1)[0]!.toLowerCase();
   for (let page = 1; page <= 20; page++) {
-    const res = await api.request<{
-      sites: { id: string; name: string; subdomain: string; host: string; url: string }[];
-      page: { pages: number };
-    }>("GET", "/api/sites", { query: { page, limit: 100 } });
+    const res = await api.request("GET", "/api/sites", {
+      check: clientReplies.findSites,
+      query: { page, limit: 100 },
+    });
     const hit =
       res.sites.find((s) => {
         const root = s.url?.replace(/^https?:\/\//i, "");
