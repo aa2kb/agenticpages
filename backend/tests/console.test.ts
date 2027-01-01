@@ -5,6 +5,8 @@ import { handleRequest } from "../lib/handle";
 import type { Bindings } from "../lib/types";
 import { makeEnv } from "./support/env";
 
+const anyString: unknown = expect.any(String);
+
 const INDEX =
   '<!doctype html><html><head><meta name="robots" content="noindex"></head><body><div id="root"></div></body></html>';
 
@@ -89,9 +91,9 @@ describe("console on the app host", () => {
     const body = await res!.text();
     expect(JSON.parse(body)).toEqual({
       clerkPublishableKey: "pk_test_abc",
-      apiUrl: expect.any(String),
-      appUrl: expect.any(String),
-      publicUrl: expect.any(String),
+      apiUrl: anyString,
+      appUrl: anyString,
+      publicUrl: anyString,
     });
     expect(body).not.toContain("sk_");
   });

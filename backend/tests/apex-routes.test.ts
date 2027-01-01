@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 
 import { API_PREFIXES } from "../lib/handle";
 import config, { APP_API_PATHS, APEX_API_PATHS, APEX_DOCS_PATHS } from "../void.config";
+import { testEnvironment } from "./support/test-environment";
 
 /** Cloudflare route matching for a path pattern: exact, or a prefix when it ends in "*". */
 const matches = (pattern: string, path: string) =>
@@ -95,13 +96,15 @@ describe("app host routing", () => {
     ]) {
       expect(owns(path), path).toBe(false);
     }
-    if (process.env.AGENTICPAGES_LOCAL === "1") return;
+    if (testEnvironment.AGENTICPAGES_LOCAL === "1") return;
     const routes = config.cloudflare?.routes ?? [];
     const patterns = routes.map((route) => (typeof route === "string" ? route : route.pattern));
     expect(patterns.filter((p) => p.startsWith("app.agenticpages.dev/"))).toEqual(
       APP_API_PATHS.map((p) => `app.agenticpages.dev${p}`),
     );
-    expect(patterns.includes("app.agenticpages.dev")).toBe(process.env.KEEP_CONSOLE_ORIGIN === "1");
+    expect(patterns.includes("app.agenticpages.dev")).toBe(
+      testEnvironment.KEEP_CONSOLE_ORIGIN === "1",
+    );
     expect(patterns[0]).toBe("www.agenticpages.dev/*");
     expect(patterns).toContain("*/*");
     expect(patterns).toContain("source.agenticpages.dev");

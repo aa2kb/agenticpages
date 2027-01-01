@@ -25,11 +25,11 @@ async function setup(access: "public" | "gated" | "private" = "public") {
   });
   const { key } = await h.user(owner.email);
   const ws = (
-    await h.call("PATCH", "/api/workspaces/current", {
+    await h.patch("/api/workspaces/current", {
       key,
       json: { workspaceSubdomain: "sprinklr", confirmSubdomain: "sprinklr" },
     })
-  ).data.workspace;
+  ).field("workspace");
   await h.db
     .update(sites)
     .set({ workspaceId: ws.id, siteSubdomain: "table" })
@@ -42,27 +42,25 @@ async function setup(access: "public" | "gated" | "private" = "public") {
   expect(shell.text).toContain("/viewer/table");
   expect(shell.text).toContain('const prefix="/table"');
   expect(shell.text).not.toContain("File contents");
-  const proof = viewerProofIn(shell.text);
+
   const view = (token?: string) =>
-    h.call("GET", "/api/view/table?track=false&path=/nested/%3Fslide%3D2%23chart", {
+    h.get("/api/view/table?track=false&path=/nested/%3Fslide%3D2%23chart", {
       key: token,
-      headers: { "X-AP-Viewer-Proof": proof },
+      headers: { "X-AP-Viewer-Proof": viewerProofIn(shell.text) },
     });
   return { h, site, key, ws, view };
 }
 
 it("keeps previously issued workspace and site names routable when the allocation policy expands", async () => {
   const { h, site, ws } = await setup();
-  await h.db
-    .update(workspaces)
-    .set({ workspaceSubdomain: "roadmap" })
-    .where(eq(workspaces.id, ws.id));
+  const workspace = eq(workspaces.id, ws.id);
+  await h.db.update(workspaces).set({ workspaceSubdomain: "roadmap" }).where(workspace);
   await h.db.update(sites).set({ subdomain: "invites" }).where(eq(sites.id, site.id));
   const viewer = await fetchHost(h, "roadmap.agenticpages.test", "/invites", { headers: top });
   expect(viewer.status).toBe(200);
   expect(viewer.text).toContain("/viewer/invites");
-  const read = await h.call("GET", "/api/view/invites?track=false");
-  expect(read.data.page.viewerUrl).toBe("https://roadmap.agenticpages.test/invites");
+  const read = await h.get("/api/view/invites?track=false");
+  expect(read.body("viewer").page.viewerUrl).toBe("https://roadmap.agenticpages.test/invites");
 });
 
 it.each(["public", "private", "gated"] as const)(
@@ -104,16 +102,18 @@ it.each(["public", "private", "gated"] as const)(
       expect(anon.data).toMatchObject({ access: "sign_in", frameUrl: null, page: null });
     }
     if (access === "private") {
-      expect((await view((await h.user()).key)).data.access).toBe("forbidden");
+      expect((await view((await h.user()).key)).field("access")).toBe("forbidden");
     }
-    expect((await h.call("GET", "/api/view/table", { key })).data.frameUrl).toBeNull();
+    expect((await h.get("/api/view/table", { key })).data).toMatchObject({
+      frameUrl: null,
+    });
     const allowed = access === "public" ? anon : await view(key);
     expect(allowed.data).toMatchObject({
       domainViewer: true,
       access: "allow",
       page: { viewerUrl: root, url: root },
     });
-    const ticket = new URL(allowed.data.frameUrl);
+    const ticket = new URL(allowed.field("frameUrl"));
     expect(ticket.hostname).toBe(source);
     const start = () => fetchHost(h, source, ticket.pathname + ticket.search, { headers: frame });
     expect(
@@ -140,10 +140,8 @@ it.each(["public", "private", "gated"] as const)(
         })
       ).text,
     ).toBe("bytes");
-    await h.db
-      .update(workspaces)
-      .set({ workspaceSubdomain: "renamed" })
-      .where(eq(workspaces.id, ws.id));
+    const workspace = eq(workspaces.id, ws.id);
+    await h.db.update(workspaces).set({ workspaceSubdomain: "renamed" }).where(workspace);
     expect((await read()).status).toBe(404);
     expect((await view(key)).status).toBe(404);
     expect((await fetchHost(h, host, "/table")).status).toBe(404);
@@ -159,8 +157,8 @@ it.each(["domain", "workspace"] as const)(
     const { h, site, view, ws } = await setup("private");
     const visitor = await h.user("viewer@accepted.example");
     await h.db.update(sites).set({ accessLevel }).where(eq(sites.id, site.id));
-    expect((await view()).data.access).toBe("sign_in");
-    expect((await view(visitor.key)).data.access).toBe("forbidden");
+    expect((await view()).field("access")).toBe("sign_in");
+    expect((await view(visitor.key)).field("access")).toBe("forbidden");
     if (accessLevel === "workspace") {
       await h.db.insert(workspaceMembers).values({
         id: "test-member",
@@ -177,8 +175,8 @@ it.each(["domain", "workspace"] as const)(
         .where(eq(workspaces.id, ws.id));
     }
     const allowed = await view(visitor.key);
-    expect(allowed.data.access).toBe("allow");
-    const url = new URL(allowed.data.frameUrl);
+    expect(allowed.field("access")).toBe("allow");
+    const url = new URL(allowed.field("frameUrl"));
     const grant = await fetchHost(h, source, url.pathname + url.search, { headers: frame });
     expect(grant.status).toBe(303);
     const cookie = grant.headers.get("set-cookie")!.split(";")[0]!;
@@ -202,7 +200,7 @@ it.each(["domain", "workspace"] as const)(
     } else {
       await h.db.update(workspaces).set({ domainSharing: false }).where(eq(workspaces.id, ws.id));
     }
-    expect((await view(visitor.key)).data.access).toBe("forbidden");
+    expect((await view(visitor.key)).field("access")).toBe("forbidden");
     expect((await read()).status).toBe(404);
     expect((await image()).status).toBe(404);
   },
@@ -210,8 +208,8 @@ it.each(["domain", "workspace"] as const)(
 
 it("uses the same address for site details, listings, new pages and directory rows", async () => {
   const { h, site, key } = await setup();
-  const get = async (path: string) => (await h.call("GET", `/api/${path}`, { key })).data;
-  expect((await get(`sites/${site.id}`)).site).toMatchObject({
+  const get = (path: string) => h.get(`/api/${path}`, { key });
+  expect((await get(`sites/${site.id}`)).field("site")).toMatchObject({
     host,
     activeDomainUrl: root,
     workspaceSiteUrl: root,
@@ -225,21 +223,23 @@ it("uses the same address for site details, listings, new pages and directory ro
     "workspaces/current/pages?view=sites",
   ]) {
     const res = await get(path);
-    expect((res.sites ?? res.pages)[0]).toMatchObject({ url: root, viewerUrl: root });
+    expect((path === "sites" ? res.field("sites") : res.field("pages"))[0]).toMatchObject({
+      url: root,
+      viewerUrl: root,
+    });
   }
-  expect((await get("sites/links")).links[0]).toMatchObject({ host, url: root });
-  expect((await get("sites/available-domains")).domains).toEqual([]);
+  expect((await get("sites/links")).field("links")[0]).toMatchObject({ host, url: root });
+  expect((await get("sites/available-domains")).data).toMatchObject({ domains: [] });
   expect(
-    (await h.call("POST", `/api/sites/${site.id}/domains`, { key, json: { name: "alias" } }))
-      .status,
+    (await h.post(`/api/sites/${site.id}/domains`, { key, json: { name: "alias" } })).status,
   ).toBe(400);
-  const create = (subdomain: string) => h.call("POST", "/api/sites", { key, json: { subdomain } });
+  const create = (subdomain: string) => h.post("/api/sites", { key, json: { subdomain } });
   expect((await create("sprinklr")).status).toBe(409);
   const second = await create("second");
-  expect(second.data.site.viewerUrl).toBe(`https://${host}/second`);
+  expect(second.field("site").viewerUrl).toBe(`https://${host}/second`);
   expect((await fetchHost(h, host, "/second")).status).toBe(200);
   const other = await h.user();
-  const conflict = await h.call("PATCH", "/api/workspaces/current", {
+  const conflict = await h.patch("/api/workspaces/current", {
     key: other.key,
     json: { workspaceSubdomain: "table", confirmSubdomain: "table" },
   });
@@ -251,7 +251,7 @@ it.each(["public", "private", "gated"] as const)(
   async (access) => {
     const { h, view, key } = await setup(access);
     h.env.AP_READ_ONLY = "1";
-    const ticket = new URL((await view(access === "public" ? undefined : key)).data.frameUrl);
+    const ticket = new URL((await view(access === "public" ? undefined : key)).field("frameUrl"));
     expect(ticket.search).toMatch(/^\?t=[A-Za-z0-9_-]+$/);
     const path = ticket.pathname + ticket.search;
     expect(

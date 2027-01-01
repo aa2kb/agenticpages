@@ -8,6 +8,7 @@ import { COMMANDS } from "../../cli/src/commands";
 import { createApi } from "../lib/app";
 import { listOperations } from "../lib/helpers/list-operations";
 import { makeHarness } from "./support/helpers";
+import { apiContract } from "./support/read-contract";
 
 const OPERATIONS = listOperations(createApi());
 const byPath: ReadonlyMap<string, (typeof COMMANDS)[number]> = new Map(
@@ -72,9 +73,7 @@ describe("API and CLI parity", () => {
     const { status, data } = await h.call("GET", "/api/openapi.json");
     expect(status).toBe(200);
     const seen = new Map<string, string>();
-    for (const item of Object.values(
-      data.paths as Record<string, Record<string, { operationId?: string; "x-cli"?: string }>>,
-    )) {
+    for (const item of Object.values(apiContract.parse(data).paths)) {
       for (const op of Object.values(item)) {
         if (op?.operationId && op["x-cli"]) seen.set(op.operationId, op["x-cli"]);
       }

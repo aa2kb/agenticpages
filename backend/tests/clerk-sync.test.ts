@@ -8,6 +8,8 @@ import { issueKey } from "../lib/routes/keys";
 import { catchUp } from "../lib/services/clerk-sync";
 import { makeHarness } from "./support/helpers";
 
+const anyDate: unknown = expect.any(Date);
+
 const session = vi.hoisted(() => vi.fn());
 vi.mock("@clerk/backend", () => ({ verifyToken: session }));
 const key = randomBytes(32);
@@ -54,7 +56,7 @@ function setup() {
       "svix-signature": `v1,${mac}`,
       "content-type": "application/json",
     };
-    const response = await h.call("POST", path, {
+    const response = await h.post(path, {
       headers,
       body: body + (options.changed ? " " : ""),
     });
@@ -67,7 +69,7 @@ function setup() {
   };
   const read = () => h.db.select().from(users);
   const exchange = () =>
-    h.call("POST", "/api/session/exchange", { json: { token: "verified-test-session" } });
+    h.post("/api/session/exchange", { json: { token: "verified-test-session" } });
   return { ...h, send, read, exchange };
 }
 
@@ -91,7 +93,7 @@ describe("Clerk signed account lifecycle", () => {
     const read = () =>
       Promise.all(
         [{ headers: { cookie } }, { key }].map(
-          async (opts) => (await h.call("GET", "/api/me", opts)).status,
+          async (opts) => (await h.get("/api/me", opts)).status,
         ),
       );
     expect(await read()).toEqual([200, 200]);
@@ -111,7 +113,7 @@ describe("Clerk signed account lifecycle", () => {
     expect(await read()).toEqual([401, 401]);
     expect(
       (
-        await h.call("POST", "/mcp", {
+        await h.post("/mcp", {
           key: cli.secret,
           json: { jsonrpc: "2.0", id: 1, method: "ping" },
         })
@@ -119,8 +121,8 @@ describe("Clerk signed account lifecycle", () => {
     ).toBe(401);
     expect(await h.read()).toMatchObject([{ deletedAt: new Date(now + 1), legacyDeleted: true }]);
     expect(await h.db.select().from(apiKeys)).toMatchObject([
-      { revokedAt: expect.any(Date) },
-      { revokedAt: expect.any(Date) },
+      { revokedAt: anyDate },
+      { revokedAt: anyDate },
     ]);
     const rows = await h.db.select().from(sessions);
     expect(rows).toHaveLength(1);
@@ -172,13 +174,13 @@ describe("Clerk signed account lifecycle", () => {
     const id = user.clerkId;
     vi.stubGlobal("fetch", async () => Response.json(profile(id)));
     expect(await h.send("user.updated", { ...profile(id), locked: true })).toBe(200);
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(200);
+    expect((await h.get("/api/me", { key })).status).toBe(200);
     expect(await h.send("user.updated", { ...profile(id, now + 1), banned: true })).toBe(200);
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
+    expect((await h.get("/api/me", { key })).status).toBe(401);
     expect(await h.read()).toMatchObject([{ banned: true, deletedAt: null }]);
     expect(await h.send("user.updated", profile(id, now + 2))).toBe(200);
     expect(await h.read()).toMatchObject([{ banned: false }]);
-    expect((await h.call("GET", "/api/me", { key })).status).toBe(401);
+    expect((await h.get("/api/me", { key })).status).toBe(401);
   });
 
   it("rejects unsigned, altered, expired, oversized and wrong-instance deliveries and fails closed without a secret", async () => {
@@ -186,7 +188,7 @@ describe("Clerk signed account lifecycle", () => {
     const data = profile("unknown");
     const lookup = vi.fn();
     vi.stubGlobal("fetch", lookup);
-    expect((await h.call("POST", path, { json: {} })).status).toBe(400);
+    expect((await h.post(path, { json: {} })).status).toBe(400);
     for (const options of [{ changed: true }, { stale: true }, { instance: "ins_other" }]) {
       expect(await h.send("user.updated", data, now, options)).toBe(400);
     }
@@ -202,7 +204,7 @@ describe("Clerk signed account lifecycle", () => {
     const { key } = await h.user();
     const lookup = vi.fn();
     vi.stubGlobal("fetch", lookup);
-    const response = await h.call("POST", path, {
+    const response = await h.post(path, {
       key,
       json: {},
       headers: { "idempotency-key": "delivery" },
@@ -210,8 +212,8 @@ describe("Clerk signed account lifecycle", () => {
     expect(response.status).toBe(400);
     expect(lookup).not.toHaveBeenCalled();
     expect(await h.db.select().from(apiKeys)).toMatchObject([{ lastUsedAt: null }]);
-    const wrongHost = await h.call("POST", path, { host: "agenticpages.test", json: {} });
-    expect(wrongHost.data.error.code).toBe("invalid_destination");
+    const wrongHost = await h.post(path, { host: "agenticpages.test", json: {} });
+    expect(wrongHost.field("error").code).toBe("invalid_destination");
   });
 
   it("refuses redirects without sending the provider key to another destination", async () => {
@@ -244,7 +246,7 @@ describe("Clerk signed account lifecycle", () => {
       .update(users)
       .set({ legacyDeleted: false, deletedAt: null })
       .where(eq(users.id, user.id));
-    expect(await h.read()).toMatchObject([{ deletedAt: expect.any(Date), legacyDeleted: true }]);
+    expect(await h.read()).toMatchObject([{ deletedAt: anyDate, legacyDeleted: true }]);
   });
 });
 
@@ -272,7 +274,7 @@ describe("daily Clerk catch-up", () => {
     expect(all).toHaveLength(3);
     expect(all.find((u) => u.clerkId === a.user.clerkId)?.clerkUpdatedAt).toEqual(new Date(now));
     expect(all.find((u) => u.clerkId === b.user.clerkId)?.deletedAt).toBeTruthy();
-    expect((await h.call("GET", "/api/me", { key: b.key })).status).toBe(401);
+    expect((await h.get("/api/me", { key: b.key })).status).toBe(401);
   });
   it("returns 200, 401, 401 for a session and key after a missed deletion and delayed update", async () => {
     const h = setup();
@@ -284,9 +286,7 @@ describe("daily Clerk catch-up", () => {
     const cookie = login.headers.get("set-cookie")!.split(";")[0]!;
     const access = () =>
       Promise.all(
-        [{ headers: { cookie } }, { key }].map(
-          async (opt) => (await h.call("GET", "/api/me", opt)).status,
-        ),
+        [{ headers: { cookie } }, { key }].map(async (opt) => (await h.get("/api/me", opt)).status),
       );
     expect(await access()).toEqual([200, 200]);
     vi.stubGlobal("fetch", list([]));

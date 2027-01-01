@@ -6,6 +6,8 @@ import { rollupWeeks, syncAnalytics, weekStartOf } from "../../lib/services/anal
 import { makeHarness } from "../support/helpers";
 import { seedSite } from "../support/test-seed";
 
+const anyString: unknown = expect.any(String);
+
 const aeResponse = (data: unknown[]) => new Response(JSON.stringify({ data }), { status: 200 });
 const configured = { CF_ACCOUNT_ID: "acct1", CF_ANALYTICS_TOKEN: "an-secret" } as const;
 // Wednesday 2026-12-16 12:00 UTC: this week starts Monday 2026-12-14.
@@ -138,12 +140,12 @@ describe("weekly analytics route", () => {
     const owner = await h.user();
     const other = await h.user();
     const site = await seedSite(h, owner.user.id);
-    expect(
-      (await h.call("GET", `/api/sites/${site.id}/analytics/weekly`, { key: other.key })).status,
-    ).toBe(404);
-    expect((await h.call("GET", `/api/sites/${site.id}/analytics/weekly`)).status).toBe(401);
+    expect((await h.get(`/api/sites/${site.id}/analytics/weekly`, { key: other.key })).status).toBe(
+      404,
+    );
+    expect((await h.get(`/api/sites/${site.id}/analytics/weekly`)).status).toBe(401);
 
-    const empty = await h.call("GET", `/api/sites/${site.id}/analytics/weekly`, { key: owner.key });
+    const empty = await h.get(`/api/sites/${site.id}/analytics/weekly`, { key: owner.key });
     expect(empty.data).toEqual({
       enabled: true,
       weeks: [],
@@ -171,10 +173,10 @@ describe("weekly analytics route", () => {
       },
       { siteId: site.id, weekStart: old, visitors: 1, pageviews: 1, sessions: 1 },
     ]);
-    const r = await h.call("GET", `/api/sites/${site.id}/analytics/weekly?weeks=4`, {
+    const r = await h.get(`/api/sites/${site.id}/analytics/weekly?weeks=4`, {
       key: owner.key,
     });
-    expect(r.data.weeks).toEqual([
+    expect(r.field("weeks")).toEqual([
       {
         weekStart: today,
         visitors: 4,
@@ -182,20 +184,18 @@ describe("weekly analytics route", () => {
         sessions: 5,
         avgSessionDuration: 12.5,
         bounceRate: 0.4,
-        syncedAt: expect.any(String),
+        syncedAt: anyString,
       },
     ]);
-    const wide = await h.call("GET", `/api/sites/${site.id}/analytics/weekly?weeks=52`, {
+    const wide = await h.get(`/api/sites/${site.id}/analytics/weekly?weeks=52`, {
       key: owner.key,
     });
-    expect(wide.data.weeks.map((w: { weekStart: string }) => w.weekStart)).toEqual([old, today]);
+    expect(wide.field("weeks").map((w) => w.weekStart)).toEqual([old, today]);
     expect(
-      (await h.call("GET", `/api/sites/${site.id}/analytics/weekly?weeks=0`, { key: owner.key }))
-        .status,
+      (await h.get(`/api/sites/${site.id}/analytics/weekly?weeks=0`, { key: owner.key })).status,
     ).toBe(400);
     expect(
-      (await h.call("GET", `/api/sites/${site.id}/analytics/weekly?weeks=53`, { key: owner.key }))
-        .status,
+      (await h.get(`/api/sites/${site.id}/analytics/weekly?weeks=53`, { key: owner.key })).status,
     ).toBe(400);
   });
 });

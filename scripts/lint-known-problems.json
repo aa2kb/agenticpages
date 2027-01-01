@@ -905,52 +905,36 @@
       "standard/short-names": 5,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 3,
-      "typescript/no-unsafe-assignment": 10,
-      "typescript/no-unsafe-member-access": 7,
       "vitest/prefer-each": 1
     },
     "backend/tests/agent/agent.test.ts": {
       "complexity": 4,
-      "max-lines": 435,
+      "max-lines": 433,
       "max-lines-per-function": 307,
       "max-lines-per-function fakeApi": 5,
       "max-params mcp": 1,
       "standard/short-names": 26,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/no-explicit-any": 3,
-      "typescript/no-unsafe-argument": 2,
-      "typescript/no-unsafe-assignment": 14,
-      "typescript/no-unsafe-call": 7,
-      "typescript/no-unsafe-member-access": 68,
-      "typescript/no-unsafe-return": 2,
+      "typescript/explicit-function-return-type": 4,
       "typescript/strict-boolean-expressions": 1,
       "unicorn/no-array-sort": 1
     },
     "backend/tests/apex-routes.test.ts": {
-      "node/no-process-env": 2,
       "standard/short-names": 1,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 4,
-      "typescript/no-unnecessary-condition": 4,
-      "typescript/no-unsafe-member-access": 2
+      "typescript/no-unnecessary-condition": 4
     },
     "backend/tests/api-contract.test.ts": {
-      "complexity": 21,
+      "complexity": 16,
       "max-depth": 4,
-      "max-lines": 770,
-      "max-lines-per-function": 426,
+      "max-lines": 755,
+      "max-lines-per-function": 418,
       "standard/short-names": 63,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 9,
-      "typescript/no-explicit-any": 20,
-      "typescript/no-unsafe-argument": 26,
-      "typescript/no-unsafe-assignment": 39,
-      "typescript/no-unsafe-call": 15,
-      "typescript/no-unsafe-member-access": 140,
-      "typescript/no-unsafe-return": 4,
+      "typescript/explicit-function-return-type": 7,
       "typescript/require-array-sort-compare": 1,
-      "typescript/strict-boolean-expressions": 14,
+      "typescript/strict-boolean-expressions": 3,
       "unicorn/no-array-callback-reference": 1,
       "unicorn/no-array-for-each": 1,
       "unicorn/no-array-sort": 5,
@@ -959,14 +943,11 @@
       "vitest/prefer-strict-boolean-matchers": 8
     },
     "backend/tests/auth.test.ts": {
-      "max-lines-per-function": 42,
+      "max-lines-per-function": 41,
       "standard/clear-names": 1,
       "standard/short-names": 20,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 2,
-      "typescript/no-unsafe-assignment": 20,
-      "typescript/no-unsafe-call": 1,
-      "typescript/no-unsafe-member-access": 40
+      "typescript/explicit-function-return-type": 2
     },
     "backend/tests/brand.test.ts": {
       "standard/tests-beside-code": 1,
@@ -978,16 +959,14 @@
       "typescript/explicit-function-return-type": 1
     },
     "backend/tests/clerk-sync.test.ts": {
-      "max-lines": 113,
-      "max-lines-per-function": 143,
+      "max-lines": 112,
+      "max-lines-per-function": 141,
       "max-params": 1,
       "no-shadow": 4,
       "standard/clear-names": 5,
       "standard/short-names": 16,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 9,
-      "typescript/no-unsafe-assignment": 3,
-      "typescript/no-unsafe-member-access": 1,
       "typescript/restrict-template-expressions": 1,
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 1
@@ -997,34 +976,25 @@
       "standard/clear-names": 2,
       "standard/short-names": 2,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 3,
-      "typescript/no-unsafe-assignment": 3
+      "typescript/explicit-function-return-type": 3
     },
     "backend/tests/db-diagram/mermaid.test.ts": {
       "standard/tests-beside-code": 1
     },
     "backend/tests/ops.test.ts": {
-      "max-lines-per-function": 12,
+      "max-lines-per-function": 10,
       "standard/short-names": 5,
       "standard/tests-beside-code": 1,
-      "typescript/no-unnecessary-condition": 1,
-      "typescript/no-unsafe-assignment": 1,
-      "typescript/no-unsafe-member-access": 1
+      "typescript/no-unnecessary-condition": 1
     },
     "backend/tests/routes/files.test.ts": {
-      "max-lines": 615,
-      "max-lines-per-function": 453,
+      "max-lines": 612,
+      "max-lines-per-function": 447,
       "max-params": 2,
       "standard/clear-names": 6,
       "standard/short-names": 35,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 18,
-      "typescript/no-explicit-any": 8,
-      "typescript/no-unsafe-argument": 24,
-      "typescript/no-unsafe-assignment": 24,
-      "typescript/no-unsafe-call": 14,
-      "typescript/no-unsafe-member-access": 106,
-      "typescript/no-unsafe-return": 9,
       "typescript/require-array-sort-compare": 2,
       "unicorn/no-array-callback-reference": 1,
       "unicorn/no-array-sort": 8,
@@ -1033,63 +1003,40 @@
     },
     "backend/tests/routes/invitations.test.ts": {
       "max-lines": 80,
-      "max-lines-per-function": 197,
+      "max-lines-per-function": 196,
       "standard/clear-names": 5,
       "standard/short-names": 10,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 11,
-      "typescript/no-unsafe-argument": 2,
-      "typescript/no-unsafe-assignment": 14,
-      "typescript/no-unsafe-member-access": 40,
-      "typescript/no-unsafe-return": 1,
       "typescript/require-array-sort-compare": 1,
-      "unicorn/new-for-builtins": 1,
       "unicorn/no-array-sort": 1
     },
     "backend/tests/routes/sites.test.ts": {
-      "max-lines": 341,
-      "max-lines-per-function": 161,
+      "max-lines": 338,
+      "max-lines-per-function": 160,
       "standard/clear-names": 5,
       "standard/short-names": 27,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 6,
-      "typescript/no-explicit-any": 4,
-      "typescript/no-unsafe-argument": 5,
-      "typescript/no-unsafe-assignment": 10,
-      "typescript/no-unsafe-call": 3,
-      "typescript/no-unsafe-member-access": 61,
-      "typescript/no-unsafe-return": 5,
-      "typescript/require-array-sort-compare": 1,
       "unicorn/no-array-sort": 1
     },
     "backend/tests/routes/subdomains.test.ts": {
-      "max-lines": 24,
-      "max-lines-per-function": 152,
+      "max-lines": 22,
+      "max-lines-per-function": 149,
       "standard/clear-names": 4,
       "standard/short-names": 8,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 6,
-      "typescript/no-unsafe-argument": 7,
-      "typescript/no-unsafe-assignment": 21,
-      "typescript/no-unsafe-member-access": 46,
-      "typescript/no-unsafe-return": 2,
-      "typescript/require-array-sort-compare": 2,
+      "typescript/require-array-sort-compare": 1,
       "unicorn/no-array-sort": 2
     },
     "backend/tests/routes/teams.test.ts": {
-      "max-lines": 988,
-      "max-lines-per-function": 973,
+      "max-lines": 957,
+      "max-lines-per-function": 929,
       "standard/clear-names": 9,
       "standard/short-names": 45,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 23,
-      "typescript/no-explicit-any": 20,
-      "typescript/no-unsafe-argument": 11,
-      "typescript/no-unsafe-assignment": 85,
-      "typescript/no-unsafe-call": 28,
-      "typescript/no-unsafe-member-access": 220,
-      "typescript/no-unsafe-return": 19,
-      "typescript/strict-boolean-expressions": 1
+      "typescript/explicit-function-return-type": 23
     },
     "backend/tests/routes/visitor-activity.test.ts": {
       "max-lines": 132,
@@ -1099,36 +1046,25 @@
       "standard/no-boolean-flags": 2,
       "standard/short-names": 9,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 12,
-      "typescript/no-unsafe-argument": 11,
-      "typescript/no-unsafe-assignment": 27,
-      "typescript/no-unsafe-call": 4,
-      "typescript/no-unsafe-member-access": 49,
-      "typescript/no-unsafe-return": 2
+      "typescript/explicit-function-return-type": 12
     },
     "backend/tests/serve/gate.test.ts": {
-      "max-lines": 66,
-      "max-lines-per-function": 149,
+      "max-lines": 63,
+      "max-lines-per-function": 146,
       "max-params": 1,
       "standard/clear-names": 1,
       "standard/short-names": 22,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 4,
-      "typescript/no-unsafe-member-access": 1
+      "typescript/explicit-function-return-type": 4
     },
     "backend/tests/serve/measure.test.ts": {
-      "max-lines": 44,
-      "max-lines-per-function": 33,
+      "max-lines": 42,
+      "max-lines-per-function": 31,
       "max-params": 1,
       "standard/clear-names": 1,
       "standard/short-names": 6,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 4,
-      "typescript/no-unsafe-assignment": 10,
-      "typescript/no-unsafe-call": 4,
-      "typescript/no-unsafe-member-access": 38,
-      "typescript/no-unsafe-return": 1,
-      "unicorn/new-for-builtins": 1,
       "unicorn/no-array-callback-reference": 1,
       "unicorn/no-array-sort": 1,
       "vitest/prefer-strict-boolean-matchers": 3
@@ -1148,31 +1084,22 @@
       "standard/clear-names": 2,
       "standard/short-names": 9,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 5,
-      "typescript/no-unsafe-argument": 2,
-      "typescript/no-unsafe-member-access": 10
+      "typescript/explicit-function-return-type": 5
     },
     "backend/tests/serve/workspace-viewer.test.ts": {
-      "max-lines": 65,
+      "max-lines": 64,
       "max-lines-per-function": 35,
       "standard/clear-names": 5,
       "standard/short-names": 6,
       "standard/tests-beside-code": 1,
-      "typescript/explicit-function-return-type": 8,
-      "typescript/no-unsafe-argument": 7,
-      "typescript/no-unsafe-assignment": 8,
-      "typescript/no-unsafe-member-access": 24,
-      "typescript/no-unsafe-return": 1
+      "typescript/explicit-function-return-type": 8
     },
     "backend/tests/services/analytics.test.ts": {
-      "max-lines-per-function": 42,
+      "max-lines-per-function": 38,
       "standard/short-names": 5,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 1,
       "typescript/no-base-to-string": 2,
-      "typescript/no-unsafe-assignment": 1,
-      "typescript/no-unsafe-call": 1,
-      "typescript/no-unsafe-member-access": 2,
       "unicorn/no-array-sort": 1,
       "unicorn/prefer-response-static-json": 1
     },
@@ -1182,27 +1109,23 @@
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 1,
       "typescript/no-base-to-string": 1,
-      "typescript/no-unsafe-member-access": 1,
       "unicorn/prefer-response-static-json": 3
     },
     "backend/tests/services/domains.test.ts": {
-      "max-lines": 193,
-      "max-lines-per-function": 194,
+      "max-lines": 190,
+      "max-lines-per-function": 190,
       "standard/clear-names": 1,
       "standard/short-names": 23,
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 2,
       "typescript/no-base-to-string": 2,
-      "typescript/no-unsafe-argument": 1,
-      "typescript/no-unsafe-assignment": 3,
-      "typescript/no-unsafe-member-access": 19,
       "typescript/require-array-sort-compare": 1,
       "unicorn/no-array-sort": 1,
       "unicorn/prefer-response-static-json": 2
     },
     "backend/tests/services/hosting.test.ts": {
-      "max-lines": 48,
-      "max-lines-per-function": 54,
+      "max-lines": 45,
+      "max-lines-per-function": 50,
       "max-params": 1,
       "standard/clear-names": 1,
       "standard/no-boolean-flags": 1,
@@ -1210,11 +1133,6 @@
       "standard/tests-beside-code": 1,
       "typescript/explicit-function-return-type": 8,
       "typescript/no-base-to-string": 1,
-      "typescript/no-unsafe-argument": 2,
-      "typescript/no-unsafe-assignment": 3,
-      "typescript/no-unsafe-call": 1,
-      "typescript/no-unsafe-member-access": 11,
-      "typescript/no-unsafe-return": 2,
       "typescript/require-array-sort-compare": 1,
       "typescript/return-await": 1,
       "unicorn/error-message": 2,
@@ -1229,8 +1147,7 @@
       "unicorn/prefer-module": 1
     },
     "backend/tests/services/postgres.test.ts": {
-      "standard/tests-beside-code": 1,
-      "typescript/no-unsafe-member-access": 1
+      "standard/tests-beside-code": 1
     },
     "backend/tests/session-status.test.ts": {
       "max-lines-per-function": 8,
@@ -1241,29 +1158,18 @@
     "backend/tests/support/env.ts": {
       "complexity put": 7,
       "standard/short-names": 5,
-      "typescript/explicit-function-return-type": 6,
-      "typescript/no-unsafe-assignment": 1,
-      "typescript/no-unsafe-call": 2,
-      "typescript/no-unsafe-class-instance-assignment": 3,
-      "typescript/no-unsafe-member-access": 2
+      "typescript/explicit-function-return-type": 6
     },
     "backend/tests/support/helpers.ts": {
       "standard/clear-names": 1,
       "standard/short-names": 1,
-      "typescript/explicit-function-return-type": 3,
-      "typescript/no-explicit-any": 1,
-      "typescript/no-unsafe-assignment": 1
+      "typescript/explicit-function-return-type": 3
     },
     "backend/tests/support/postgres.ts": {
-      "node/no-process-env": 1,
       "promise/always-return": 1,
       "promise/prefer-await-to-then": 1,
       "typescript/explicit-function-return-type": 1,
-      "typescript/no-misused-promises": 1,
-      "typescript/no-unsafe-argument": 1,
-      "typescript/no-unsafe-assignment": 2,
-      "typescript/no-unsafe-member-access": 1,
-      "typescript/strict-boolean-expressions": 1
+      "typescript/no-misused-promises": 1
     },
     "backend/tests/support/test-seed.ts": {
       "standard/short-names": 1,

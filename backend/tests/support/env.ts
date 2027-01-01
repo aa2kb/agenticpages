@@ -1,3 +1,4 @@
+import { toBase64Url } from "../../lib/helpers/ids";
 import type { Bindings } from "../../lib/types";
 /** Test bindings: isolated PostgreSQL (real migrations), a Map-backed R2, a recording email sender. */
 import { createTestPool } from "./postgres";
@@ -47,7 +48,7 @@ export class FakeR2 {
       customMetadata: options?.customMetadata,
       httpMetadata: options?.httpMetadata as R2HTTPMetadata | undefined,
     });
-    return { key, etag, size: body.byteLength } as R2Object;
+    return { key, etag, size: body.byteLength };
   }
   async get(key: string) {
     const o = this.objects.get(key);
@@ -70,13 +71,13 @@ export class FakeR2 {
   async head(key: string) {
     const o = this.objects.get(key);
     return o
-      ? ({
+      ? {
           key,
           size: o.body.byteLength,
           etag: o.etag,
           customMetadata: o.customMetadata,
           httpMetadata: o.httpMetadata,
-        } as R2Object)
+        }
       : null;
   }
   async delete(keys: string | string[]) {
@@ -86,8 +87,8 @@ export class FakeR2 {
     const prefix = options?.prefix ?? "";
     const objects = [...this.objects.entries()]
       .filter(([k]) => k.startsWith(prefix))
-      .map(([key, o]) => ({ key, size: o.body.byteLength }) as R2Object);
-    return { objects, truncated: false, delimitedPrefixes: [] } as unknown as R2Objects;
+      .map(([key, o]) => ({ key, size: o.body.byteLength }));
+    return { objects, truncated: false, delimitedPrefixes: [] };
   }
 }
 
@@ -115,9 +116,7 @@ export function makeEnv(overrides: Overrides = {}) {
     EMAIL_DELIVERY: "binding",
     EMAIL_MONTHLY_CAP: "2500",
     ADMIN_EMAILS: "admin@example.com",
-    TOKEN_ENCRYPTION_KEY: Buffer.from(crypto.getRandomValues(new Uint8Array(32))).toString(
-      "base64url",
-    ),
+    TOKEN_ENCRYPTION_KEY: toBase64Url(crypto.getRandomValues(new Uint8Array(32))),
     SERVICE_ACCOUNT_API_TOKEN: "service-token-for-tests",
     ...overrides,
   } as Bindings;

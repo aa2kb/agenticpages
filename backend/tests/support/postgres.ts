@@ -4,6 +4,8 @@ import { readMigrationFiles } from "drizzle-orm/migrator";
 import { Pool } from "pg";
 import { onTestFinished } from "vitest";
 
+import { testEnvironment } from "./test-environment";
+
 const ddl = readMigrationFiles({
   migrationsFolder: resolve(import.meta.dirname, "../../db/postgres"),
 })
@@ -13,7 +15,7 @@ const ddl = readMigrationFiles({
 
 /** A fresh schema per harness. Tests use the same driver, constraints and triggers as the Worker. */
 export function createTestPool() {
-  const connectionString = process.env.PG_TEST_URL;
+  const connectionString = testEnvironment.PG_TEST_URL;
   if (
     !connectionString ||
     !/^postgresql:\/\/[a-z_][a-z_0-9]*@127\.0\.0\.1:\d+\/postgres$/.test(connectionString)

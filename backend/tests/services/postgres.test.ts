@@ -37,9 +37,9 @@ it("rolls back a failed batch and preserves bigint milliseconds", async () => {
   ).rejects.toMatchObject({ code: "23505" });
   expect((await pool.query("SELECT * FROM rate_limits")).rows).toHaveLength(0);
   await pool.query("INSERT INTO rate_limits(key,count,reset_at) VALUES ('k',1,1800000000002)");
-  expect((await pool.query("SELECT reset_at FROM rate_limits")).rows[0].reset_at).toBe(
-    1_800_000_000_002,
-  );
+  expect(
+    (await pool.query<{ reset_at: number }>("SELECT reset_at FROM rate_limits")).rows[0]?.reset_at,
+  ).toBe(1_800_000_000_002);
 });
 
 it("guards personal drives and still allows a workspace cascade", async () => {

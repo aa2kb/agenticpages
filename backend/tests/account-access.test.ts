@@ -7,6 +7,8 @@ import { issueKey } from "../lib/routes/keys";
 import { applyEvent } from "../lib/services/clerk-sync";
 import { makeHarness } from "./support/helpers";
 
+const anyDate: unknown = expect.any(Date);
+
 afterEach(() => {
   vi.restoreAllMocks();
   vi.unstubAllGlobals();
@@ -70,7 +72,7 @@ describe("account status after local authentication", () => {
       expect(keys.every((k) => k.revokedAt)).toBe(true);
       expect(await h.db.select().from(sessions)).toHaveLength(1);
       expect(await h.db.select().from(users).where(eq(users.id, user.id))).toMatchObject([
-        { deletedAt: status === "deleted" ? expect.any(Date) : null, banned: status === "banned" },
+        { deletedAt: status === "deleted" ? anyDate : null, banned: status === "banned" },
       ]);
       expect([await teams(), await members()]).toEqual(before);
     });
@@ -79,38 +81,38 @@ describe("account status after local authentication", () => {
   it("checks an outstanding authorization code before issuing a new key", async () => {
     const h = makeHarness();
     const admin = await h.user("admin@example.com");
-    const { data } = await h.call("POST", "/api/apps", {
+    const data = await h.call("POST", "/api/apps", {
       key: admin.key,
       json: { name: "Tool", callbackUrl: "https://tool.example/cb" },
     });
     const { key, user } = await h.user();
-    const appId = data.app.appId;
+    const appId = data.field("app").appId;
     const auth = await h.call("POST", "/api/connect/authorize", { key, json: { appId } });
     expect(auth.status).toBe(200);
     await disable(h, user.clerkId, "deleted");
     const result = await h.call("POST", "/api/connect/exchange", {
-      json: { appId, appSecret: data.appSecret, code: auth.data.code },
+      json: { appId, appSecret: data.field("appSecret"), code: auth.field("code") },
     });
-    expect(result.data.error.code).toBe("invalid_code");
-    expect(result.data.apiKey).toBeUndefined();
+    expect(result.field("error").code).toBe("invalid_code");
+    expect(result.data).not.toHaveProperty("apiKey");
     expect(await h.db.select().from(apiKeys)).toHaveLength(2);
   });
 
   it("denies an already approved device before handing out its key", async () => {
     const h = makeHarness();
     const { key, user } = await h.user();
-    const { data } = await h.call("POST", "/api/connect/device", { json: { clientName: "CLI" } });
+    const data = await h.call("POST", "/api/connect/device", { json: { clientName: "CLI" } });
     expect(
       (
         await h.call("POST", "/api/connect/device/approve", {
           key,
-          json: { userCode: data.userCode },
+          json: { userCode: data.field("userCode") },
         })
       ).status,
     ).toBe(200);
     await disable(h, user.clerkId, "banned");
     const result = await h.call("POST", "/api/connect/device/poll", {
-      json: { deviceCode: data.deviceCode },
+      json: { deviceCode: data.field("deviceCode") },
     });
     expect(result.data).toEqual({ status: "denied" });
     expect((await h.call("GET", "/api/me", { key })).status).toBe(401);

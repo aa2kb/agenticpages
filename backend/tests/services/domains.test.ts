@@ -5,6 +5,7 @@ import { domains } from "../../db/schema";
 import { MAX_DOMAINS_PER_SITE, parseFqdn, resolveRequest } from "../../lib/services/domains";
 import { dnsStatusFor } from "../../lib/services/saas";
 import { makeHarness } from "../support/helpers";
+import { required } from "../support/required";
 import { seedSite } from "../support/test-seed";
 
 describe("domain names", () => {
@@ -67,7 +68,7 @@ describe("domain names", () => {
 describe("domains routes", () => {
   it("lists available domains without signing in", async () => {
     const h = makeHarness();
-    const r = await h.call("GET", "/api/sites/available-domains");
+    const r = await h.get("/api/sites/available-domains");
     expect(r.status).toBe(200);
     expect(r.data).toEqual({ domains: ["agenticpages.test"] });
   });
@@ -78,12 +79,8 @@ describe("domains routes", () => {
     const other = await h.user();
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, owner.user.id);
-    expect((await h.call("GET", `/api/sites/${site.id}/domains`, { key: owner.key })).status).toBe(
-      200,
-    );
-    expect((await h.call("GET", `/api/sites/${site.id}/domains`, { key: admin.key })).status).toBe(
-      200,
-    );
+    expect((await h.get(`/api/sites/${site.id}/domains`, { key: owner.key })).status).toBe(200);
+    expect((await h.get(`/api/sites/${site.id}/domains`, { key: admin.key })).status).toBe(200);
     for (const [m, p, json] of [
       ["GET", `/api/sites/${site.id}/domains`, undefined],
       ["POST", `/api/sites/${site.id}/domains`, { name: "mine" }],
@@ -92,19 +89,19 @@ describe("domains routes", () => {
     ] as const) {
       expect((await h.call(m, p, { key: other.key, json })).status, `${m} ${p}`).toBe(404);
     }
-    expect((await h.call("GET", `/api/sites/${site.id}/domains`)).status).toBe(401);
+    expect((await h.get(`/api/sites/${site.id}/domains`)).status).toBe(401);
   });
 
   it("every request is live at once, with no approval step", async () => {
     const h = makeHarness();
     const owner = await h.user();
     const site = await seedSite(h, owner.user.id);
-    const mine = await h.call("POST", `/api/sites/${site.id}/domains`, {
+    const mine = await h.post(`/api/sites/${site.id}/domains`, {
       key: owner.key,
       json: { name: "handbook" },
     });
     expect(mine.status).toBe(201);
-    expect(mine.data.domain).toMatchObject({
+    expect(mine.field("domain")).toMatchObject({
       hostname: "handbook.agenticpages.test",
       type: "organization",
       approvalStatus: "approved",
@@ -117,7 +114,7 @@ describe("domains routes", () => {
     const owner = await h.user();
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, owner.user.id, "mysite");
-    expect((await h.call("GET", "/api/admin/approvals", { key: admin.key })).status).toBe(404);
+    expect((await h.get("/api/admin/approvals", { key: admin.key })).status).toBe(404);
     await h.db.insert(domains).values({
       id: "dm_oldpending00001",
       siteId: site.id,
@@ -129,10 +126,10 @@ describe("domains routes", () => {
       approvalStatus: "pending_approval",
       requestedBy: owner.user.id,
     });
-    const verified = await h.call("POST", `/api/sites/${site.id}/domains/verify`, {
+    const verified = await h.post(`/api/sites/${site.id}/domains/verify`, {
       key: owner.key,
     });
-    expect(verified.data.domains).toEqual([
+    expect(verified.field("domains")).toEqual([
       expect.objectContaining({
         id: "dm_oldpending00001",
         approvalStatus: "pending_approval",
@@ -141,7 +138,7 @@ describe("domains routes", () => {
     ]);
     expect(
       (
-        await h.call("DELETE", `/api/sites/${site.id}/domains/dm_oldpending00001`, {
+        await h.delete(`/api/sites/${site.id}/domains/dm_oldpending00001`, {
           key: owner.key,
         })
       ).status,
@@ -156,15 +153,15 @@ describe("domains routes", () => {
     const owner = await h.user();
     const site = await seedSite(h, owner.user.id, "taken-site");
     const add = (name: string) =>
-      h.call("POST", `/api/sites/${site.id}/domains`, { key: owner.key, json: { name } });
+      h.post(`/api/sites/${site.id}/domains`, { key: owner.key, json: { name } });
     expect((await add("app")).status).toBe(400);
-    expect((await add("taken-site")).data.error.code).toBe("domain_taken");
+    expect((await add("taken-site")).field("error").code).toBe("domain_taken");
     const first = await add("alpha");
     expect(first.status).toBe(201);
-    expect((await add("alpha")).data.error.code).toBe("domain_taken");
+    expect((await add("alpha")).field("error").code).toBe("domain_taken");
     expect(
       (
-        await h.call("DELETE", `/api/sites/${site.id}/domains/${first.data.domain.id}`, {
+        await h.delete(`/api/sites/${site.id}/domains/${first.field("domain").id}`, {
           key: owner.key,
         })
       ).status,
@@ -183,20 +180,20 @@ describe("domains routes", () => {
     for (let i = 0; i < MAX_DOMAINS_PER_SITE; i++) {
       expect(
         (
-          await h.call("POST", `/api/sites/${site.id}/domains`, {
+          await h.post(`/api/sites/${site.id}/domains`, {
             key: admin.key,
             json: { name: `name-${i}x` },
           })
         ).status,
       ).toBe(201);
     }
-    const over = await h.call("POST", `/api/sites/${site.id}/domains`, {
+    const over = await h.post(`/api/sites/${site.id}/domains`, {
       key: admin.key,
       json: { name: "one-too-many" },
     });
     expect(over.status).toBe(409);
-    expect(over.data.error.code).toBe("domain_limit");
-    const list = await h.call("GET", `/api/sites/${site.id}/domains`, { key: admin.key });
+    expect(over.field("error").code).toBe("domain_limit");
+    const list = await h.get(`/api/sites/${site.id}/domains`, { key: admin.key });
     expect(list.data).toMatchObject({
       maxDomains: MAX_DOMAINS_PER_SITE,
       cnameTarget: "edge.agenticpages.test",
@@ -209,13 +206,13 @@ describe("domains routes", () => {
     const one = await seedSite(h, admin.user.id);
     const two = await seedSite(h, admin.user.id);
     const d = (
-      await h.call("POST", `/api/sites/${one.id}/domains`, {
+      await h.post(`/api/sites/${one.id}/domains`, {
         key: admin.key,
         json: { name: "alpha" },
       })
-    ).data.domain;
+    ).field("domain");
     expect(
-      (await h.call("DELETE", `/api/sites/${two.id}/domains/${d.id}`, { key: admin.key })).status,
+      (await h.delete(`/api/sites/${two.id}/domains/${d.id}`, { key: admin.key })).status,
     ).toBe(404);
   });
 });
@@ -226,35 +223,35 @@ describe("custom domains in simulate mode", () => {
     const owner = await h.user();
     const site = await seedSite(h, owner.user.id);
 
-    const added = await h.call("POST", `/api/sites/${site.id}/domains`, {
+    const added = await h.post(`/api/sites/${site.id}/domains`, {
       key: owner.key,
       json: { fqdn: "Docs.Example.com" },
     });
-    expect(added.data.domain).toMatchObject({
+    expect(added.field("domain")).toMatchObject({
       hostname: "docs.example.com",
       type: "custom",
       dnsStatus: "pending_dns",
       approvalStatus: "approved",
     });
-    expect(added.data.domain.dnsRecords[0]).toEqual({
+    expect(added.field("domain").dnsRecords[0]).toEqual({
       type: "CNAME",
       name: "docs.example.com",
       value: "edge.agenticpages.test",
     });
     expect((await h.db.select().from(domains))[0]!.cfHostnameId).toMatch(/^sim_/);
-    const id = added.data.domain.id;
+    const id = added.field("domain").id;
 
     const states: string[] = [];
     for (let i = 0; i < 4; i++) {
-      const v = await h.call("POST", `/api/sites/${site.id}/domains/verify`, { key: owner.key });
+      const v = await h.post(`/api/sites/${site.id}/domains/verify`, { key: owner.key });
       expect(v.status).toBe(200);
-      states.push(v.data.domains[0].dnsStatus);
+      states.push(required(v.field("domains")[0]).dnsStatus);
     }
     expect(states).toEqual(["pending_dns", "pending_cert", "active", "active"]);
 
-    expect(
-      (await h.call("DELETE", `/api/sites/${site.id}/domains/${id}`, { key: owner.key })).status,
-    ).toBe(200);
+    expect((await h.delete(`/api/sites/${site.id}/domains/${id}`, { key: owner.key })).status).toBe(
+      200,
+    );
     expect(await h.db.select().from(domains)).toHaveLength(0);
   });
 
@@ -262,11 +259,11 @@ describe("custom domains in simulate mode", () => {
     const h = makeHarness();
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, admin.user.id);
-    const r = await h.call("POST", `/api/sites/${site.id}/domains`, {
+    const r = await h.post(`/api/sites/${site.id}/domains`, {
       key: admin.key,
       json: { fqdn: "www.example.org" },
     });
-    expect(r.data.domain).toMatchObject({
+    expect(r.field("domain")).toMatchObject({
       approvalStatus: "approved",
       dnsStatus: "pending_dns",
       sslStatus: "initializing",
@@ -281,12 +278,12 @@ describe("real mode (Cloudflare calls mocked)", () => {
     const h = makeHarness({ SAAS_MODE: "live" });
     const admin = await h.user("admin@example.com");
     const site = await seedSite(h, admin.user.id);
-    const r = await h.call("POST", `/api/sites/${site.id}/domains`, {
+    const r = await h.post(`/api/sites/${site.id}/domains`, {
       key: admin.key,
       json: { fqdn: "x.example.com" },
     });
     expect(r.status).toBe(503);
-    expect(r.data.error.code).toBe("saas_not_configured");
+    expect(r.field("error").code).toBe("saas_not_configured");
     expect(await h.db.select().from(domains)).toHaveLength(0);
   });
 
@@ -332,33 +329,33 @@ describe("real mode (Cloudflare calls mocked)", () => {
     });
     vi.stubGlobal("fetch", mock);
     try {
-      const bad = await h.call("POST", `/api/sites/${site.id}/domains`, {
+      const bad = await h.post(`/api/sites/${site.id}/domains`, {
         key: admin.key,
         json: { fqdn: "bad.example.com" },
       });
       expect(bad.status).toBe(502);
-      expect(bad.data.error.code).toBe("saas_error");
-      const ok = await h.call("POST", `/api/sites/${site.id}/domains`, {
+      expect(bad.field("error").code).toBe("saas_error");
+      const ok = await h.post(`/api/sites/${site.id}/domains`, {
         key: admin.key,
         json: { fqdn: "x.example.com" },
       });
       expect(ok.status).toBe(201);
-      expect(ok.data.domain.dnsRecords).toEqual([
+      expect(ok.field("domain").dnsRecords).toEqual([
         { type: "CNAME", name: "x.example.com", value: "edge.agenticpages.test" },
         { type: "TXT", name: "_cf-custom-hostname.x.example.com", value: "abc" },
       ]);
       expect(await h.db.select().from(domains)).toHaveLength(1);
-      const taken = await h.call("POST", `/api/sites/${site.id}/domains`, {
+      const taken = await h.post(`/api/sites/${site.id}/domains`, {
         key: admin.key,
         json: { name: "taken" },
       });
-      expect(taken.data.error.code).toBe("domain_taken");
+      expect(taken.field("error").code).toBe("domain_taken");
       expect(seen.some((s) => s.startsWith("POST /zones/zone1/custom_hostnames"))).toBe(true);
       // The token is sent but never returned.
       expect(JSON.stringify(ok.data)).not.toContain("t-secret");
 
-      const id = ok.data.domain.id;
-      await h.call("DELETE", `/api/sites/${site.id}/domains/${id}`, { key: admin.key });
+      const id = ok.field("domain").id;
+      await h.delete(`/api/sites/${site.id}/domains/${id}`, { key: admin.key });
       expect(seen).toContain("DELETE /zones/zone1/custom_hostnames/cf1");
     } finally {
       vi.unstubAllGlobals();
@@ -379,7 +376,7 @@ describe("real mode (Cloudflare calls mocked)", () => {
       "fetch",
       vi.fn(async () => ok.clone()),
     );
-    const added = await h.call("POST", `/api/sites/${site.id}/domains`, {
+    const added = await h.post(`/api/sites/${site.id}/domains`, {
       key: admin.key,
       json: { fqdn: "y.example.com" },
     });
@@ -388,7 +385,7 @@ describe("real mode (Cloudflare calls mocked)", () => {
       vi.fn(async () => new Response("{}", { status: 500 })),
     );
     try {
-      const r = await h.call("DELETE", `/api/sites/${site.id}/domains/${added.data.domain.id}`, {
+      const r = await h.delete(`/api/sites/${site.id}/domains/${added.field("domain").id}`, {
         key: admin.key,
       });
       expect(r.status).toBe(502);
@@ -405,7 +402,7 @@ it("reserves one custom address before contact with the provider", async () => {
   const site = await seedSite(h, u.user.id);
   const results = await Promise.all(
     ["alpha", "beta"].map((name) =>
-      h.call("POST", `/api/sites/${site.id}/domains`, {
+      h.post(`/api/sites/${site.id}/domains`, {
         key: u.key,
         json: { fqdn: `${name}.example.org` },
       }),

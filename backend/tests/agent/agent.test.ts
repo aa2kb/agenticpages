@@ -11,6 +11,8 @@ import { buildSkill } from "../../lib/agent/skill";
 import type { ApiRequest, ApiResult } from "../../lib/agent/tool-types";
 import { listOperations } from "../../lib/helpers/list-operations";
 import { makeHarness } from "../support/helpers";
+import { required } from "../support/required";
+import { toolText, toolOutput } from "./tool-output";
 
 const APEX = "agenticpages.test";
 const APP = "app.agenticpages.test";
@@ -23,24 +25,23 @@ const rpc = (method: string, params?: unknown, id: number | string = 1) => ({
 });
 
 async function mcp(h: ReturnType<typeof makeHarness>, body: unknown, key?: string, host = APP) {
-  return h.call("POST", "/mcp", { key, json: body, host });
+  return h.post("/mcp", { key, json: body, host });
 }
 
-const toolText = (res: { data: any }) => JSON.parse(res.data.result.content[0].text);
 /** Error bodies carry a per-request id; compare everything else. */
-const withoutRequestId = (body: any) => ({
-  ...body,
-  error: { ...body.error, requestId: undefined },
-});
+function withoutRequestId(input: unknown): Record<string, unknown> {
+  const body = toolOutput.failure.parse(input);
+  return { ...body, error: { ...body.error, requestId: undefined } };
+}
 
 describe("llms.txt", () => {
   it("serves the llmstxt.org layout with the real links", async () => {
     const h = makeHarness();
-    const res = await h.call("GET", "/llms.txt", { host: APEX });
+    const res = await h.get("/llms.txt", { host: APEX });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/plain");
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
-    const text = res.data as string;
+    const text = res.body("text");
     expect(text.startsWith("# AgenticPages")).toBe(true);
     for (const link of [
       "https://agenticpages.test/docs",
@@ -59,15 +60,15 @@ describe("llms.txt", () => {
 
   it("is served on the app host too", async () => {
     const h = makeHarness();
-    expect((await h.call("GET", "/llms.txt", { host: APP })).status).toBe(200);
+    expect((await h.get("/llms.txt", { host: APP })).status).toBe(200);
   });
 
   it("llms-full.txt lists every operation with its CLI command", async () => {
     const h = makeHarness();
-    const res = await h.call("GET", "/llms-full.txt", { host: APEX });
+    const res = await h.get("/llms-full.txt", { host: APEX });
     expect(res.status).toBe(200);
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
-    const text = res.data as string;
+    const text = res.body("text");
     expect(text).toContain("POST /api/sites");
     expect(text).toContain("sites create");
     expect(text).toContain("GET /api/sites/{id}");
@@ -82,10 +83,10 @@ describe("skill", () => {
   it("has the frontmatter an agent runtime reads", async () => {
     const h = makeHarness();
     for (const path of ["/skill.md", "/.well-known/skill.md"]) {
-      const res = await h.call("GET", path, { host: APEX });
+      const res = await h.get(path, { host: APEX });
       expect(res.status).toBe(200);
       expect(res.headers.get("content-type")).toContain("text/markdown");
-      const text = res.data as string;
+      const text = res.body("text");
       const match = /^---\nname: agenticpages\ndescription: (.+)\n---\n/.exec(text);
       expect(match, path).not.toBeNull();
       expect(match![1]!.length).toBeGreaterThan(40);
@@ -122,7 +123,7 @@ describe("CLI install files", () => {
 
   it("serves install.sh from the built-in copy when the assets have none", async () => {
     const h = makeHarness();
-    const res = await h.call("GET", "/install.sh", { host: APEX });
+    const res = await h.get("/install.sh", { host: APEX });
     expect(res.status).toBe(200);
     expect(res.headers.get("content-type")).toContain("text/x-shellscript");
     expect(res.headers.get("cache-control")).toBe("public, max-age=300");
@@ -149,18 +150,18 @@ describe("CLI install files", () => {
       },
     } as unknown as Fetcher;
     const h = makeHarness({ ASSETS });
-    const sh = await h.call("GET", "/install.sh", { host: APEX });
+    const sh = await h.get("/install.sh", { host: APEX });
     expect(sh.data).toContain("from-assets");
     expect(sh.headers.get("content-type")).toBe("text/x-shellscript; charset=utf-8");
-    const js = await h.call("GET", "/cli/agenticpages.mjs", { host: APEX });
+    const js = await h.get("/cli/agenticpages.mjs", { host: APEX });
     expect(js.status).toBe(200);
     expect(js.headers.get("content-type")).toBe("text/javascript; charset=utf-8");
     expect(js.data).toBe("console.log('cli')");
     expect(seen).toContain("/_cli/agenticpages.mjs");
-    const list = await h.call("GET", "/cli/", { host: APEX });
+    const list = await h.get("/cli/", { host: APEX });
     expect(list.status).toBe(200);
-    expect(list.data.install).toBe("curl -fsSL https://agenticpages.test/install.sh | sh");
-    expect(list.data.files.every((f: { available: boolean }) => f.available)).toBe(true);
+    expect(list.field("install")).toBe("curl -fsSL https://agenticpages.test/install.sh | sh");
+    expect(list.body("cli").files.every((f) => f.available)).toBe(true);
   });
 
   it("answers a clear 404 when the CLI bundle is missing, also when assets answer with a page", async () => {
@@ -172,13 +173,12 @@ describe("CLI install files", () => {
       } as unknown as Fetcher,
     ]) {
       const h = makeHarness(ASSETS ? { ASSETS } : {});
-      const res = await h.call("GET", "/cli/agenticpages.mjs", { host: APEX });
+      const res = await h.get("/cli/agenticpages.mjs", { host: APEX });
       expect(res.status).toBe(404);
-      expect(res.data.error.code).toBe("cli_not_available");
-      const list = await h.call("GET", "/cli", { host: APEX });
-      expect(
-        list.data.files.find((f: { name: string }) => f.name === "agenticpages.mjs").available,
-      ).toBe(false);
+      expect(res.data).toMatchObject({ error: { code: "cli_not_available" } });
+      const list = await h.get("/cli", { host: APEX });
+      const bundle = list.body("cli").files.find((f) => f.name === "agenticpages.mjs");
+      expect(bundle?.available).toBe(false);
     }
   });
 });
@@ -207,7 +207,7 @@ describe("MCP protocol", () => {
       });
     }
     const unknown = await mcp(h, rpc("initialize", { protocolVersion: "1999-01-01" }));
-    expect(unknown.data.result.protocolVersion).toBe("2025-06-18");
+    expect(unknown.body("protocol").result.protocolVersion).toBe("2025-06-18");
   });
 
   it("answers ping and returns 202 for notifications", async () => {
@@ -226,24 +226,24 @@ describe("MCP protocol", () => {
       rpc("ping", undefined, "b"),
     ]);
     expect(res.status).toBe(200);
-    expect(res.data.map((r: { id: unknown }) => r.id)).toEqual([1, "b"]);
+    expect(res.body("batch").map((r) => r.id)).toEqual([1, "b"]);
   });
 
   it("rejects invalid JSON and invalid JSON-RPC", async () => {
     const h = makeHarness();
-    const bad = await h.call("POST", "/mcp", {
+    const bad = await h.post("/mcp", {
       body: "{not json",
       headers: { "content-type": "application/json" },
     });
     expect(bad.status).toBe(400);
-    expect(bad.data.error.code).toBe(-32_700);
+    expect(bad.body("rpcError").error.code).toBe(-32_700);
     const notRpc = await mcp(h, { hello: "world" });
-    expect(notRpc.data.error.code).toBe(-32_600);
+    expect(notRpc.body("rpcError").error.code).toBe(-32_600);
     const noMethod = await mcp(h, rpc("does/not/exist"));
-    expect(noMethod.data.error.code).toBe(-32_601);
+    expect(noMethod.body("rpcError").error.code).toBe(-32_601);
     const empty = await mcp(h, []);
     expect(empty.status).toBe(400);
-    const wrongVersion = await h.call("POST", "/mcp", {
+    const wrongVersion = await h.post("/mcp", {
       json: rpc("ping"),
       headers: { "mcp-protocol-version": "2020-01-01" },
     });
@@ -276,11 +276,7 @@ describe("MCP tools", () => {
   it("lists tools without a key: composites first, generated ones as snake_case, no secrets", async () => {
     const h = makeHarness();
     const res = await mcp(h, rpc("tools/list"));
-    const tools = res.data.result.tools as {
-      name: string;
-      description: string;
-      inputSchema: { type: string };
-    }[];
+    const { tools } = toolOutput.tools.parse(res.data).result;
     const names = tools.map((t) => t.name);
     for (const t of COMPOSITE_TOOLS) expect(names).toContain(t.name);
     expect(new Set(names).size).toBe(names.length);
@@ -300,7 +296,7 @@ describe("MCP tools", () => {
       expect(JSON.stringify(t.inputSchema)).not.toContain("$ref");
     }
     const create = tools.find((t) => t.name === "create_site")!;
-    expect(Object.keys((create.inputSchema as any).properties)).toEqual(
+    expect(Object.keys(required(create.inputSchema.properties))).toEqual(
       expect.arrayContaining(["name", "subdomain", "description"]),
     );
   });
@@ -309,9 +305,9 @@ describe("MCP tools", () => {
     const h = makeHarness();
     const res = await mcp(h, rpc("tools/call", { name: "list_sites", arguments: {} }));
     expect(res.status).toBe(200);
-    expect(res.data.error.code).toBe(-32_001);
-    expect(res.data.error.message).toContain("agenticpages login");
-    expect(res.data.error.message).toContain("https://app.agenticpages.test/keys");
+    expect(res.body("rpcError").error.code).toBe(-32_001);
+    expect(res.body("rpcError").error.message).toContain("agenticpages login");
+    expect(res.body("rpcError").error.message).toContain("https://app.agenticpages.test/keys");
   });
 
   it("a key that is not valid gets 401 with WWW-Authenticate, even for tools/list", async () => {
@@ -327,7 +323,7 @@ describe("MCP tools", () => {
     const h = makeHarness();
     const { key } = await h.user();
     const res = await mcp(h, rpc("tools/call", { name: "nope", arguments: {} }), key);
-    expect(res.data.error.code).toBe(-32_602);
+    expect(res.body("rpcError").error.code).toBe(-32_602);
   });
 
   it("creates and lists a site with a real key; the REST API sees the same site", async () => {
@@ -341,50 +337,51 @@ describe("MCP tools", () => {
       }),
       key,
     );
-    expect(made.data.result.isError).toBe(false);
-    const site = toolText(made).site;
+    expect(made.body("rpc").result.isError).toBe(false);
+    const site = toolOutput.site.parse(toolText(made)).site;
     expect(site).toMatchObject({ name: "Agent Made", subdomain: "agent-made", ownerId: user.id });
-    expect(made.data.result.structuredContent.site.id).toBe(site.id);
+    expect(toolOutput.structured.parse(made.data).result.structuredContent.site.id).toBe(site.id);
 
     const list = toolText(
       await mcp(h, rpc("tools/call", { name: "list_sites", arguments: {} }), key),
     );
-    expect(list.sites.map((s: { id: string }) => s.id)).toEqual([site.id]);
-    const rest = await h.call("GET", `/api/sites/${site.id}`, { key });
-    expect(rest.data.site.id).toBe(site.id);
+    expect(toolOutput.sites.parse(list).sites.map((s) => s.id)).toEqual([site.id]);
+    const rest = await h.get(`/api/sites/${site.id}`, { key });
+    expect(rest.field("site").id).toBe(site.id);
   });
 
   it("get_site finds a site by name, address or id", async () => {
     const h = makeHarness();
     const { key } = await h.user();
-    const site = (await h.call("POST", "/api/sites", { key, json: { name: "Find Me" } })).data.site;
+    const site = (await h.post("/api/sites", { key, json: { name: "Find Me" } })).field("site");
     for (const ref of [site.id, "find-me", "Find Me"]) {
       const res = await mcp(
         h,
         rpc("tools/call", { name: "get_site", arguments: { site: ref } }),
         key,
       );
-      expect(res.data.result.isError).toBe(false);
-      expect(toolText(res).site.id).toBe(site.id);
-      expect(toolText(res).versions.map((v: { version: number }) => v.version)).toEqual([0]);
+      expect(res.body("rpc").result.isError).toBe(false);
+      expect(toolOutput.site.parse(toolText(res)).site.id).toBe(site.id);
+      expect(toolOutput.versions.parse(toolText(res)).versions.map((v) => v.version)).toEqual([0]);
     }
     const missing = await mcp(
       h,
       rpc("tools/call", { name: "get_site", arguments: { site: "nothing-here" } }),
       key,
     );
-    expect(missing.data.result.isError).toBe(true);
-    expect(toolText(missing).error.code).toBe("not_found");
+    expect(missing.body("rpc").result.isError).toBe(true);
+    expect(toolOutput.failure.parse(toolText(missing)).error.code).toBe("not_found");
   });
 
   it("a permission failure through MCP is the REST failure", async () => {
     const h = makeHarness();
     const owner = await h.user("owner@example.com");
     const other = await h.user("other@example.com");
-    const site = (await h.call("POST", "/api/sites", { key: owner.key, json: { name: "Mine" } }))
-      .data.site;
+    const site = (await h.post("/api/sites", { key: owner.key, json: { name: "Mine" } })).field(
+      "site",
+    );
 
-    const rest = await h.call("PATCH", `/api/sites/${site.id}`, {
+    const rest = await h.patch(`/api/sites/${site.id}`, {
       key: other.key,
       json: { name: "Taken over" },
     });
@@ -394,21 +391,21 @@ describe("MCP tools", () => {
       rpc("tools/call", { name: "update_site", arguments: { id: site.id, name: "Taken over" } }),
       other.key,
     );
-    expect(viaMcp.data.result.isError).toBe(true);
+    expect(viaMcp.body("rpc").result.isError).toBe(true);
     expect(withoutRequestId(toolText(viaMcp))).toEqual(withoutRequestId(rest.data));
 
     // An admin-only listing is refused the same way.
-    const restAll = await h.call("GET", "/api/sites?all=true", { key: other.key });
+    const restAll = await h.get("/api/sites?all=true", { key: other.key });
     const mcpAll = await mcp(
       h,
       rpc("tools/call", { name: "list_sites", arguments: {} }),
       other.key,
     );
     expect(restAll.status).toBe(403);
-    expect(mcpAll.data.result.isError).toBe(false); // list_sites never asks for `all`
+    expect(mcpAll.body("rpc").result.isError).toBe(false); // list_sites never asks for `all`
 
     // Validation errors are the REST ones, too.
-    const badRest = await h.call("POST", "/api/sites", {
+    const badRest = await h.post("/api/sites", {
       key: owner.key,
       json: { subdomain: "www" },
     });
@@ -417,14 +414,14 @@ describe("MCP tools", () => {
       rpc("tools/call", { name: "create_site", arguments: { subdomain: "www" } }),
       owner.key,
     );
-    expect(badMcp.data.result.isError).toBe(true);
+    expect(badMcp.body("rpc").result.isError).toBe(true);
     expect(withoutRequestId(toolText(badMcp))).toEqual(withoutRequestId(badRest.data));
   });
 
   it("changes access through set_site_access", async () => {
     const h = makeHarness();
     const { key } = await h.user();
-    const site = (await h.call("POST", "/api/sites", { key, json: { name: "Gate" } })).data.site;
+    const site = (await h.post("/api/sites", { key, json: { name: "Gate" } })).field("site");
     const res = await mcp(
       h,
       rpc("tools/call", {
@@ -433,11 +430,9 @@ describe("MCP tools", () => {
       }),
       key,
     );
-    expect(res.data.result.isError).toBe(false);
-    expect(toolText(res).site.accessLevel).toBe("gated");
-    expect((await h.call("GET", `/api/sites/${site.id}`, { key })).data.site.accessLevel).toBe(
-      "gated",
-    );
+    expect(res.body("rpc").result.isError).toBe(false);
+    expect(toolOutput.site.parse(toolText(res)).site.accessLevel).toBe("gated");
+    expect((await h.get(`/api/sites/${site.id}`, { key })).field("site").accessLevel).toBe("gated");
   });
 });
 
@@ -457,8 +452,9 @@ describe("publish_site on the real API", () => {
         { path: "logo.bin", content: btoa("\u0001\u0002"), encoding: "base64" },
       ],
     });
-    expect(first.data.result.isError, JSON.stringify(first.data)).toBe(false);
+    expect(first.body("rpc").result.isError, JSON.stringify(first.data)).toBe(false);
     const out = toolText(first);
+    const published = toolOutput.site.parse(out).site;
     expect(out).toMatchObject({
       created: true,
       version: 1,
@@ -467,14 +463,16 @@ describe("publish_site on the real API", () => {
       url: "https://launch.agenticpages.test",
     });
 
-    const site = (await h.call("GET", `/api/sites/${out.site.id}`, { key })).data.site;
+    const site = (await h.get(`/api/sites/${published.id}`, { key })).field("site");
     expect(site).toMatchObject({
       subdomain: "launch",
       activeVersion: 1,
       description: "Made by an agent",
     });
-    const files = (await h.call("GET", `/api/sites/${out.site.id}/versions/1/files`, { key })).data;
-    expect(files.files.map((f: { path: string }) => f.path).sort()).toEqual([
+    const files = (await h.get(`/api/sites/${published.id}/versions/1/files`, { key })).body(
+      "files",
+    );
+    expect(files.files.map((f) => f.path).sort()).toEqual([
       "css/site.css",
       "index.html",
       "logo.bin",
@@ -490,30 +488,30 @@ describe("publish_site on the real API", () => {
     );
     expect(second).toMatchObject({ created: false, version: 2, files: 1, active: true });
     expect(
-      (await h.call("GET", `/api/sites/${out.site.id}/versions/2/files`, { key })).data.files,
+      (await h.get(`/api/sites/${published.id}/versions/2/files`, { key })).field("files"),
     ).toHaveLength(1);
     const back = await mcp(
       h,
       rpc("tools/call", { name: "rollback_site", arguments: { site: "launch" } }),
       key,
     );
-    expect(toolText(back).activeVersion).toBe(1);
-    expect(
-      (await h.call("GET", `/api/sites/${out.site.id}`, { key })).data.site.activeVersion,
-    ).toBe(1);
+    expect(toolOutput.rollback.parse(toolText(back)).activeVersion).toBe(1);
+    expect((await h.get(`/api/sites/${published.id}`, { key })).field("site").activeVersion).toBe(
+      1,
+    );
     const none = await mcp(
       h,
       rpc("tools/call", { name: "rollback_site", arguments: { site: "launch", version: 0 } }),
       key,
     );
-    expect(toolText(none).activeVersion).toBe(0);
+    expect(toolOutput.rollback.parse(toolText(none)).activeVersion).toBe(0);
     const nothingOlder = await mcp(
       h,
       rpc("tools/call", { name: "rollback_site", arguments: { site: "launch" } }),
       key,
     );
-    expect(nothingOlder.data.result.isError).toBe(true);
-    expect(toolText(nothingOlder).error.code).toBe("no_older_version");
+    expect(nothingOlder.body("rpc").result.isError).toBe(true);
+    expect(toolOutput.failure.parse(toolText(nothingOlder)).error.code).toBe("no_older_version");
   });
 
   it("refuses to publish to someone else's site with the REST error", async () => {
@@ -521,34 +519,34 @@ describe("publish_site on the real API", () => {
     const owner = await h.user("owner@example.com");
     const other = await h.user("other@example.com");
     const site = (
-      await h.call("POST", "/api/sites", { key: owner.key, json: { name: "Private Work" } })
-    ).data.site;
-    const rest = await h.call("POST", `/api/sites/${site.id}/versions`, { key: other.key });
+      await h.post("/api/sites", { key: owner.key, json: { name: "Private Work" } })
+    ).field("site");
+    const rest = await h.post(`/api/sites/${site.id}/versions`, { key: other.key });
     const res = await publish(h, other.key, {
       site: site.id,
       files: [{ path: "index.html", content: "x" }],
     });
-    expect(res.data.result.isError).toBe(true);
+    expect(res.body("rpc").result.isError).toBe(true);
     expect(withoutRequestId(toolText(res))).toEqual(withoutRequestId(rest.data));
   });
 
   it("adds a platform name through add_domain and checks its arguments", async () => {
     const h = makeHarness();
     const { key } = await h.user("admin@example.com");
-    await h.call("POST", "/api/sites", { key, json: { name: "Dom" } });
+    await h.post("/api/sites", { key, json: { name: "Dom" } });
     const bad = await mcp(
       h,
       rpc("tools/call", { name: "add_domain", arguments: { site: "dom" } }),
       key,
     );
-    expect(toolText(bad).error.code).toBe("invalid_request");
+    expect(toolOutput.failure.parse(toolText(bad)).error.code).toBe("invalid_request");
     const ok = await mcp(
       h,
       rpc("tools/call", { name: "add_domain", arguments: { site: "dom", name: "extra" } }),
       key,
     );
-    expect(ok.data.result.isError, JSON.stringify(ok.data)).toBe(false);
-    expect(toolText(ok).domain).toMatchObject({
+    expect(ok.body("rpc").result.isError, JSON.stringify(ok.data)).toBe(false);
+    expect(toolOutput.domain.parse(toolText(ok)).domain).toMatchObject({
       hostname: "extra.agenticpages.test",
       type: "organization",
     });

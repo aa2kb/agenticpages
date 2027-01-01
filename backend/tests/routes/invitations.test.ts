@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from "vitest";
 import { pageInvites, workspaces } from "../../db/schema";
 import { makeHarness, viewerProofIn } from "../support/helpers";
 import { readLogLine } from "../support/read-log-line";
+import { required } from "../support/required";
 import { fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const path = "/api/reader/invite";
@@ -11,21 +12,21 @@ const email = "guest@example.org";
 async function setup(accessLevel = "private") {
   const h = makeHarness();
   const { key } = await h.user("owner@company.test");
-  const ws = (await h.call("POST", "/api/workspaces", { key, json: { name: "Demo" } })).data
-    .workspace;
+  const ws = (await h.post("/api/workspaces", { key, json: { name: "Demo" } })).field("workspace");
   const create = async (name: string) =>
-    (await h.call("POST", "/api/sites", { key, json: { workspaceId: ws.id, name, accessLevel } }))
-      .data.site;
+    (await h.post("/api/sites", { key, json: { workspaceId: ws.id, name, accessLevel } })).field(
+      "site",
+    );
   const site = await create("Demo page");
   const base = `/api/sites/${site.id}`;
   const send = (emails = [email], role = "comment") =>
-    h.call("POST", `${base}/shares/send`, { key, json: { emails, role } });
+    h.post(`${base}/shares/send`, { key, json: { emails, role } });
   const secret = () => h.sent.at(-1)!.text.split("/invite#")[1]!.slice(0, 43);
-  const open = (token = secret()) => h.call("POST", path, { headers: app, json: { token } });
+  const open = (token = secret()) => h.post(path, { headers: app, json: { token } });
   const enter = async () => {
     const res = await open();
     expect(res.status, JSON.stringify(res.data)).toBe(200);
-    expect(res.data.viewerUrl).toBe(site.viewerUrl);
+    expect(res.field("viewerUrl")).toBe(site.viewerUrl);
     const cookie = res.headers.get("set-cookie")!;
     expect(cookie).toContain("HttpOnly");
     expect(cookie).toContain("Secure");
@@ -40,10 +41,10 @@ describe("personal email links", () => {
     async (mode) => {
       const { h, key, site, base, send, secret, open, enter, create } = await setup(mode);
       const result = await send();
-      expect(result.data.results[0]).toMatchObject({ email, status: "sent" });
+      expect(result.field("results")[0]).toMatchObject({ email, status: "sent" });
       expect(JSON.stringify(result.data)).not.toContain(secret());
       expect(JSON.stringify(await h.db.select().from(pageInvites))).not.toContain(secret());
-      const landing = await h.call("GET", path);
+      const landing = await h.get(path);
       expect(landing.status).toBe(200);
       const nonce = /style-src 'nonce-([^']+)'/.exec(
         landing.headers.get("content-security-policy")!,
@@ -53,35 +54,35 @@ describe("personal email links", () => {
       expect(landing.data).not.toMatch(/<(img|link) |<script [^>]*src=/);
       expect(landing.headers.get("content-security-policy")).toContain("frame-ancestors 'none'");
       expect(landing.headers.get("referrer-policy")).toBe("no-referrer");
-      expect((await h.call("POST", path, { json: { token: secret() } })).status).toBe(403);
+      expect((await h.post(path, { json: { token: secret() } })).status).toBe(403);
       const headers = await enter();
       expect((await open()).status).toBe(400);
-      const view = () => h.call("GET", `/api/view/${site.subdomain}`, { headers });
+      const view = () => h.get(`/api/view/${site.subdomain}`, { headers });
       expect((await view()).data).toMatchObject({
         access: "allow",
         me: { email },
         comments: { canComment: true },
       });
       const other = await create("Another page");
-      await h.call("POST", `/api/sites/${other.id}/shares`, {
+      await h.post(`/api/sites/${other.id}/shares`, {
         key,
         json: { email, notify: false },
       });
-      expect(
-        (await h.call("GET", `/api/view/${other.subdomain}`, { headers })).data.me.email,
-      ).toBeNull();
-      expect((await h.call("GET", `${base}/shares`, { headers })).status).toBe(401);
-      const post = () => h.call("POST", `${base}/comments`, { headers, json: { body: "Ready" } });
+      const otherView = await h.get(`/api/view/${other.subdomain}`, { headers });
+      expect(otherView.field("me").email).toBeNull();
+      expect((await h.get(`${base}/shares`, { headers })).status).toBe(401);
+      const post = () => h.post(`${base}/comments`, { headers, json: { body: "Ready" } });
       expect((await post()).status).toBe(201);
-      const patch = await h.call("PATCH", `${base}/access`, {
+      const patch = await h.patch(`${base}/access`, {
         key,
         json: { commentsEnabled: false },
       });
-      expect(patch.data.site).toMatchObject({ accessLevel: mode, commentsEnabled: false });
+      expect(patch.field("site")).toMatchObject({ accessLevel: mode, commentsEnabled: false });
       expect((await post()).status).toBe(403);
-      expect((await view()).data.comments).toMatchObject({ enabled: false, canComment: false });
-      await h.call("DELETE", `${base}/shares/${result.data.results[0].share.id}`, { key });
-      expect((await view()).data.me.email).toBeNull();
+      expect((await view()).field("comments")).toMatchObject({ enabled: false, canComment: false });
+      const share = required(result.field("results")[0]?.share);
+      await h.delete(`${base}/shares/${share.id}`, { key });
+      expect((await view()).field("me").email).toBeNull();
     },
   );
 
@@ -93,13 +94,13 @@ describe("personal email links", () => {
       .find((m) => m.to === email)!
       .text.split("#")[1]!
       .slice(0, 43);
-    expect((await send()).data.results[0].share.role).toBe("view");
+    expect((await send()).field("results")[0]?.share?.role).toBe("view");
     expect((await open(old)).status).toBe(400);
     const headers = await enter();
-    const view = () => h.call("GET", `/api/view/${site.subdomain}`, { headers });
-    expect((await view()).data.comments.canComment).toBe(false);
-    expect((await h.call("POST", "/api/reader/logout", { headers })).status).toBe(200);
-    expect((await view()).data.access).toBe("sign_in");
+    const view = () => h.get(`/api/view/${site.subdomain}`, { headers });
+    expect((await view()).field("comments").canComment).toBe(false);
+    expect((await h.post("/api/reader/logout", { headers })).status).toBe(200);
+    expect((await view()).field("access")).toBe("sign_in");
     await send();
     await h.db.update(pageInvites).set({ expiresAt: new Date(0) });
     expect((await open(secret())).status).toBe(400);
@@ -109,21 +110,24 @@ describe("personal email links", () => {
     const { h, base, send, open } = await setup();
     expect(
       (
-        await h.call("POST", `${base}/shares/send`, {
+        await h.post(`${base}/shares/send`, {
           key: (await h.user()).key,
           json: { emails: [email] },
         })
       ).status,
     ).toBe(404);
     expect((await send(["incomplete"])).status).toBe(400);
-    expect((await send(Array(51).fill(email))).status).toBe(400);
+    expect((await send(Array.from({ length: 51 }, () => email))).status).toBe(400);
     await send();
     await h.db.update(workspaces).set({ clientAccess: false });
     expect((await open()).status).toBe(400);
-    expect((await send()).data.results[0].status).toBe("skipped");
+    expect((await send()).field("results")[0]?.status).toBe("skipped");
     await h.db.update(workspaces).set({ clientAccess: true });
     h.env.EMAIL_MONTHLY_CAP = "0";
-    expect((await send()).data.results[0]).toMatchObject({ status: "failed", share: { email } });
+    expect((await send()).field("results")[0]).toMatchObject({
+      status: "failed",
+      share: { email },
+    });
     expect(h.sent).toHaveLength(1);
   });
 
@@ -137,18 +141,18 @@ describe("personal email links", () => {
       },
     } as typeof mailbox;
     const batch = await send([email, "second@example.org", email.toUpperCase()]);
-    expect(batch.data.results).toMatchObject([
+    expect(batch.field("results")).toMatchObject([
       { email, status: "failed", share: { email } },
       { email: "second@example.org", status: "sent" },
     ]);
     expect(h.sent).toHaveLength(1);
     expect((await open()).status).toBe(200);
     h.env.EMAIL = mailbox;
-    expect((await send()).data.results[0]).toMatchObject({
+    expect((await send()).field("results")[0]).toMatchObject({
       status: "sent",
-      share: { id: batch.data.results[0].share.id },
+      share: { id: required(batch.field("results")[0]?.share).id },
     });
-    expect((await h.call("GET", `${base}/shares`, { key })).data.shares).toHaveLength(2);
+    expect((await h.get(`${base}/shares`, { key })).field("shares")).toHaveLength(2);
   });
 
   it("logs why an email was not sent, without the address, link or provider message", async () => {
@@ -162,9 +166,9 @@ describe("personal email links", () => {
     };
     const mailbox = h.env.EMAIL;
     try {
-      for (let i = 0; i < 5; i++) expect((await send()).data.results[0].status).toBe("sent");
+      for (let i = 0; i < 5; i++) expect((await send()).field("results")[0]?.status).toBe("sent");
       expect(print).not.toHaveBeenCalled();
-      expect((await send()).data.results[0].status).toBe("failed");
+      expect((await send()).field("results")[0]?.status).toBe("failed");
       notSent("recipient_limit", "rate_limited");
       for (const [error, code] of [
         [Object.assign(new Error(`Rejected ${email}`), { code: "E_FIXTURE" }), "E_FIXTURE"],
@@ -176,12 +180,12 @@ describe("personal email links", () => {
             throw error;
           },
         };
-        expect((await send(["second@example.org"])).data.results[0].status).toBe("failed");
+        expect((await send(["second@example.org"])).field("results")[0]?.status).toBe("failed");
         notSent("send_email", code);
       }
       h.env.EMAIL = mailbox;
       h.env.EMAIL_MONTHLY_CAP = "0";
-      expect((await send(["third@example.org"])).data.results[0].status).toBe("failed");
+      expect((await send(["third@example.org"])).field("results")[0]?.status).toBe("failed");
       notSent("send_email", "email_limit_reached");
     } finally {
       print.mockRestore();
@@ -192,23 +196,23 @@ describe("personal email links", () => {
     const { h, base, key, site, create, ws, send, enter } = await setup();
     await send();
     const headers = await enter();
-    await h.call("GET", `/api/view/${site.subdomain}`, { headers });
-    await h.call("POST", `${base}/comments`, { headers, json: { body: "Review" } });
+    await h.get(`/api/view/${site.subdomain}`, { headers });
+    await h.post(`${base}/comments`, { headers, json: { body: "Review" } });
     const other = await create("Plan");
-    await h.call("POST", `/api/sites/${other.id}/shares`, { key, json: { email } });
+    await h.post(`/api/sites/${other.id}/shares`, { key, json: { email } });
     const token = h.sent.at(-1)!.text.split("#")[1]!.slice(0, 43);
-    const next = await h.call("POST", path, { headers, json: { token } });
-    await h.call("GET", `/api/view/${other.subdomain}`, {
+    const next = await h.post(path, { headers, json: { token } });
+    await h.get(`/api/view/${other.subdomain}`, {
       headers: { cookie: next.headers.get("set-cookie")!.split(";")[0]! },
     });
     const list = `/api/workspaces/${ws.id}/visitors`;
-    expect((await h.call("GET", list, { key })).data.stats.pagesViewed).toBe(2);
+    expect((await h.get(list, { key })).field("stats").pagesViewed).toBe(2);
     const url = `${list}/${encodeURIComponent(email)}`;
-    const profile = (await h.call("GET", url, { key })).data;
+    const profile = (await h.get(url, { key })).body("profile");
     expect(profile.pages).toHaveLength(2);
     expect(profile.pages[0]).toMatchObject({ role: "comment", views: 1 });
-    expect(profile.recentComments[0].body).toBe("Review");
-    expect((await h.call("GET", url, { headers })).status).toBe(401);
+    expect(profile.recentComments[0]?.body).toBe("Review");
+    expect((await h.get(url, { headers })).status).toBe(401);
   });
 
   it("lets only one simultaneous exchange succeed and never switches another signed-in guest", async () => {
@@ -222,8 +226,7 @@ describe("personal email links", () => {
       .split(";")[0]!;
     await send(["someone@example.org"]);
     expect(
-      (await h.call("POST", path, { headers: { ...app, cookie }, json: { token: secret() } }))
-        .status,
+      (await h.post(path, { headers: { ...app, cookie }, json: { token: secret() } })).status,
     ).toBe(409);
     expect((await open()).status).toBe(200);
   });
@@ -232,17 +235,14 @@ describe("personal email links", () => {
     const { site, send, enter, h, base } = await setup();
     await send(["owner@company.test"]);
     const headers = await enter();
+    const view = await h.get(`/api/view/${site.subdomain}`, { headers });
+    expect(view.field("comments").canSeeInternal).toBe(false);
     expect(
-      (await h.call("GET", `/api/view/${site.subdomain}`, { headers })).data.comments
-        .canSeeInternal,
-    ).toBe(false);
-    expect(
-      (await h.call("PATCH", `${base}/access`, { headers, json: { accessLevel: "public" } }))
-        .status,
+      (await h.patch(`${base}/access`, { headers, json: { accessLevel: "public" } })).status,
     ).toBe(401);
     expect(
       (
-        await h.call("POST", `${base}/comments`, {
+        await h.post(`${base}/comments`, {
           headers,
           json: { internal: true, body: "Team" },
         })
@@ -259,18 +259,18 @@ describe("personal email links", () => {
         files: { "index.html": "Sample content" },
       });
       const { key } = await h.user(owner.email);
-      await h.call("POST", `/api/sites/${site.id}/shares/send`, {
+      await h.post(`/api/sites/${site.id}/shares/send`, {
         key,
         json: { emails: [email] },
       });
       const token = h.sent[0]!.text.split("/invite#")[1]!.slice(0, 43);
-      const session = await h.call("POST", path, { headers: app, json: { token } });
+      const session = await h.post(path, { headers: app, json: { token } });
       const headers = { ...app, cookie: session.headers.get("set-cookie")!.split(";")[0]! };
       const shell = await fetchHost(h, "acme.agenticpages.test", "/", {
         headers: { "sec-fetch-dest": "document", "sec-fetch-mode": "navigate" },
       });
       const proof = source ? viewerProofIn(shell.text) : "";
-      const view = await h.call("GET", "/api/view/acme", {
+      const view = await h.get("/api/view/acme", {
         headers: { ...headers, "X-AP-Viewer-Proof": proof },
       });
       const frame = {
@@ -278,13 +278,13 @@ describe("personal email links", () => {
         "sec-fetch-mode": "navigate",
         referer: `${app.origin}/`,
       };
-      const url = new URL(view.data.frameUrl);
+      const url = new URL(view.field("frameUrl"));
       const init = await fetchHost(h, url.hostname, url.pathname + url.search, { headers: frame });
       const cookie = init.headers.get("set-cookie")!.split(";")[0]!;
       const read = () =>
         fetchHost(h, url.hostname, "/index.html", { headers: { ...frame, cookie } });
       expect((await read()).text).toContain("Sample content");
-      await h.call("POST", "/api/reader/logout", { headers });
+      await h.post("/api/reader/logout", { headers });
       expect((await read()).text).not.toContain("Sample content");
     },
   );

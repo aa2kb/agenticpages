@@ -5,6 +5,7 @@ import { issueKey } from "../../lib/routes/keys";
 import { upsertUser } from "../../lib/services/users";
 import { makeEnv } from "./env";
 import type { Overrides } from "./env";
+import { readResponse } from "./read-response";
 
 export type Harness = ReturnType<typeof makeHarness>;
 
@@ -52,9 +53,20 @@ export function makeHarness(overrides: Overrides = {}) {
     );
     const text = await res.text();
     const parsed = parseJson(text);
-    const data: any = parsed === undefined ? text : parsed;
-    return { status: res.status, data, headers: res.headers, res };
+    const data: unknown = parsed === undefined ? text : parsed;
+    return { status: res.status, data, ...readResponse(data), headers: res.headers, res };
   }
 
-  return { api, db, call, user, ...ctx };
+  return {
+    api,
+    db,
+    call,
+    user,
+    ...ctx,
+    get: call.bind(null, "GET"),
+    post: call.bind(null, "POST"),
+    patch: call.bind(null, "PATCH"),
+    put: call.bind(null, "PUT"),
+    delete: call.bind(null, "DELETE"),
+  };
 }

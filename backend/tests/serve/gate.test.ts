@@ -2,18 +2,19 @@ import { eq } from "drizzle-orm";
 import { describe, expect, it } from "vitest";
 
 import { gateCodes, sites, viewerActivity } from "../../db/schema";
+import { parseJson } from "../../lib/helpers/parse-json";
 import { fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 import type { ServeHarness } from "../support/testkit";
 
 const HOST = "acme.agenticpages.test";
-const ORIGIN = `https://${HOST}`;
+
 const post = (h: ServeHarness, action: string, json: unknown, extra: Record<string, string> = {}) =>
   fetchHost(h, HOST, `/__ap/gate/${action}`, {
     method: "POST",
     body: JSON.stringify(json),
     headers: {
       "content-type": "application/json",
-      origin: ORIGIN,
+      origin: `https://${HOST}`,
       "cf-connecting-ip": "198.51.100.1",
       ...extra,
     },
@@ -41,7 +42,7 @@ describe("gated site", () => {
     expect(page.text).not.toContain("hello");
     const api = await fetchHost(h, HOST, "/", { headers: { accept: "application/json" } });
     expect(api.status).toBe(401);
-    expect(JSON.parse(api.text).error.code).toBe("sign_in_required");
+    expect(parseJson(api.text)).toMatchObject({ error: { code: "sign_in_required" } });
   });
 
   it("completes the code flow, then serves the site with private caching", async () => {
@@ -176,15 +177,12 @@ describe("gated site", () => {
       (await post(h, "send-code", { email: "a@example.com" }, { origin: "https://evil.example" }))
         .status,
     ).toBe(403);
-    expect(
-      (
-        await fetchHost(h, HOST, "/__ap/gate/send-code", {
-          method: "POST",
-          body: "email=a@example.com",
-          headers: { "content-type": "application/x-www-form-urlencoded", origin: ORIGIN },
-        })
-      ).status,
-    ).toBeGreaterThanOrEqual(400);
+    const form = await fetchHost(h, HOST, "/__ap/gate/send-code", {
+      method: "POST",
+      body: "email=a@example.com",
+      headers: { "content-type": "application/x-www-form-urlencoded", origin: `https://${HOST}` },
+    });
+    expect(form.status).toBeGreaterThanOrEqual(400);
     expect((await post(h, "send-code", { email: "nope" })).status).toBe(400);
     expect((await post(h, "verify-code", { email: "a@example.com", code: "12" })).status).toBe(400);
     expect((await fetchHost(h, HOST, "/__ap/gate/send-code")).status).toBe(405);

@@ -127,7 +127,7 @@ describe("cron endpoints", () => {
     const h = makeHarness();
     const r = await h.call("POST", "/api/cron/sync-analytics", { headers: service });
     expect(r.status).toBe(503);
-    expect(r.data.error.code).toBe("not_configured");
+    expect(r.field("error").code).toBe("not_configured");
     expect(
       (await h.call("POST", "/api/cron/sync-analytics?weeks=13", { headers: service })).status,
     ).toBe(400);

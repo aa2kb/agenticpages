@@ -1,5 +1,6 @@
 import { eq } from "drizzle-orm";
 import { expect, it, vi } from "vitest";
+import { z } from "zod";
 
 import {
   comments,
@@ -11,6 +12,7 @@ import {
   viewerDeviceDays,
 } from "../../db/schema";
 import { makeHarness } from "../support/helpers";
+import { required } from "../support/required";
 
 const email = "ana+demo@external.test";
 const app = { origin: "https://app.agenticpages.test", "x-ap-csrf": "1" };
@@ -19,36 +21,36 @@ const types = (data: { items: { type: string }[] }) => data.items.map((e) => e.t
 async function setup(detailed = true) {
   const h = makeHarness();
   const { key } = await h.user("owner@team.test");
-  const workspaceId = (await h.call("POST", "/api/workspaces", { key, json: { name: "Studio" } }))
-    .data.workspace.id;
+  const workspaceId = (await h.post("/api/workspaces", { key, json: { name: "Studio" } })).field(
+    "workspace",
+  ).id;
   const ws = `/api/workspaces/${workspaceId}`;
   const config = (detailedAnalytics: boolean, analyticsEnabled = true) =>
-    h.call("PATCH", ws, { key, json: { detailedAnalytics, analyticsEnabled } });
+    h.patch(ws, { key, json: { detailedAnalytics, analyticsEnabled } });
   if (detailed) expect((await config(true)).status).toBe(200);
   const create = async (name: string, k = key) =>
     (
-      await h.call("POST", "/api/sites", {
+      await h.post("/api/sites", {
         key: k,
         json: { workspaceId, name, accessLevel: "private" },
       })
-    ).data.site;
+    ).field("site");
   const site = await create("Test & demo");
   const base = `/api/sites/${site.id}`;
-  const invite = (who = email) =>
-    h.call("POST", `${base}/shares/send`, { key, json: { emails: [who] } });
+  const invite = (who = email) => h.post(`${base}/shares/send`, { key, json: { emails: [who] } });
   const token = () => h.sent.at(-1)!.text.split("/invite#")[1]!.slice(0, 43);
   const pixel = () => new URL(/src="([^"]+)"/.exec(h.sent.at(-1)!.html!)![1]!);
   const redeem = (value = token(), headers = {}) =>
-    h.call("POST", "/api/reader/invite", {
+    h.post("/api/reader/invite", {
       json: { token: value },
       headers: { ...app, ...phone, ...headers },
     });
   const path = `${ws}/visitors/${encodeURIComponent(email)}/timeline`;
-  const get = (url: string, k = key) => h.call("GET", url, { key: k });
+  const get = (url: string, k = key) => h.get(url, { key: k });
   const timeline = (q = "") => get(`${path}?${q}`);
   const device = (q = "") => get(`${ws}/devices?${q}`);
   const open = (cookie: string, headers = {}) =>
-    h.call("GET", `/api/view/${site.subdomain}`, { headers: { cookie, ...phone, ...headers } });
+    h.get(`/api/view/${site.subdomain}`, { headers: { cookie, ...phone, ...headers } });
   return {
     h,
     key,
@@ -73,7 +75,7 @@ async function setup(detailed = true) {
 it("separates mail image requests, actual link uses, opens, verified sign-ins, measured activity and comments", async () => {
   const { h, get, base, site, workspaceId, invite, token, pixel, redeem, timeline, open, device } =
     await setup();
-  expect((await invite()).data.results[0].status).toBe("sent");
+  expect((await invite()).field("results")[0]?.status).toBe("sent");
   const url = pixel();
   const key = url.searchParams.get("key")!;
   expect(url.origin).toBe(app.origin);
@@ -83,46 +85,46 @@ it("separates mail image requests, actual link uses, opens, verified sign-ins, m
   expect(h.sent[0]!.html).toContain("first load");
   expect(JSON.stringify(await h.db.select().from(inviteMessages))).not.toContain(key);
   const image = url.pathname + url.search;
-  const invalid = await h.call("GET", `${url.pathname}?key=bogus`);
+  const invalid = await h.get(`${url.pathname}?key=bogus`);
   expect(invalid.status).toBe(200);
-  expect(invalid.data.startsWith("GIF89a")).toBe(true);
+  expect(invalid.body("text").startsWith("GIF89a")).toBe(true);
   expect((await h.call("HEAD", image)).status).toBe(200);
   for (const header of ["sec-gpc", "dnt"]) {
-    await h.call("GET", image, { headers: { [header]: "1" } });
+    await h.get(image, { headers: { [header]: "1" } });
   }
-  await h.call("GET", "/api/reader/invite");
-  expect(types((await timeline()).data)).toEqual(["email_sent", "invited"]);
+  await h.get("/api/reader/invite");
+  expect(types((await timeline()).body("events"))).toEqual(["email_sent", "invited"]);
   expect((await redeem(key)).status).toBe(400);
   for (let i = 0; i < 2; i++) {
-    const r = await h.call("GET", image, { headers: phone });
+    const r = await h.get(image, { headers: phone });
     expect(r.data).toEqual(invalid.data);
     expect(r.headers.get("content-type")).toBe("image/gif");
     expect(r.headers.get("cache-control")).toContain("no-store");
     expect(r.headers.has("set-cookie")).toBe(false);
   }
-  expect(types((await timeline()).data)).toEqual(["email_open", "email_sent", "invited"]);
+  expect(types((await timeline()).body("events"))).toEqual(["email_open", "email_sent", "invited"]);
   const accepted = await redeem();
   expect(accepted.status).toBe(200);
   expect((await redeem()).status).toBe(400);
   const cookie = accepted.headers.get("set-cookie")!.split(";")[0]!;
   for (const header of ["sec-gpc", "dnt"]) await open(cookie, { [header]: "1" });
-  expect((await open(cookie)).data.access).toBe("allow");
+  expect((await open(cookie)).field("access")).toBe("allow");
   const seen = await timeline();
-  expect(types(seen.data)).toEqual([
+  expect(types(seen.body("events"))).toEqual([
     "viewer_open",
     "link_open",
     "email_open",
     "email_sent",
     "invited",
   ]);
-  expect(seen.data.items[0]).toMatchObject({
+  expect(seen.field("items")[0]).toMatchObject({
     device: "Mobile",
     browser: "Safari 17",
     platform: "iOS",
     siteId: site.id,
   });
-  expect(seen.data.items[1].device).toBe("Mobile");
-  expect(seen.data.items[2].device).toBeNull();
+  expect(seen.field("items")[1]?.device).toBe("Mobile");
+  expect(seen.field("items")[2]?.device).toBeNull();
   expect(seen.headers.get("server-timing")).toContain("api;dur=");
   expect(seen.headers.get("cache-control")).toContain("no-store");
   const at = Date.now();
@@ -154,7 +156,7 @@ it("separates mail image requests, actual link uses, opens, verified sign-ins, m
     { ...comment, id: "hidden", internal: true },
     { ...comment, id: "deleted", deletedAt: new Date() },
   ]);
-  const all = (await timeline(`site=${site.id}`)).data;
+  const all = (await timeline(`site=${site.id}`)).body("timeline");
   expect(types(all)).toEqual([
     "reply",
     "comment",
@@ -171,22 +173,22 @@ it("separates mail image requests, actual link uses, opens, verified sign-ins, m
     expect(JSON.stringify(all)).not.toContain(privateValue);
   }
   const visitor = `visitor=${encodeURIComponent(email)}`;
-  expect((await device(`${visitor}&days=90`)).data).toMatchObject({
-    days: 30,
-    source: "measured",
-    items: expect.arrayContaining([{ device: "Tablet", views: 1, clicks: 1, sessions: 1 }]),
+  const recent = await device(`${visitor}&days=90`);
+  expect(recent.data).toMatchObject({ days: 30, source: "measured" });
+  expect(recent.field("items")).toContainEqual({
+    device: "Tablet",
+    views: 1,
+    clicks: 1,
+    sessions: 1,
   });
-  expect((await device()).data.items[2]).toMatchObject({ views: 2, clicks: 1, sessions: 2 });
-  const stats = (await get(`${base}/devices`)).data;
+  expect((await device()).field("items")[2]).toMatchObject({ views: 2, clicks: 1, sessions: 2 });
+  const stats = (await get(`${base}/devices`)).body("devices");
   expect(stats.items[1]).toEqual({ device: "Mobile", views: 1, clicks: null, sessions: null });
   expect((await device(`${visitor}&source=viewer`)).data).toEqual(stats);
-  expect(
-    (await device("source=viewer&kind=presentation")).data.items.every(
-      (r: { views: number }) => r.views === 0,
-    ),
-  ).toBe(true);
-  const first = (await timeline("limit=3")).data;
-  const next = (await timeline(`cursor=${first.nextCursor}`)).data;
+  const slides = await device("source=viewer&kind=presentation");
+  expect(slides.body("devices").items.every((row) => row.views === 0)).toBe(true);
+  const first = (await timeline("limit=3")).body("timeline");
+  const next = (await timeline(`cursor=${first.nextCursor}`)).body("timeline");
   expect(next.asOf).toBe(first.asOf);
   expect([...first.items, ...next.items]).toEqual(all.items);
   expect(next.nextCursor).toBeNull();
@@ -218,20 +220,18 @@ it("reconciles older viewer totals and classifies each open without linking anon
     "Macintosh Mobile/15E148",
     "unidentified",
   ]) {
-    expect((await h.call("GET", url, { headers: { "user-agent": agent } })).data.access).toBe(
-      "allow",
-    );
+    expect((await h.get(url, { headers: { "user-agent": agent } })).field("access")).toBe("allow");
   }
-  await h.call("GET", `${url}?track=false`, { headers: phone });
-  const result = (await device()).data;
+  await h.get(`${url}?track=false`, { headers: phone });
+  const result = (await device()).body("devices");
   expect(result.source).toBe("viewer");
-  expect(result.items.map((r: { views: number }) => r.views)).toEqual([1, 1, 3, 6]);
+  expect(result.items.map((r) => r.views)).toEqual([1, 1, 3, 6]);
   expect((await get(`${base}/devices`)).data).toEqual(result);
-  expect((await get(`${base}/stats`)).data.totals.views).toBe(11);
-  expect((await get(`${ws}/dashboard/traffic`)).data.total.views).toBe(11);
+  expect((await get(`${base}/stats`)).field("totals").views).toBe(11);
+  expect((await get(`${ws}/dashboard/traffic`)).field("total").views).toBe(11);
   expect(await h.db.select().from(readerOpens)).toEqual([]);
   expect(JSON.stringify(await h.db.select().from(viewerDeviceDays))).not.toContain("iPhone");
-  expect((await device("source=measured")).data.enabled).toBe(false);
+  expect((await device("source=measured")).field("enabled")).toBe(false);
   expect((await device("days=8")).status).toBe(400);
   expect((await get(`${base}/devices?days=0`)).status).toBe(400);
 });
@@ -246,25 +246,25 @@ it("scopes each resend, stops disabled and expired pixels, and ignores failed ma
   const image = pixel().pathname + pixel().search;
   expect((await redeem(old)).status).toBe(400);
   await config(false);
-  await h.call("GET", image);
+  await h.get(image);
   await config(true);
   await h.db.update(sites).set({ analyticsEnabled: false }).where(eq(sites.id, site.id));
-  await h.call("GET", image);
-  expect((await device(`site=${site.id}`)).data.enabled).toBe(false);
+  await h.get(image);
+  expect((await device(`site=${site.id}`)).field("enabled")).toBe(false);
   await h.db.update(sites).set({ analyticsEnabled: true }).where(eq(sites.id, site.id));
   await h.db.update(inviteMessages).set({ created: Date.now() - 31 * 86_400_000 });
-  await h.call("GET", image);
+  await h.get(image);
   expect((await redeem(token(), { dnt: "1" })).status).toBe(200);
-  expect(types((await timeline()).data)).toEqual(["email_sent", "email_sent", "invited"]);
+  expect(types((await timeline()).body("events"))).toEqual(["email_sent", "email_sent", "invited"]);
   const fail = vi.spyOn(h.env.EMAIL, "send").mockRejectedValueOnce(new Error("test"));
-  expect((await invite()).data.results[0].status).toBe("failed");
+  expect((await invite()).field("results")[0]?.status).toBe("failed");
   fail.mockRestore();
-  expect(types((await timeline()).data)).toEqual(["email_sent", "email_sent", "invited"]);
+  expect(types((await timeline()).body("events"))).toEqual(["email_sent", "email_sent", "invited"]);
   await config(false, false);
   await invite();
   expect(h.sent.at(-1)!.html).not.toContain("<img");
   expect((await redeem()).status).toBe(200);
-  expect(types((await timeline()).data)).toEqual(["email_sent", "email_sent", "invited"]);
+  expect(types((await timeline()).body("events"))).toEqual(["email_sent", "email_sent", "invited"]);
 });
 
 it("protects profiles, devices and site filters across roles, workspaces and Personal Drives", async () => {
@@ -272,14 +272,13 @@ it("protects profiles, devices and site filters across roles, workspaces and Per
   await invite();
   const other = await h.user();
   const memberMail = "member@team.test";
-  await h.call("POST", `${ws}/members`, { key, json: { emails: [memberMail] } });
+  await h.post(`${ws}/members`, { key, json: { emails: [memberMail] } });
   const member = await h.user(memberMail);
-  const outside = (
-    await h.call("POST", "/api/sites", { key: other.key, json: { name: "Elsewhere" } })
-  ).data.site;
+  const result = await h.post("/api/sites", { key: other.key, json: { name: "Elsewhere" } });
+  const outside = result.field("site");
   const privateSite = await create("Personal", member.key);
   for (const url of [path, `${ws}/devices`, `${base}/devices`]) {
-    expect((await h.call("GET", url)).status).toBe(401);
+    expect((await h.get(url)).status).toBe(401);
     expect((await get(url, other.key)).status).toBe(404);
     expect((await get(url, member.key)).status, url).toBe(url === `${base}/devices` ? 404 : 403);
   }
@@ -293,10 +292,10 @@ it("protects profiles, devices and site filters across roles, workspaces and Per
     expect((await device(`visitor=${name}`)).status).toBe(404);
   }
   const image = /src="([^"]+)"/.exec(h.sent.find((m) => m.to === email)!.html!)![1]!;
-  const shares = (await get(`${base}/shares`)).data.shares;
-  const id = shares.find((r: { email: string }) => r.email === email).id;
-  await h.call("DELETE", `${base}/shares/${id}`, { key });
-  expect((await h.call("GET", new URL(image).pathname + new URL(image).search)).status).toBe(200);
+  const shares = (await get(`${base}/shares`)).field("shares");
+  const id = required(shares.find((r) => r.email === email)).id;
+  await h.delete(`${base}/shares/${id}`, { key });
+  expect((await h.get(new URL(image).pathname + new URL(image).search)).status).toBe(200);
   expect((await timeline()).status).toBe(404);
   expect((await get(`/api/sites/${site.id}/devices`)).status).toBe(200);
 });
@@ -318,8 +317,9 @@ it("uses indexed date and site ranges for the device and visitor reads", async (
   try {
     await client.query("BEGIN");
     await client.query("SET LOCAL enable_seqscan = off");
-    for (const [query, args] of queries as unknown as [string, unknown[]][]) {
-      const result = await client.query(`EXPLAIN ${query}`, args);
+    const statement = z.tuple([z.string(), z.array(z.unknown())]);
+    for (const [query, args] of z.array(statement).parse(queries)) {
+      const result = await client.query<{ "QUERY PLAN": string }>(`EXPLAIN ${query}`, args);
       plans.push(...result.rows.map((r) => r["QUERY PLAN"]));
     }
   } finally {
