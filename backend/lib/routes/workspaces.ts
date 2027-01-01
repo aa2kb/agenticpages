@@ -9,6 +9,7 @@ import { activity, sites, users, workspaceMembers, workspaces } from "../../db/s
 import { headerColor, headerLogo } from "../helpers/branding";
 import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { newId, randomId } from "../helpers/ids";
+import { logFailure } from "../helpers/log-failure";
 import { ErrorBody, defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { paused } from "../helpers/read-only";
 import {
@@ -385,8 +386,9 @@ async function sendInvite(
       subject: `${from} invited you to ${wsName} on AgenticPages`,
       text: `${from} invited you to the ${wsName} workspace on AgenticPages, where your team shares pages made with AI.\n\nSign in with this email address to join: ${env.APP_URL}\n\nIf you weren't expecting this, ignore this email.`,
     });
-  } catch {
+  } catch (error) {
     // The invitation stands without the email (quota or delivery problems); the person joins when they sign in.
+    logFailure("workspace_invite.send")(error);
   }
 }
 
@@ -735,10 +737,8 @@ export function registerWorkspaces(api: OpenAPIHono<AppEnv>) {
       );
     }
     const expected = `agenticpages-verification=${ws0.domainToken}`;
-    let values: string[] = [];
-    try {
-      values = await lookupTxt(`_agenticpages.${ws0.domain}`);
-    } catch {
+    const values = await lookupTxt(`_agenticpages.${ws0.domain}`).catch(logFailure("dns.read"));
+    if (!values) {
       return c.json(
         {
           workspace: workspaceView(ws0, a.role, current),

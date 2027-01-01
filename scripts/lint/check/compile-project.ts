@@ -9,6 +9,7 @@ export type CompiledProject = {
   readonly errors: readonly Problem[];
   /** Every file that the compiler checked. */
   readonly files: readonly string[];
+  readonly project: string;
 };
 
 const typeError = /^(?<file>.+?)\((?<line>\d+),\d+\): error (?<code>TS\d+): (?<message>.+)$/u;
@@ -36,5 +37,6 @@ export async function compileProject(root: string, project: string): Promise<Com
       .map((line) => parseTypeError(root, line))
       .filter((problem) => problem !== undefined),
     files: lines.filter((line) => line.startsWith(`${root}/`)).map((line) => relative(root, line)),
+    project,
   };
 }

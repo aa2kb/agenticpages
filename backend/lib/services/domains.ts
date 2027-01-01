@@ -5,6 +5,7 @@ import type { Domain, Site, User } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { badRequest, conflict, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
+import { parseJson } from "../helpers/parse-json";
 import { reservedExtra, siteNameProblem } from "../helpers/reserved";
 /**
  * A site's extra addresses. Teams manage their own pages, so a request is live at once: there is no approval step.
@@ -30,15 +31,12 @@ export type DomainContext = { env: Bindings; db: Db; fetch?: Fetch };
 type Meta = { errors: string[]; records: DnsRecord[] };
 const parseMeta = (raw: string | null): Meta => {
   if (!raw) return { errors: [], records: [] };
-  try {
-    const m = JSON.parse(raw) as Partial<Meta>;
-    return {
-      errors: Array.isArray(m.errors) ? m.errors : [],
-      records: Array.isArray(m.records) ? m.records : [],
-    };
-  } catch {
-    return { errors: [raw], records: [] };
-  }
+  const meta = parseJson(raw) as Partial<Meta> | null | undefined;
+  if (meta === undefined || meta === null) return { errors: [raw], records: [] };
+  return {
+    errors: Array.isArray(meta.errors) ? meta.errors : [],
+    records: Array.isArray(meta.records) ? meta.records : [],
+  };
 };
 const metaFromState = (s: SaasState): string =>
   JSON.stringify({ errors: s.errors, records: s.records } satisfies Meta);

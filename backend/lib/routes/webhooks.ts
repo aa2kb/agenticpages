@@ -4,7 +4,9 @@ import { bodyLimit } from "hono/body-limit";
 
 import { HttpError, badRequest } from "../helpers/errors";
 import { defineOp, jsonResponse } from "../helpers/openapi";
+import { readFailureCode } from "../helpers/read-failure-code";
 import { OkSchema } from "../helpers/schemas";
+import { writeLog } from "../helpers/write-log";
 import { applyEvent } from "../services/clerk-sync";
 import type { AppEnv } from "../types";
 
@@ -46,22 +48,23 @@ export function registerWebhooks(api: OpenAPIHono<AppEnv>) {
     } catch {
       throw badRequest("Invalid webhook signature", "invalid_signature");
     }
-    const delivery = c.req.header("svix-id") ?? "";
-    const id = /^[A-Za-z0-9_-]{1,100}$/.test(delivery) ? delivery : "invalid";
+    const header = c.req.header("svix-id") ?? "";
+    const id = /^[A-Za-z0-9_-]{1,100}$/.test(header) ? header : "invalid";
     const type = ["user.created", "user.updated", "user.deleted"].includes(event.type)
       ? event.type
       : "other";
+    const delivery = { id, operation: "clerk.delivery", type };
     if (event.instance_id !== instance) {
-      console.warn("Clerk delivery", { type, id, result: "wrong_instance" });
+      writeLog({ ...delivery, level: "warn", result: "wrong_instance" });
       throw badRequest("Unexpected account provider", "wrong_instance");
     }
     try {
       const result = await applyEvent(c.get("db"), c.env, type, event.data, event.timestamp);
-      console.log("Clerk delivery", { type, id, result });
+      writeLog({ ...delivery, level: "info", result });
       if (result === "absent") c.header("X-Clerk-Sync", "absent");
       return c.json({ ok: true as const }, 200);
     } catch (error) {
-      console.warn("Clerk delivery", { type, id, result: "failed" });
+      writeLog({ ...delivery, code: readFailureCode(error), level: "warn", result: "failed" });
       if (error instanceof HttpError) throw error;
       throw new HttpError(503, "sync_unavailable", "Account update unavailable");
     }

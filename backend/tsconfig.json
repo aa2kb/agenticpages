@@ -16,9 +16,7 @@
     "env.ts",
     "void.config.ts",
     "vite.config.ts",
-    "vitest.config.ts",
-    "../cli/tests",
-    "../scripts/vhs"
+    "vitest.config.ts"
   ],
   "exclude": ["tests/db-diagram", "db/migrate.ts", "db/import-snapshot.ts"],
   "files": ["./.void/db.d.ts", "./.void/env.d.ts", "./.void/bindings.d.ts"]

@@ -5,6 +5,7 @@ import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { sha256Hex, encryptText, decryptText } from "../helpers/hash";
 import { fromBase64Url, randomSecret, toBase64Url } from "../helpers/ids";
+import { logUnlessMalformed } from "../helpers/log-unless-malformed";
 import { paused } from "../helpers/read-only";
 import { hasAccountAccess } from "../services/account-access";
 import { atLeast, pageRole } from "../services/permissions";
@@ -80,19 +81,17 @@ async function pausedEntry(key: string, request: Request, ticket: string, site: 
     if (!/^[A-Za-z0-9_-]+$/.test(ticket)) return null;
     const envelope = new TextDecoder().decode(fromBase64Url(ticket));
     const row = JSON.parse(await decryptText(key, envelope)) as Handoff;
-    if (
+    const valid =
       row.t === "paused-frame" &&
       row.sid === site.id &&
       row.ep === site.viewerEpoch &&
       row.exp > Date.now() &&
-      row.client === (await clientTag(request))
-    ) {
-      return row;
-    }
-  } catch {
-    /* Invalid handoffs have the same response as unknown tickets. */
+      row.client === (await clientTag(request));
+    return valid ? row : null;
+  } catch (error) {
+    // Invalid handoffs have the same response as unknown tickets.
+    return logUnlessMalformed("page_frame.read_handoff")(error);
   }
-  return null;
 }
 
 /** Called only after the viewer has resolved the enabled parent host and identified the reader.
@@ -238,8 +237,8 @@ export async function sourceAccess(
   let grant: Grant;
   try {
     grant = JSON.parse(await decryptText(key, value));
-  } catch {
-    return null;
+  } catch (error) {
+    return logUnlessMalformed("page_frame.read_cookie")(error);
   }
   if (
     !grant ||

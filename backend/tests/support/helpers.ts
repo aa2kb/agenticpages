@@ -1,5 +1,6 @@
 import { createApi } from "../../lib/app";
 import { createDb } from "../../lib/helpers/db";
+import { parseJson } from "../../lib/helpers/parse-json";
 import { issueKey } from "../../lib/routes/keys";
 import { upsertUser } from "../../lib/services/users";
 import { makeEnv } from "./env";
@@ -50,12 +51,8 @@ export function makeHarness(overrides: Overrides = {}) {
       { waitUntil() {}, passThroughOnException() {}, props: {} },
     );
     const text = await res.text();
-    let data: any = text;
-    try {
-      data = JSON.parse(text);
-    } catch {
-      /* not JSON */
-    }
+    const parsed = parseJson(text);
+    const data: any = parsed === undefined ? text : parsed;
     return { status: res.status, data, headers: res.headers, res };
   }
 

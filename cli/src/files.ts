@@ -1,7 +1,10 @@
 import { createHash } from "node:crypto";
 import { createReadStream } from "node:fs";
-import { readFile, readdir, stat } from "node:fs/promises";
+import { readdir } from "node:fs/promises";
 import { join, relative, sep } from "node:path";
+
+import { readFileInfo } from "./read-file-info";
+import { readTextFile } from "./read-text-file";
 
 export const MAX_FILES_PER_REQUEST = 100;
 export const MAX_FILE_BYTES = 50 * 1024 * 1024;
@@ -93,7 +96,7 @@ export async function walk(root: string): Promise<WalkResult> {
   const files: LocalFile[] = [];
   const ignored: string[] = [];
   let skipped = 0;
-  const rules = await readFile(join(root, IGNORE_FILE), "utf8").catch(() => null);
+  const rules = await readTextFile(join(root, IGNORE_FILE));
   const isIgnored = rules === null ? () => false : compileIgnore(rules);
   const visit = async (dir: string): Promise<void> => {
     const entries = await readdir(dir, { withFileTypes: true });
@@ -120,7 +123,7 @@ export async function walk(root: string): Promise<WalkResult> {
           ignored.push(rel);
           continue;
         }
-        const info = await stat(abs).catch(() => null);
+        const info = await readFileInfo(abs);
         if (!info || !info.isFile()) {
           skipped++;
           continue;

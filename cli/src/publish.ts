@@ -1,4 +1,4 @@
-import { readFile, stat } from "node:fs/promises";
+import { readFile } from "node:fs/promises";
 import { basename, dirname, resolve } from "node:path";
 
 import { errorFromResponse, resolveSite } from "./client";
@@ -14,6 +14,8 @@ import {
 } from "./files";
 import type { LocalFile } from "./files";
 import { bytes } from "./output";
+import { readExistingFile } from "./read-existing-file";
+import { readText } from "./read-text";
 import { CliError, UsageError } from "./types";
 import type { Ctx } from "./types";
 
@@ -91,8 +93,7 @@ type Collected = {
 /** Walks, checks limits and hashes the folder. Nothing leaves the machine. */
 async function collect(ctx: Ctx): Promise<Collected> {
   const target = resolve(ctx.io.cwd, ctx.arg("dir"));
-  const info = await stat(target).catch(() => null);
-  if (!info) throw new UsageError(`${ctx.arg("dir")} does not exist`);
+  const info = await readExistingFile(target, ctx.arg("dir"));
   const root = info.isDirectory() ? target : dirname(target);
   const found = info.isDirectory()
     ? await walk(root)
@@ -359,19 +360,15 @@ export async function publish(ctx: Ctx): Promise<PublishResult> {
             body: await readFile(file.abs),
           });
           if (!res.ok) throw await errorFromResponse(res);
-          await res.arrayBuffer().catch(() => null);
+          await readText(res);
           sent += file.size;
         } catch (error) {
           // Keep this worker available for the next file. Never activate an incomplete draft.
           const message = error instanceof Error ? error.message : "Upload interrupted";
-          failures.push(
-            new CliError(`Uploading ${file.path} failed: ${message}`, {
-              code: error instanceof CliError ? error.code : "upload_failed",
-              status: error instanceof CliError ? error.status : null,
-              hint: error instanceof CliError ? error.hint : null,
-              exit: 1,
-            }),
-          );
+          const { code, hint, status } =
+            error instanceof CliError ? error : { code: "upload_failed", hint: null, status: null };
+          const options = { code, exit: 1, hint, status };
+          failures.push(new CliError(`Uploading ${file.path} failed: ${message}`, options));
         }
         ctx.out.progress(
           `Uploading ${++done}/${missing.length} files, ${bytes(sent)} of ${bytes(total)}`,

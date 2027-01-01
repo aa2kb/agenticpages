@@ -2,7 +2,7 @@
  * The command table. One entry per CLI command; `path` equals the `cli` string of the API operations it covers.
  * `backend/tests/ops.test.ts` checks that every operation is reachable from here.
  */
-import { readFile, stat, writeFile } from "node:fs/promises";
+import { readFile, writeFile } from "node:fs/promises";
 import { basename, resolve } from "node:path";
 
 import { login, logout, skill, status, whoami } from "./account";
@@ -20,6 +20,7 @@ import {
 } from "./files";
 import { bytes, details, pageLine, table, when } from "./output";
 import { dryRun, publish } from "./publish";
+import { readExistingFile } from "./read-existing-file";
 import { TEAM_COMMANDS } from "./teams";
 import { CliError, UsageError } from "./types";
 import type { ArgSpec, Command, Ctx, FlagSpec } from "./types";
@@ -260,8 +261,7 @@ async function collectUploads(
   const out: Upload[] = [];
   for (const p of paths) {
     const abs = resolve(ctx.io.cwd, p);
-    const info = await stat(abs).catch(() => null);
-    if (!info) throw new UsageError(`${p} does not exist`);
+    const info = await readExistingFile(abs, p);
     if (info.isDirectory()) {
       const { files } = await walk(abs);
       for (const f of files) {

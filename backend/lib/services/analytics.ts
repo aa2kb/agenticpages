@@ -9,6 +9,7 @@ import { analyticsWeekly, sites } from "../../db/schema";
 import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
+import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 
 type Fetch = typeof fetch;
@@ -74,23 +75,20 @@ async function queryVisitorDays(env: Bindings, since: Date, doFetch: Fetch): Pro
   // Only the dataset name (a constant) and a number are put into the SQL text.
   const sinceSeconds = Math.floor(since.getTime() / 1000);
   const query = `SELECT blob1 AS site_id, formatDateTime(timestamp, '%Y-%m-%d') AS day, blob3 AS visitor, SUM(_sample_interval) AS views, toUnixTimestamp(max(timestamp)) - toUnixTimestamp(min(timestamp)) AS seconds FROM ${AE_DATASET} WHERE timestamp >= toDateTime(${sinceSeconds}) GROUP BY site_id, day, visitor LIMIT ${ROW_LIMIT}`;
-  let res: Response;
-  try {
-    res = await doFetch(
-      `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/analytics_engine/sql`,
-      {
-        method: "POST",
-        headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
-        body: query,
-      },
-    );
-  } catch {
+  const res = await doFetch(
+    `https://api.cloudflare.com/client/v4/accounts/${encodeURIComponent(env.CF_ACCOUNT_ID)}/analytics_engine/sql`,
+    {
+      method: "POST",
+      headers: { authorization: `Bearer ${env.CF_ANALYTICS_TOKEN}` },
+      body: query,
+    },
+  ).catch(() => {
     throw new HttpError(502, "analytics_error", "Could not reach Cloudflare analytics");
-  }
+  });
   if (!res.ok) {
     throw new HttpError(502, "analytics_error", `Cloudflare analytics answered HTTP ${res.status}`);
   }
-  const body = (await res.json().catch(() => null)) as { data?: Record<string, unknown>[] } | null;
+  const body = (await readJson(res)) as { data?: Record<string, unknown>[] } | null;
   if (!body || !Array.isArray(body.data)) {
     throw new HttpError(502, "analytics_error", "Cloudflare analytics sent an unexpected answer");
   }

@@ -1,6 +1,8 @@
-import { chmod, mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
+import { chmod, mkdir, rename, rm, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 
+import { parseJson } from "../../backend/lib/helpers/parse-json";
+import { readTextFile } from "./read-text-file";
 import { CliError } from "./types";
 import type { Config, Io } from "./types";
 
@@ -37,14 +39,12 @@ export function normalizeApiUrl(input: string): string {
 }
 
 async function read(io: Pick<Io, "env" | "home">): Promise<Credentials> {
-  try {
-    const parsed = JSON.parse(await readFile(credentialsPath(io), "utf8")) as Credentials;
-    if (parsed && parsed.version === 1 && parsed.profiles && typeof parsed.profiles === "object") {
-      return parsed;
-    }
-  } catch {
-    /* no file yet, or unreadable: start fresh */
+  const text = await readTextFile(credentialsPath(io));
+  const parsed = (text === null ? null : parseJson(text)) as Credentials | null | undefined;
+  if (parsed && parsed.version === 1 && parsed.profiles && typeof parsed.profiles === "object") {
+    return parsed;
   }
+  // No file yet, or unreadable: start fresh.
   return { version: 1, profiles: {} };
 }
 

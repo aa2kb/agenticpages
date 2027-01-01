@@ -17,7 +17,9 @@ import { buildSkill } from "../agent/skill";
 import type { ApiCall, Tool } from "../agent/tools";
 import { urlsFromEnv } from "../agent/urls";
 import { listOperations } from "../helpers/list-operations";
+import { logFailure } from "../helpers/log-failure";
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
+import { parseJson } from "../helpers/parse-json";
 import { readExecutionContext } from "../helpers/read-execution-context";
 import { message as readOnlyMessage, paused, retry } from "../helpers/read-only";
 import type { AppEnv } from "../types";
@@ -159,12 +161,8 @@ const textHeaders = (type: string) => ({
 
 const parseBody = async (res: Response) => {
   const text = await res.text();
-  if (!text) return null;
-  try {
-    return JSON.parse(text) as unknown;
-  } catch {
-    return text;
-  }
+  const data = text ? parseJson(text) : null;
+  return data === undefined ? text : data;
 };
 
 /** An in-process API call that carries the caller's key. Same pipeline as a real request. */
@@ -207,8 +205,8 @@ async function fetchAsset(c: Ctx, asset: CliAsset): Promise<Response | null> {
       return null;
     }
     return res;
-  } catch {
-    return null;
+  } catch (error) {
+    return logFailure("cli.read_file")(error);
   }
 }
 
@@ -332,10 +330,8 @@ export function registerAgent(api: OpenAPIHono<AppEnv>) {
     if (raw.length > MCP_MAX_BODY_BYTES) {
       return c.json(rpcFailure(ERR.invalidRequest, "The request is too large"), 413, MCP_HEADERS);
     }
-    let message: unknown;
-    try {
-      message = JSON.parse(raw);
-    } catch {
+    const message = parseJson(raw);
+    if (message === undefined) {
       return c.json(rpcFailure(ERR.parse, "The body is not valid JSON"), 400, MCP_HEADERS);
     }
 
@@ -365,7 +361,7 @@ export function registerAgent(api: OpenAPIHono<AppEnv>) {
     try {
       tools = (await readCatalog(c)).tools;
     } catch (error) {
-      console.error("mcp catalog failed", error);
+      logFailure("mcp.read_catalog")(error);
       tools = COMPOSITE_TOOLS;
     }
     if (paused(c.env)) {

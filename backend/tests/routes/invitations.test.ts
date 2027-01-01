@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from "vitest";
 
 import { pageInvites, workspaces } from "../../db/schema";
 import { makeHarness, viewerProofIn } from "../support/helpers";
+import { readLogLine } from "../support/read-log-line";
 import { fetchHost, makeServeHarness, seedSite } from "../support/testkit";
 
 const path = "/api/reader/invite";
@@ -152,26 +153,23 @@ describe("personal email links", () => {
 
   it("logs why an email was not sent, without the address, link or provider message", async () => {
     const { h, send } = await setup();
-    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const print = vi.spyOn(console, "log").mockReturnValue();
+    const entry = { level: "warn", operation: "page_invite.send", share: "sh", traceId: "req" };
     const notSent = (step: string, code: string) => {
-      expect(warn.mock.calls).toEqual([
-        [
-          "Page invitation not sent",
-          { share: expect.stringMatching(/^sh_[a-z0-9]{16}$/), step, code },
-        ],
-      ]);
-      warn.mockClear();
+      expect(print).toHaveBeenCalledTimes(1);
+      expect(readLogLine(print.mock.calls[0]?.[0])).toEqual({ ...entry, code, step });
+      print.mockClear();
     };
     const mailbox = h.env.EMAIL;
     try {
       for (let i = 0; i < 5; i++) expect((await send()).data.results[0].status).toBe("sent");
-      expect(warn).not.toHaveBeenCalled();
+      expect(print).not.toHaveBeenCalled();
       expect((await send()).data.results[0].status).toBe("failed");
       notSent("recipient_limit", "rate_limited");
       for (const [error, code] of [
         [Object.assign(new Error(`Rejected ${email}`), { code: "E_FIXTURE" }), "E_FIXTURE"],
-        [Object.assign(new Error("Rejected"), { code: `to ${email}` }), "unknown"],
-        [new Error(`Rejected ${email}`), "unknown"],
+        [Object.assign(new Error("Rejected"), { code: `to ${email}` }), "Error"],
+        [new Error(`Rejected ${email}`), "Error"],
       ] as const) {
         h.env.EMAIL = {
           send: async () => {
@@ -186,7 +184,7 @@ describe("personal email links", () => {
       expect((await send(["third@example.org"])).data.results[0].status).toBe("failed");
       notSent("send_email", "email_limit_reached");
     } finally {
-      warn.mockRestore();
+      print.mockRestore();
     }
   });
 

@@ -4,13 +4,17 @@ import { deleteCookie, getCookie, setCookie } from "hono/cookie";
 
 import { pageInvites, readers, siteShares, sites, workspaces } from "../../db/schema";
 import type { Site } from "../../db/schema";
-import { badRequest, conflict, forbidden, HttpError, notFound } from "../helpers/errors";
+import { badRequest, conflict, forbidden, notFound } from "../helpers/errors";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
+import { logFailure } from "../helpers/log-failure";
 import { clientIp, rateLimit } from "../helpers/ratelimit";
+import { readFailureCode } from "../helpers/read-failure-code";
+import { writeLog } from "../helpers/write-log";
 import { assertSameOrigin } from "../middleware/auth";
 import { escapeHtml, pageLayout } from "../serve/templates";
 import type { AppEnv } from "../types";
+import { describeInviteTracking } from "./describe-invite-tracking";
 import { sendEmail } from "./email";
 import { recordLink, startMessage } from "./invite-activity";
 import { atLeast, pageRole } from "./permissions";
@@ -20,12 +24,6 @@ const DAY = 86_400_000;
 const prefix = (c: Context<AppEnv>) =>
   c.env.APP_URL.startsWith("https:") ? "__Host-ap_inv_" : "ap_inv_";
 type Share = typeof siteShares.$inferSelect;
-
-/** Our own error code, or the database's or email provider's. Anything else is "unknown". */
-function failureCode(error: unknown) {
-  const code = error instanceof HttpError ? error.code : (error as { code?: unknown } | null)?.code;
-  return typeof code === "string" && /^[A-Za-z0-9_]{1,64}$/.test(code) ? code : "unknown";
-}
 
 export async function sendPageLink(
   c: Context<AppEnv>,
@@ -61,12 +59,10 @@ export async function sendPageLink(
     const message =
       tracking === "off"
         ? null
-        : await startMessage(c, share.id, tokenHash, tracking === "detailed").catch(() => null);
-    const notice = message?.pixel
-      ? "The workspace records the first load of this email’s image and use of your personal link."
-      : message
-        ? "The workspace records use of your personal link."
-        : "";
+        : await startMessage(c, share.id, tokenHash, tracking === "detailed").catch(
+            logFailure("page_invite.prepare_activity"),
+          );
+    const notice = describeInviteTracking(message);
     const warning =
       "This personal link works once for 24 hours. Anyone with this link can use it. Please do not forward it.";
     const name = site.name.replaceAll(/[\r\n]/g, " ");
@@ -84,16 +80,17 @@ export async function sendPageLink(
         ${notice ? `<p><small>${notice}</small></p>` : ""}
         ${message?.pixel ? `<img width="1" height="1" alt="" src="${escapeHtml(message.pixel)}">` : ""}`,
     });
-    if (message) await message.accepted().catch(() => {});
+    if (message) await message.accepted().catch(logFailure("page_invite.record_sent"));
     return true;
   } catch (error) {
     // Say why without the error's message: it can name the recipient, and the link is a secret.
-    console.warn("Page invitation not sent", { share: share.id, step, code: failureCode(error) });
+    const code = readFailureCode(error);
+    writeLog({ code, level: "warn", operation: "page_invite.send", share: share.id, step });
     await db
       .update(pageInvites)
       .set({ expiresAt: now })
       .where(eq(pageInvites.tokenHash, tokenHash))
-      .catch(() => {});
+      .catch(logFailure("page_invite.expire_unsent"));
     return false;
   }
 }
@@ -183,7 +180,7 @@ export async function redeemPageLink(c: Context<AppEnv>, token: string, signedIn
     .where(valid())
     .returning({ id: pageInvites.shareId });
   if (!claimed) throw invalid();
-  await recordLink(c, hash, now.getTime()).catch(() => {});
+  await recordLink(c, hash, now.getTime()).catch(logFailure("page_invite.record_used"));
   if (!signedIn) {
     setCookie(c, prefix(c) + site.id, session, {
       path: "/",

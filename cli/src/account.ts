@@ -4,7 +4,7 @@ import { createApi } from "./client";
 import { forgetKey, saveKey, credentialsPath } from "./config";
 import { details } from "./output";
 import { CliError, UsageError } from "./types";
-import type { Ctx } from "./types";
+import type { Api, Ctx } from "./types";
 
 type Me = {
   user: {
@@ -73,7 +73,7 @@ export async function login(ctx: Ctx): Promise<void> {
     `and confirm this code: ${out.style.bold(start.userCode)}  (expires in ${Math.round(start.expiresIn / 60)} min)`,
   );
   if (ctx.bool("open") !== false) {
-    await io.openUrl(start.verificationUriComplete).catch(() => undefined);
+    await io.openUrl(start.verificationUriComplete);
   }
   out.info("Waiting for approval ...");
 
@@ -154,17 +154,22 @@ export async function status(ctx: Ctx): Promise<void> {
   }
 }
 
-export async function skill(ctx: Ctx): Promise<void> {
-  let text: string | null = null;
+async function readOnlineSkill(api: Api): Promise<string | null> {
   try {
-    const res = await ctx.api.external(new URL("/skill.md", ctx.api.apiUrl).toString(), {
+    const res = await api.external(new URL("/skill.md", api.apiUrl).toString(), {
       headers: { accept: "text/markdown, text/plain" },
     });
-    if (res.ok) text = await res.text();
-  } catch {
-    /* offline: use the copy built into this CLI */
+    return res.ok ? await res.text() : null;
+  } catch (error) {
+    // What the client and fetch throw when the connection fails.
+    if (error instanceof CliError || error instanceof TypeError) return null;
+    throw error;
   }
-  text ??= buildSkill(DEFAULT_URLS);
+}
+
+export async function skill(ctx: Ctx): Promise<void> {
+  // Offline: use the copy built into this CLI.
+  const text = (await readOnlineSkill(ctx.api)) ?? buildSkill(DEFAULT_URLS);
   ctx.out.data(
     { skill: text },
     () => text,

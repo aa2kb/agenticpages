@@ -26,9 +26,11 @@ import type { Db } from "../helpers/db";
 import { HttpError, badRequest, notFound } from "../helpers/errors";
 import { sha256Hex, signToken, timingSafeEqual, verifyToken } from "../helpers/hash";
 import { newId } from "../helpers/ids";
+import { logFailure } from "../helpers/log-failure";
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { clientIp, limitRequest } from "../helpers/ratelimit";
 import { paused } from "../helpers/read-only";
+import { readTokenSecret } from "../helpers/read-token-secret";
 import { OkSchema } from "../helpers/schemas";
 import { assertSameOrigin } from "../middleware/auth";
 import { challenge, dimensions, privateRequest, verified } from "../serve/measure";
@@ -586,7 +588,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
       q.track !== "false" &&
       (!view.domainViewer || view.frameUrl)
     ) {
-      await track(c, site, ws, who).catch(() => console.error("Viewer analytics write failed"));
+      await track(c, site, ws, who).catch(logFailure("analytics.record_view"));
     }
     c.header("cache-control", "private, no-store");
     return c.json(view, 200);
@@ -596,9 +598,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     sameOrigin(c);
     const email = c.req.valid("json").email.toLowerCase();
     if (!EMAIL_RE.test(email)) throw badRequest("Enter a valid email address", "invalid_email");
-    if (!c.env.TOKEN_ENCRYPTION_KEY) {
-      throw new HttpError(503, "not_configured", "Sign-in isn't available right now");
-    }
+    readTokenSecret(c.env);
     const db = c.get("db");
     await limitRequest(c, `reader:ip:${clientIp(c)}`, 30, 10 * 60_000);
     await limitRequest(c, `reader:email:${email}`, 5, 10 * 60_000);
@@ -625,7 +625,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
             await challenge(db, site, c.req.raw, id);
           }
         })
-        .catch(() => {});
+        .catch(logFailure("reader.link_browser"));
     }
     return c.json({ ok: true as const }, 200);
   });
@@ -637,9 +637,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
     if (!EMAIL_RE.test(email) || !/^\d{6}$/.test(body.code)) {
       throw badRequest("Enter your email and the 6-digit code", "invalid_request");
     }
-    if (!c.env.TOKEN_ENCRYPTION_KEY) {
-      throw new HttpError(503, "not_configured", "Sign-in isn't available right now");
-    }
+    const secret = readTokenSecret(c.env);
     const db = c.get("db");
     await limitRequest(c, `reader:verify:${clientIp(c)}`, 60, 10 * 60_000);
     const [row] = await db
@@ -664,7 +662,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
       .where(eq(readerCodes.id, row.id))
       .returning({ id: readerCodes.id });
     if (!used) throw bad();
-    await verified(db, c.req.raw, row.id, email).catch(() => {});
+    await verified(db, c.req.raw, row.id, email).catch(logFailure("reader.record_verified"));
     const name = body.name?.trim() || null;
     const [reader] = await db
       .insert(readers)
@@ -674,7 +672,7 @@ export function registerViewer(api: OpenAPIHono<AppEnv>) {
         set: { verifiedAt: new Date(), ...(name ? { name } : {}) },
       })
       .returning();
-    const token = await signToken(c.env.TOKEN_ENCRYPTION_KEY, {
+    const token = await signToken(secret, {
       t: "reader",
       challenge: row.id,
       em: email,

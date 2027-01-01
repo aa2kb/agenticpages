@@ -1,4 +1,5 @@
 import { fromBase64Url, toBase64Url } from "./ids";
+import { logUnlessMalformed } from "./log-unless-malformed";
 
 const hex = (buf: ArrayBuffer) =>
   Array.from(new Uint8Array(buf), (b) => b.toString(16).padStart(2, "0")).join("");
@@ -36,24 +37,19 @@ export async function verifyToken<T extends { exp?: number }>(
 ): Promise<T | null> {
   const [body, mac] = token.split(".");
   if (!body || !mac) return null;
-  let ok = false;
   try {
-    ok = await crypto.subtle.verify(
+    const signed = await crypto.subtle.verify(
       "HMAC",
       await hmacKey(secret),
       fromBase64Url(mac) as BufferSource,
       new TextEncoder().encode(body),
     );
-  } catch {
-    return null;
-  }
-  if (!ok) return null;
-  try {
+    if (!signed) return null;
     const payload = JSON.parse(new TextDecoder().decode(fromBase64Url(body))) as T;
     if (typeof payload.exp === "number" && payload.exp < Date.now()) return null;
     return payload;
-  } catch {
-    return null;
+  } catch (error) {
+    return logUnlessMalformed("token.verify")(error);
   }
 }
 

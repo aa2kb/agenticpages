@@ -7,13 +7,16 @@ import { domains, files, sites, workspaces, versions, viewerActivity } from "../
 import type { FileRow, Site, Version } from "../../db/schema";
 import { createDb } from "../helpers/db";
 import type { Db } from "../helpers/db";
+import { decodePath } from "../helpers/decode-path";
 import { HttpError } from "../helpers/errors";
 import { signToken, verifyToken } from "../helpers/hash";
 import type { HostKind } from "../helpers/hosts";
 import { newId, randomSecret } from "../helpers/ids";
+import { logFailure } from "../helpers/log-failure";
 import { contentTypeFor, isHtml } from "../helpers/mime";
-import { isHiddenEntry, normalizePath } from "../helpers/paths";
+import { isHiddenEntry } from "../helpers/paths";
 import { message, paused, retry, safeMethod } from "../helpers/read-only";
+import { readSitePath } from "../helpers/read-site-path";
 import { isReservedHost } from "../helpers/reserved";
 import { hasVerifiedCertificate } from "../services/domains";
 import { workspaceAddress, workspaceViewerUrl, labelProblem } from "../services/subdomains";
@@ -23,7 +26,8 @@ import { recordHit } from "./analytics";
 import { FRAME_TAG, frameScript } from "./frame";
 import { handleGate } from "./gate";
 import { injectSnippets } from "./inject";
-import { collect, policy, tracker } from "./measure";
+import { collect, tracker } from "./measure";
+import { readTracking } from "./read-tracking";
 import { sourceAccess } from "./source";
 import { errorPage, errorStatus, gatePage, presentationPage } from "./templates";
 import type { ErrorKind } from "./templates";
@@ -289,7 +293,7 @@ export async function handleSiteRequest(
     if (error instanceof HttpError) {
       return plain(env, error.status === 400 ? "bad_request" : "server_error");
     }
-    console.error("serve failed", error);
+    logFailure("site.serve", "error")(error);
     return plain(env, "server_error");
   }
 }
@@ -473,25 +477,18 @@ async function serveContent(
   const version = await activeVersion(db, site);
   if (!version) return plain(env, "empty");
 
-  let decoded: string;
-  try {
-    decoded = decodeURIComponent(url.pathname);
-  } catch {
-    return plain(env, "bad_request");
-  }
+  const decoded = decodePath(url.pathname);
+  if (decoded === null) return plain(env, "bad_request");
   const trailing = decoded.endsWith("/");
   const trimmed = decoded.replaceAll(/^\/+|\/+$/g, "");
 
   let file: FileRow | undefined;
   if (trimmed) {
-    let path: string;
-    try {
-      path = normalizePath(trimmed);
-    } catch {
+    const path = readSitePath(trimmed);
+    // Dot-files never reach the bucket through an upload; refuse them here as well.
+    if (path === null || isHiddenEntry(path)) {
       return notFoundPage(request, env, ctx, db, site, version);
     }
-    // Dot-files never reach the bucket through an upload; refuse them here as well.
-    if (isHiddenEntry(path)) return notFoundPage(request, env, ctx, db, site, version);
     const order = candidatesFor(path, trailing);
     const found = await findFiles(db, version.id, order);
     const hitPath = order.find((p) => found.has(p));
@@ -635,7 +632,7 @@ async function blobBody(
             },
           }),
         )
-        .catch(() => {}),
+        .catch(logFailure("site.cache_file")),
     );
     return a;
   }
@@ -682,10 +679,7 @@ async function respondWithFile(
   const html = isHtml(file.path) || type.startsWith("text/html");
   const tracking =
     !paused(env) && html && opt.path && status === 200
-      ? await policy(createDb(env.DB), site, request).catch(() => ({
-          enabled: false,
-          detail: false,
-        }))
+      ? await readTracking(env, site, request)
       : { enabled: false, detail: false };
   const measured = tracking.detail && !site.sandbox && file.size <= MAX_INJECT_BYTES;
   const framed = request.headers.get("sec-fetch-dest") === "iframe";

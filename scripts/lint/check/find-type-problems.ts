@@ -1,5 +1,6 @@
 import type { CompiledProject } from "./compile-project.ts";
 import { compileProject } from "./compile-project.ts";
+import { findLooselyReadFiles } from "./find-loosely-read-files.ts";
 import { listProjects } from "./list-projects.ts";
 import type { Problem } from "./problem.ts";
 import type { Repository } from "./repository.ts";
@@ -40,5 +41,9 @@ export async function findTypeProblems(repository: Repository): Promise<readonly
     listProjects(repository).map(async (file) => compileProject(root, file)),
   );
   const ours = new Set(files);
-  return [...listTypeErrors(projects, ours), ...listUncheckedFiles(projects, ours)];
+  return [
+    ...listTypeErrors(projects, ours),
+    ...listUncheckedFiles(projects, ours),
+    ...findLooselyReadFiles({ ours, projects, root }),
+  ];
 }

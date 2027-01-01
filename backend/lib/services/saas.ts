@@ -1,3 +1,5 @@
+import { HttpError } from "../helpers/errors";
+import { randomId } from "../helpers/ids";
 /**
  * Cloudflare for SaaS custom hostnames: the part that gives a customer's own domain (`docs.example.com`) a
  * certificate and routes it to this Worker.
@@ -7,8 +9,7 @@
  *   one step per check, so the whole flow can be tried and tested.
  * - anything else (production): calls the Cloudflare API with `CF_SAAS_TOKEN` on the zone `CF_ZONE_ID`.
  */
-import { HttpError } from "../helpers/errors";
-import { randomId } from "../helpers/ids";
+import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 
 export type DnsRecord = { type: "CNAME" | "TXT"; name: string; value: string };
@@ -139,7 +140,7 @@ function real(env: Bindings, doFetch: Fetch): SaasClient {
       throw saasError("Could not reach Cloudflare. Try again in a minute.");
     }
     if (res.status === 404 && init.allowMissing) return null;
-    const body = (await res.json().catch(() => null)) as {
+    const body = (await readJson(res)) as {
       success?: boolean;
       result?: CfHostname;
       errors?: { message?: string }[];
@@ -202,6 +203,6 @@ export async function dnsRecordExists(
   }
   if (res.status === 401 || res.status === 403) return false;
   if (!res.ok) throw saasError("Could not check the name with Cloudflare. Try again in a minute.");
-  const body = (await res.json().catch(() => null)) as { result?: unknown[] } | null;
+  const body = (await readJson(res)) as { result?: unknown[] } | null;
   return (body?.result?.length ?? 0) > 0;
 }

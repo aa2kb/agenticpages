@@ -4,6 +4,7 @@ import type { Context } from "hono";
 import { inviteMessages } from "../../db/schema";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
+import { logFailure } from "../helpers/log-failure";
 import { paused } from "../helpers/read-only";
 import { dimensions, privateRequest } from "../serve/measure";
 import type { AppEnv } from "../types";
@@ -64,7 +65,7 @@ export async function invitationImage(c: Context<AppEnv>) {
         WHERE sh.id=invite_messages.share_id AND s.status='active' AND s.archived_at IS NULL
           AND s.analytics_enabled=1 AND w.analytics_enabled=1 AND w.detailed_analytics=1)`,
       [now, await sha256Hex(key), now - 30 * DAY],
-    ).catch(() => {});
+    ).catch(logFailure("page_invite.record_opened"));
   }
   c.header("Cache-Control", "private, no-store, max-age=0");
   c.header("Referrer-Policy", "no-referrer");

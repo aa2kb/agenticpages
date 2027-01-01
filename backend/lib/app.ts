@@ -3,21 +3,23 @@
  * OpenAPI document. Conventions: docs/features/api-conventions.md.
  */
 import { OpenAPIHono } from "@hono/zod-openapi";
-import type { Context } from "hono";
 import { bodyLimit } from "hono/body-limit";
 import { cors } from "hono/cors";
-import { HTTPException } from "hono/http-exception";
 
+import { apiError } from "./helpers/api-error";
 import { createDb } from "./helpers/db";
-import { HttpError, codeForStatus } from "./helpers/errors";
-import type { ErrorDetail } from "./helpers/errors";
+import { errorResponse } from "./helpers/error-response";
+import { HttpError } from "./helpers/errors";
 import { randomId } from "./helpers/ids";
 import { listAllowedMethods } from "./helpers/list-allowed-methods";
 import { listOperations } from "./helpers/list-operations";
+import { logFailure } from "./helpers/log-failure";
 import { defineOp, jsonResponse, z } from "./helpers/openapi";
 import { enrichOpenApi } from "./helpers/openapi-doc";
 import { GLOBAL_LIMIT_PER_MINUTE, limitRequest } from "./helpers/ratelimit";
+import { readJson } from "./helpers/read-json";
 import { maintenance, paused, safeMethod } from "./helpers/read-only";
+import { traceStore } from "./helpers/trace-store";
 import { authenticate, requireUser } from "./middleware/auth";
 import { IDEMPOTENCY_HEADER, REPLAYED_HEADER, idempotency } from "./middleware/idempotency";
 import { registerRoutes } from "./routes";
@@ -38,19 +40,6 @@ const UPLOAD_PATHS = [
 ];
 /** Tells the landing page whether this browser has a console session (lib/routes/session.ts). */
 export const SESSION_STATUS_PATH = "/api/session/status";
-
-export const apiError = (
-  code: string,
-  message: string,
-  extra: { details?: ErrorDetail[] | undefined; requestId?: string } = {},
-) => ({
-  error: {
-    code,
-    message,
-    ...(extra.details ? { details: extra.details } : {}),
-    ...(extra.requestId ? { requestId: extra.requestId } : {}),
-  },
-});
 
 const healthOp = defineOp({
   method: "get",
@@ -112,16 +101,13 @@ export function createApi() {
     const given = c.req.header(REQUEST_ID_HEADER);
     c.set("requestId", given && VALID_REQUEST_ID.test(given) ? given : `req_${randomId(20)}`);
     c.set("db", createDb(c.env.DB));
-    await next();
+    await traceStore.run(c.get("requestId"), next);
     c.header("X-Content-Type-Options", "nosniff");
     if (!c.req.path.startsWith("/api/") || c.res.headers.has(FALLTHROUGH_HEADER)) return;
     c.header(REQUEST_ID_HEADER, c.get("requestId"));
     c.header("Server-Timing", `api;dur=${(performance.now() - started).toFixed(1)}`);
     if (c.res.status >= 400 && c.res.headers.get("content-type")?.includes("application/json")) {
-      const body = (await c.res
-        .clone()
-        .json()
-        .catch(() => null)) as { error?: Record<string, unknown> } | null;
+      const body = (await readJson(c.res.clone())) as { error?: Record<string, unknown> } | null;
       if (body?.error && typeof body.error === "object" && !body.error.requestId) {
         body.error.requestId = c.get("requestId");
         const headers = new Headers(c.res.headers);
@@ -226,8 +212,8 @@ export function createApi() {
     let database = false;
     try {
       database = (await c.env.DB.query("SELECT 1 AS ok FROM users LIMIT 0")).rowCount === 0;
-    } catch {
-      database = false;
+    } catch (error) {
+      logFailure("health.database")(error);
     }
     const version = c.env.GIT_SHA?.trim() || API_VERSION;
     return database
@@ -296,43 +282,6 @@ export function createApi() {
     }
     return c.json(apiError("not_found", "No such endpoint"), 404);
   });
-  api.onError((err, c) => errorResponse(err, c));
+  api.onError(errorResponse);
   return api;
-}
-
-/** Every thrown error becomes `{ error: { code, message } }`. Unknown errors are logged with the request id, never with headers or bodies. */
-function errorResponse(err: Error, c: Context<AppEnv>) {
-  if (err instanceof HttpError) {
-    return c.json(
-      apiError(err.code, err.message, { details: err.details }),
-      err.status,
-      err.headers,
-    );
-  }
-  if (err instanceof HTTPException) {
-    const status = err.status;
-    const malformed = status === 400 && /json/i.test(err.message);
-    const code = malformed ? "invalid_json" : codeForStatus(status);
-    const message = malformed
-      ? "The request body is not valid JSON"
-      : err.message || (status === 413 ? "The request body is too large" : "Invalid request");
-    return c.json(apiError(code, message), status as 400);
-  }
-  // Drizzle errors may include bound parameters. Never write values or SQL to Worker logs.
-  const dbError =
-    err.name === "DrizzleQueryError" ||
-    err.message.startsWith("Failed query:") ||
-    "severity" in err;
-  console.error(
-    JSON.stringify({
-      level: "error",
-      requestId: c.get("requestId"),
-      method: c.req.method,
-      path: c.req.path,
-      error: err.name,
-      message: dbError ? "Database request failed" : err.message,
-      stack: dbError ? undefined : err.stack?.split("\n").slice(0, 6).join("\n"),
-    }),
-  );
-  return c.json(apiError("internal_error", "Something went wrong"), 500);
 }

@@ -8,16 +8,15 @@ import { writeFileSync } from "node:fs";
  * Writes a fresh API key for demo@example.com to <key-file> (mode 0600), then serves until killed.
  */
 import { createServer } from "node:http";
+import { buffer } from "node:stream/consumers";
+import { parseArgs } from "node:util";
 
 import { handleRequest } from "../../backend/lib/handle";
 import { makeHarness } from "../../backend/tests/support/helpers";
 
-const port = Number(process.argv[2] ?? 4799);
-const keyFile = process.argv[3];
-if (!keyFile) {
-  console.error("usage: demo-server <port> <key-file>");
-  process.exit(2);
-}
+const [givenPort, keyFile] = parseArgs({ allowPositionals: true }).positionals;
+const port = Number(givenPort);
+if (!port || !keyFile) throw new Error("usage: demo-server <port> <key-file>");
 
 const local = `http://127.0.0.1:${port}`;
 // Site addresses print as <site>.agenticpages.dev; uploads go to this local server (presigned URLs use APP_URL).
@@ -33,12 +32,9 @@ const ctx = { waitUntil() {}, passThroughOnException() {}, props: {} };
 
 createServer(async (req, res) => {
   try {
-    const chunks: Buffer[] = [];
-    for await (const c of req) chunks.push(c as Buffer);
+    const sent = await buffer(req);
     const body =
-      chunks.length > 0 && req.method !== "GET" && req.method !== "HEAD"
-        ? Buffer.concat(chunks)
-        : undefined;
+      sent.length > 0 && req.method !== "GET" && req.method !== "HEAD" ? sent : undefined;
     const headers = new Headers();
     for (const [k, v] of Object.entries(req.headers)) if (typeof v === "string") headers.set(k, v);
     headers.delete("host");
@@ -51,7 +47,7 @@ createServer(async (req, res) => {
     const out =
       (await handleRequest(request, h.env, ctx)) ?? new Response("not found", { status: 404 });
     res.writeHead(out.status, Object.fromEntries(out.headers));
-    res.end(Buffer.from(await out.arrayBuffer()));
+    res.end(new Uint8Array(await out.arrayBuffer()));
   } catch (error) {
     res.writeHead(500, { "content-type": "text/plain" });
     res.end(String(error));

@@ -87,6 +87,19 @@ const SITE_PROP = {
 
 type FileArg = { path: string; content: string; encoding: "utf8" | "base64" };
 
+function decodeFile({ path, content, encoding }: FileArg): Uint8Array {
+  if ((encoding ?? "utf8") === "utf8") return new TextEncoder().encode(content);
+  if (encoding !== "base64") {
+    return fail("invalid_request", `${path}: encoding must be "utf8" or "base64"`);
+  }
+  try {
+    return Uint8Array.from(atob(content), (ch) => ch.charCodeAt(0));
+  } catch (error) {
+    if (!(error instanceof DOMException)) throw error;
+    return fail("invalid_request", `${path}: content is not valid base64`);
+  }
+}
+
 function parseFiles(raw: unknown): { path: string; bytes: Uint8Array }[] {
   if (!Array.isArray(raw) || raw.length === 0) {
     return fail("invalid_request", "`files` must be a non-empty list of {path, content, encoding}");
@@ -104,20 +117,7 @@ function parseFiles(raw: unknown): { path: string; bytes: Uint8Array }[] {
       return fail("invalid_request", "Each file needs a string `path` and a string `content`");
     }
     const f = item as unknown as FileArg;
-    const encoding = f.encoding ?? "utf8";
-    let bytes: Uint8Array;
-    if (encoding === "base64") {
-      try {
-        const bin = atob(f.content);
-        bytes = Uint8Array.from(bin, (ch) => ch.charCodeAt(0));
-      } catch {
-        return fail("invalid_request", `${f.path}: content is not valid base64`);
-      }
-    } else if (encoding === "utf8") {
-      bytes = new TextEncoder().encode(f.content);
-    } else {
-      return fail("invalid_request", `${f.path}: encoding must be "utf8" or "base64"`);
-    }
+    const bytes = decodeFile(f);
     total += bytes.byteLength;
     if (total > PUBLISH_MAX_BYTES) {
       return fail(

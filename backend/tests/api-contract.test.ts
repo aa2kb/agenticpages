@@ -222,7 +222,7 @@ describe("error contract", () => {
       }
       return query(q, params);
     }) as typeof db.query;
-    const log = vi.spyOn(console, "error").mockImplementation(() => {});
+    const log = vi.spyOn(console, "log").mockImplementation(() => {});
     const r = await h.call("GET", "/api/sites/st_aaaaaaaaaaaaaaaa", {
       key,
       headers: { "x-request-id": "trace-1234567" },

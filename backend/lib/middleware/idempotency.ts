@@ -8,6 +8,7 @@ import type { MiddlewareHandler } from "hono";
 import { idempotencyKeys } from "../../db/schema";
 import { HttpError, badRequest } from "../helpers/errors";
 import { decryptText, encryptText, sha256Hex } from "../helpers/hash";
+import { logFailure } from "../helpers/log-failure";
 import type { AppEnv } from "../types";
 
 export const IDEMPOTENCY_HEADER = "Idempotency-Key";
@@ -118,6 +119,6 @@ export const idempotency: MiddlewareHandler<AppEnv> = async (c, next) => {
     await db
       .delete(idempotencyKeys)
       .where(lt(idempotencyKeys.createdAt, cutoff))
-      .catch(() => console.warn("Could not prune expired idempotency keys"));
+      .catch(logFailure("idempotency.prune"));
   }
 };

@@ -2,6 +2,7 @@
  * A small stateless MCP server (Streamable HTTP, JSON responses only). JSON-RPC 2.0 handling lives here;
  * the HTTP wiring and the in-process API call are in routes/agent.ts.
  */
+import { logFailure } from "../helpers/log-failure";
 import type { ApiCall, ApiResult, Tool } from "./tools";
 
 export const MCP_PROTOCOLS = ["2025-06-18", "2025-03-26"] as const;
@@ -122,7 +123,7 @@ export async function handleMessage(msg: unknown, ctx: McpContext): Promise<RpcR
       } catch (error) {
         // Composite tools throw ToolFailure for answers from the API that stopped them.
         if (error instanceof ToolFailure) return rpcResult(id, toolResult(error.result));
-        console.error("mcp tool failed", name, error);
+        logFailure(`mcp.${tool.name}`, "error")(error);
         return rpcResult(id, {
           content: [
             {

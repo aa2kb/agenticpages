@@ -11,6 +11,7 @@ import { apiKeys, sessions, users } from "../../db/schema";
 import { forbidden, unauthorized } from "../helpers/errors";
 import { sha256Hex, timingSafeEqual } from "../helpers/hash";
 import { classifyHost, hostnameOf } from "../helpers/hosts";
+import { logFailure } from "../helpers/log-failure";
 import { paused } from "../helpers/read-only";
 import { hasAccountAccess } from "../services/account-access";
 import type { AppEnv } from "../types";
@@ -86,7 +87,7 @@ async function userFromApiKey(c: Parameters<MiddlewareHandler<AppEnv>>[0]): Prom
       .update(apiKeys)
       .set({ lastUsedAt: new Date() })
       .where(eq(apiKeys.id, row.key.id))
-      .catch(() => console.warn("Could not update API key usage"));
+      .catch(logFailure("api_key.record_use"));
   }
   return true;
 }

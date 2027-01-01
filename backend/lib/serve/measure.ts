@@ -5,7 +5,9 @@ import { observations, workspaces } from "../../db/schema";
 import type { Site } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { sha256Hex } from "../helpers/hash";
+import { isWithinLimit } from "../helpers/is-within-limit";
 import { rateLimit } from "../helpers/ratelimit";
+import { readJson } from "../helpers/read-json";
 import type { Bindings } from "../types";
 import { decide, viewerProof } from "./access";
 
@@ -158,7 +160,7 @@ export async function collect(
   )) {
     return end(413);
   }
-  const result = body.safeParse(await req.json().catch(() => null));
+  const result = body.safeParse(await readJson(req));
   if (!result.success || result.data.version !== site.activeVersion) return end(400);
   if (
     !site.workspaceId ||
@@ -172,11 +174,7 @@ export async function collect(
   const key = await sha256Hex(
     [env.TOKEN_ENCRYPTION_KEY, site.id, Math.floor(Date.now() / 60_000), ip].join("|"),
   );
-  try {
-    await rateLimit(db, `measure:${key}`, 180, 60_000);
-  } catch {
-    return end(429);
-  }
+  if (!(await isWithinLimit(rateLimit(db, `measure:${key}`, 180, 60_000)))) return end(429);
   const event = result.data;
   const proof =
     site.accessLevel === "public" ? null : (frame ?? (await viewerProof(env, req, site)));

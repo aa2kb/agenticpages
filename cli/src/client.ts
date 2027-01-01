@@ -1,5 +1,7 @@
 import { randomUUID } from "node:crypto";
 
+import { readJson } from "./read-json";
+import { readText } from "./read-text";
 import { CliError } from "./types";
 import type { Api, Io, RequestOptions } from "./types";
 
@@ -52,15 +54,12 @@ const HINTS: Record<number, string> = {
 export async function errorFromResponse(res: Response): Promise<CliError> {
   let code = `http_${res.status}`;
   let message = `The server answered ${res.status} ${res.statusText}`.trim();
-  const text = await res.text().catch(() => "");
-  try {
-    const body = JSON.parse(text) as ErrorBody;
+  const body = (await readJson(res)) as ErrorBody | null;
+  if (body !== null) {
     if (typeof body.error?.message === "string") message = body.error.message;
     if (typeof body.error?.code === "string") code = body.error.code;
-  } catch {
-    if (!res.headers.get("content-type")?.includes("json")) {
-      message = `Unexpected answer (${res.status}). Check --api-url`;
-    }
+  } else if (!res.headers.get("content-type")?.includes("json")) {
+    message = `Unexpected answer (${res.status}). Check --api-url`;
   }
   if (res.status === 401 && !/sign|key|expired/i.test(message)) {
     message = `Not signed in. ${message}`;
@@ -111,10 +110,7 @@ export function createApi(
       if (res && (res.ok || !retryable(method, idempotent, status))) return res;
       // Do not replay a change after the maintenance window without the user's knowledge.
       if (res?.status === 503 && res.headers.get("content-type")?.includes("application/json")) {
-        const body = (await res
-          .clone()
-          .json()
-          .catch(() => null)) as ErrorBody | null;
+        const body = (await readJson(res.clone())) as ErrorBody | null;
         if (body?.error?.code === "read_only") return res;
       }
       if (!res && !retryable(method, idempotent, null)) throw failure!;
@@ -125,7 +121,7 @@ export function createApi(
       const after = res ? parseRetryAfter(res.headers.get("retry-after"), io.now()) : null;
       if (after !== null && after > MAX_RETRY_AFTER_MS) return res!;
       const wait = after ?? backoff(attempt, apiOpts.random);
-      await res?.arrayBuffer().catch(() => null);
+      if (res) await readText(res);
       apiOpts.onRetry?.(
         `${status === 429 ? "Rate limited" : status ? `Server error ${status}` : "Network error"}; retrying in ${(wait / 1000).toFixed(1)} s (${attempt + 1}/${MAX_RETRIES})`,
       );

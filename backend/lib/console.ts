@@ -8,6 +8,7 @@
  * - any other path gets the SPA's index.html (the browser router picks the screen).
  * Every answer carries `x-robots-tag: noindex`. When the console was not built, the request falls through to Void.
  */
+import { logFailure } from "./helpers/log-failure";
 import type { Bindings } from "./types";
 
 export const CONSOLE_BASE = "/_console/";
@@ -64,8 +65,8 @@ async function devIndex(url: URL): Promise<Response | null> {
   try {
     const res = await fetch(`http://localhost:${url.port || "80"}${CONSOLE_BASE}index.html`);
     return res.ok ? res : null;
-  } catch {
-    return null;
+  } catch (error) {
+    return logFailure("console.proxy_local")(error);
   }
 }
 

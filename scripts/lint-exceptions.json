@@ -9,5 +9,10 @@
     "rule": "no-control-regex",
     "reason": "strips the colour codes this file adds"
   },
-  { "file": "frontend/**", "rule": "ignored-files", "reason": "Build output or generated types" }
+  { "file": "frontend/**", "rule": "ignored-files", "reason": "Build output or generated types" },
+  {
+    "file": "backend/lib/helpers/write-log.ts",
+    "rule": "no-console",
+    "reason": "The one file that writes logs; a Worker can only log through console"
+  }
 ]

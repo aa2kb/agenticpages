@@ -1,4 +1,5 @@
 import { sha256Hex } from "../helpers/hash";
+import { logFailure } from "../helpers/log-failure";
 import type { Bindings } from "../types";
 
 type Ctx = Pick<ExecutionContext, "waitUntil">;
@@ -25,19 +26,14 @@ export function recordHit(
       const visitor = (
         await sha256Hex(`${env.TOKEN_ENCRYPTION_KEY ?? ""}|${day}|${siteId}|${ip}|${ua}`)
       ).slice(0, 16);
-      let referrer = "";
-      try {
-        const r = request.headers.get("referer");
-        if (r) referrer = new URL(r).hostname;
-      } catch {
-        /* ignore a bad referer */
-      }
+      const referer = request.headers.get("referer") ?? "";
+      const referrer = URL.canParse(referer) ? new URL(referer).hostname : "";
       const country = (request as Request & { cf?: { country?: string } }).cf?.country ?? "";
       dataset.writeDataPoint({
         indexes: [siteId],
         blobs: [siteId, path.slice(0, 200), visitor, referrer, country],
         doubles: [1],
       });
-    })().catch((error) => console.error("analytics write failed", error)),
+    })().catch(logFailure("analytics.record_hit")),
   );
 }

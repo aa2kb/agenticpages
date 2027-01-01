@@ -6,6 +6,8 @@ import type { PoolClient } from "pg";
 import * as schema from "../../db/schema";
 import type { Bindings } from "../types";
 import { maintenance, paused } from "./read-only";
+import { startTrace } from "./start-trace";
+import { writeLog } from "./write-log";
 
 // Epoch milliseconds, counters and SUM(integer) must remain numbers on the wire.
 function safeInteger(value: string) {
@@ -49,17 +51,16 @@ export async function transaction<T>(pool: Pool, work: (client: PoolClient) => P
 // Never carry sockets between Worker invocations. Hyperdrive owns the origin pool.
 export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) => Promise<T>) {
   const bindings = env as Omit<Bindings, "DB"> & { HYPERDRIVE: Hyperdrive };
-  const pool = new Pool({
-    connectionString: bindings.HYPERDRIVE.connectionString,
-    max: 2,
-    connectionTimeoutMillis: 8000,
-  });
+  const { connectionString } = bindings.HYPERDRIVE;
+  const pool = new Pool({ connectionString, max: 2, connectionTimeoutMillis: 8000 });
   pool.on("error", () => {
     // workerd can deliver a socket close notification after deliberate shutdown.
-    if (!pool.ending && !pool.ended) console.error("PostgreSQL idle connection closed");
+    if (!pool.ending && !pool.ended) {
+      writeLog({ level: "error", operation: "database.idle_connection_closed" });
+    }
   });
   try {
-    if (!paused(bindings)) return await work({ ...bindings, DB: pool });
+    if (!paused(bindings)) return await startTrace(async () => work({ ...bindings, DB: pool }));
     // Pin reads to a read-only transaction. Static docs, paused jobs and refused writes
     // do not need a connection. Do not expose a way to check out another client.
     let transaction: Promise<PoolClient> | undefined;
@@ -84,7 +85,7 @@ export async function withDatabase<T>(env: unknown, work: (bindings: Bindings) =
       },
     });
     try {
-      return await work({ ...bindings, DB: db });
+      return await startTrace(async () => work({ ...bindings, DB: db }));
     } finally {
       if (transaction) {
         const client = await transaction;

@@ -2,6 +2,7 @@ import { defineScheduled } from "void";
 
 import { createDb, withDatabase } from "../lib/helpers/db";
 import { paused } from "../lib/helpers/read-only";
+import { writeLog } from "../lib/helpers/write-log";
 import { syncRoutes } from "../lib/hosting/sync";
 import { processPendingCerts } from "../lib/services/domains";
 
@@ -14,9 +15,14 @@ export default defineScheduled((_controller, env) =>
     await syncRoutes(bindings);
     const run = await processPendingCerts({ env: bindings, db: createDb(bindings.DB) });
     if (run.processed) {
-      console.log(
-        `process-pending-certs: ${run.processed} checked, ${run.activated} active, ${run.failed} failed, ${run.errors.length} errors`,
-      );
+      writeLog({
+        activated: run.activated,
+        errors: run.errors.length,
+        failed: run.failed,
+        level: "info",
+        operation: "domains.process_pending",
+        processed: run.processed,
+      });
     }
   }),
 );

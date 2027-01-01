@@ -1,3 +1,4 @@
+import { logFailure } from "../helpers/log-failure";
 import type { Bindings } from "../types";
 import { validRoute } from "./router";
 import type { Route } from "./router";
@@ -37,12 +38,12 @@ export async function syncRoutes(env: Bindings, now = Date.now()) {
         "UPDATE route_sync SET owner=NULL,attempts=0,retry_at=$1,pending=CASE WHEN revision=$2 THEN 0 ELSE 1 END WHERE host=$3 AND owner=$4",
         [Math.max(now, Date.now()) + 1100, row.revision, host, lock],
       );
-    } catch {
+    } catch (error) {
       await db.query(
         "UPDATE route_sync SET owner=NULL, pending=1, retry_at=$1::bigint+least(900000,2000 << least(attempts,9)), attempts=attempts+1 WHERE host=$2 AND owner=$3",
         [Math.max(now, Date.now()), host, lock],
       );
-      console.warn("Route synchronization deferred");
+      logFailure("routes.sync")(error);
     }
   }
 }

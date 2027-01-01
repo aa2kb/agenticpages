@@ -1,8 +1,9 @@
 /** `agenticpages doctor`: checks the setup a script or agent depends on, and says how to fix what is wrong. */
-import { stat } from "node:fs/promises";
 
 import { credentialsPath } from "./config";
 import { table } from "./output";
+import { readFileInfo } from "./read-file-info";
+import { readJson } from "./read-json";
 import { CliError } from "./types";
 import type { Ctx } from "./types";
 
@@ -66,7 +67,7 @@ export async function doctor(ctx: Ctx): Promise<void> {
     const ms = io.now() - started;
     const date = Date.parse(res.headers.get("date") ?? "");
     if (!Number.isNaN(date)) skew = io.now() - ms / 2 - date;
-    const body = (await res.json().catch(() => null)) as { status?: string } | null;
+    const body = (await readJson(res)) as { status?: string } | null;
     reachable = true;
     if (res.ok && body?.status === "ok") {
       checks.push({ name: "api", status: "ok", detail: `${api.apiUrl} is up (${ms} ms)` });
@@ -151,7 +152,7 @@ export async function doctor(ctx: Ctx): Promise<void> {
 
   // Saved key file: readable by you only.
   if (config.keySource === "file" && process.platform !== "win32") {
-    const info = await stat(credentialsPath(io)).catch(() => null);
+    const info = await readFileInfo(credentialsPath(io));
     if (info && (info.mode & 0o077) !== 0) {
       checks.push({
         name: "credentials",

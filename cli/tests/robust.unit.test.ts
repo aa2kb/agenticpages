@@ -330,17 +330,16 @@ describe("shell completion", () => {
     const file = join(dir, "_agenticpages");
     execFileSync("sh", ["-c", `cat > "${file}"`], { input: script("zsh") });
     expect(spawnSync("zsh", ["-n", file]).status).toBe(0);
-    const out = execFileSync(
+    const out = execFileSync("env", [
+      `ZDOTDIR=${dir}`,
+      `HOME=${dir}`,
       "zsh",
-      [
-        "-f",
-        "-c",
-        `autoload -U compinit; compinit -D -u; source "$1"; print -r -- "$_comps[agenticpages] $_comps[ap]"`,
-        "x",
-        file,
-      ],
-      { env: { ...process.env, ZDOTDIR: dir, HOME: dir } },
-    )
+      "-f",
+      "-c",
+      `autoload -U compinit; compinit -D -u; source "$1"; print -r -- "$_comps[agenticpages] $_comps[ap]"`,
+      "x",
+      file,
+    ])
       .toString()
       .trim();
     expect(out).toBe("_agenticpages _agenticpages");

@@ -4,7 +4,9 @@ import { eq, isNull, sql } from "drizzle-orm";
 import { users } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
+import { logFailure } from "../helpers/log-failure";
 import { paused } from "../helpers/read-only";
+import { writeLog } from "../helpers/write-log";
 import type { Bindings } from "../types";
 import { markDeleted } from "./account-access";
 import { syncUser } from "./users";
@@ -64,8 +66,8 @@ async function read(secret: string, path: string, individual = false) {
       return null;
     }
     if (res.status === 200 && data) return data;
-  } catch {
-    /* retry after a temporary failure */
+  } catch (error) {
+    logFailure("clerk.read")(error);
   }
   throw unavailable();
 }
@@ -166,11 +168,8 @@ export async function catchUp(db: Db, env: Bindings) {
     if (await readClerkUser(secret, id)) throw unavailable();
     removed.push(id);
     if (removed.length > ceiling) {
-      console.error("Clerk catch-up safety stop", {
-        total: local.length,
-        confirmed: removed.length,
-        ceiling,
-      });
+      const counts = { ceiling, confirmed: removed.length, total: local.length };
+      writeLog({ ...counts, level: "error", operation: "clerk.catch_up_stopped" });
       return "stopped";
     }
   }
@@ -188,6 +187,7 @@ export async function catchUp(db: Db, env: Bindings) {
       }
     }
   });
-  console.log("Clerk catch-up complete", { total, profiles: remote.size, removed: removed.length });
+  const counts = { profiles: remote.size, removed: removed.length, total };
+  writeLog({ ...counts, level: "info", operation: "clerk.catch_up" });
   return "complete";
 }

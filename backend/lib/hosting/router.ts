@@ -1,3 +1,4 @@
+import { logFailure } from "../helpers/log-failure";
 import { contentTypeFor } from "../helpers/mime";
 
 export type Route = {
@@ -37,8 +38,9 @@ function resolve(prefix: string, pathname: string) {
     if (segments.some((part) => part.includes("/"))) return null;
     const path = segments.join("/");
     return validPath(prefix, path) ? path : null;
-  } catch {
-    return null;
+  } catch (error) {
+    if (error instanceof URIError) return null;
+    throw error;
   }
 }
 const fail = (status: number) =>
@@ -87,7 +89,8 @@ export async function serve(request: Request, env: PublicEnv) {
         "referrer-policy": "no-referrer",
       },
     });
-  } catch {
+  } catch (error) {
+    logFailure("hosting.serve_file")(error);
     return fail(503);
   }
 }

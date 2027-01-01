@@ -3,6 +3,7 @@ import { spawn } from "node:child_process";
 import { homedir, hostname } from "node:os";
 import { createInterface } from "node:readline/promises";
 
+import { isSystemError } from "./is-system-error";
 import { runCli } from "./run";
 import type { Io } from "./types";
 
@@ -27,7 +28,9 @@ function openUrl(url: string): Promise<void> {
       child.on("error", () => resolve());
       child.unref();
       resolve();
-    } catch {
+    } catch (error) {
+      // Without a browser the person opens the printed link.
+      if (!isSystemError(error)) throw error;
       resolve();
     }
   });

@@ -61,6 +61,19 @@
     "no-use-before-define": ["error", { "functions": false, "classes": true, "variables": false }],
     "new-cap": ["error", { "capIsNew": false }],
     "typescript/consistent-type-definitions": ["error", "type"],
+    // The test runner of Node keeps the promises of its own calls.
+    "typescript/no-floating-promises": [
+      "error",
+      {
+        "allowForKnownSafeCalls": [
+          {
+            "from": "package",
+            "name": ["describe", "it", "suite", "test"],
+            "package": "node:test"
+          }
+        ]
+      }
+    ],
     "typescript/explicit-member-accessibility": ["error", { "accessibility": "no-public" }],
     "typescript/strict-boolean-expressions": [
       "error",

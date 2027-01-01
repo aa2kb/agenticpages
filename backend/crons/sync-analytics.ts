@@ -1,7 +1,9 @@
 import { defineScheduled } from "void";
 
 import { createDb, transaction, withDatabase } from "../lib/helpers/db";
+import { logFailure } from "../lib/helpers/log-failure";
 import { paused } from "../lib/helpers/read-only";
+import { writeLog } from "../lib/helpers/write-log";
 import { syncAnalytics } from "../lib/services/analytics";
 
 /** Nightly at 21:00 UTC (01:00 in Dubai): refreshes the weekly visitor numbers from Cloudflare. */
@@ -23,8 +25,13 @@ export default defineScheduled((_controller, env) =>
         "UPDATE observations SET reader=NULL,browser_id=NULL,city=NULL,region=NULL WHERE at < $1 AND (reader IS NOT NULL OR browser_id IS NOT NULL OR city IS NOT NULL OR region IS NOT NULL)",
         [now - 30 * day],
       );
-    }).catch(() => console.error("Visitor analytics retention failed"));
+    }).catch(logFailure("analytics.retention"));
     const run = await syncAnalytics(bindings, createDb(bindings.DB));
-    console.log(`sync-analytics: ${run.processed} rows, ${run.updated} sites updated`);
+    writeLog({
+      level: "info",
+      operation: "analytics.sync",
+      processed: run.processed,
+      updated: run.updated,
+    });
   }),
 );

@@ -10,6 +10,7 @@ import type { Db } from "../helpers/db";
 import { HttpError } from "../helpers/errors";
 import { sha256Hex, timingSafeEqual } from "../helpers/hash";
 import { newId } from "../helpers/ids";
+import { logFailure } from "../helpers/log-failure";
 import { rateLimit } from "../helpers/ratelimit";
 import { sendEmail } from "../services/email";
 import type { Bindings } from "../types";
@@ -127,7 +128,7 @@ async function sendCode({ env, db, request, site }: GateContext): Promise<Respon
     subject: `Your code for ${site.name}: ${code}`,
     text: `Your code to open "${site.name}" is ${code}.\n\nIt works for ${CODE_MINUTES} minutes. If you didn't ask for it, ignore this email.`,
   });
-  await challenge(db, site, request, id).catch(() => {});
+  await challenge(db, site, request, id).catch(logFailure("reader.link_browser"));
   return reply;
 }
 
@@ -168,7 +169,7 @@ async function verifyCode({ env, db, request, site }: GateContext): Promise<Resp
     .returning({ id: gateCodes.id });
   if (!used) return bad(); // someone else used it first
   if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return bad();
-  await verified(db, request, row.id, email).catch(() => {});
+  await verified(db, request, row.id, email).catch(logFailure("reader.record_verified"));
   await db.insert(viewerActivity).values({ id: newId("va"), email, siteId: site.id });
   return json({ ok: true, email }, 200, {
     "set-cookie": await viewerCookie(env, request, site, email, row.id),

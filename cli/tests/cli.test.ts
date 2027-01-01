@@ -319,7 +319,7 @@ it("confirms workspace changes and reads versioned bytes without overwriting loc
   expect((await cli([...rename, "--confirm-subdomain", "another"], auth)).code).toBe(2);
   const logo =
     "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=";
-  await writeFile(join(home, "logo.png"), Buffer.from(logo, "base64"));
+  await writeFile(join(home, "logo.png"), logo, "base64");
   const saved = await cli(
     [
       ...rename,
