@@ -68,7 +68,10 @@ const Status = z.enum(["open", "resolved", "all"]);
 const listCommentsResponse200 = z.object({
   enabled: z.boolean(),
   visibility: z.enum(["all", "own"]),
-  hidden: z.number().int().openapi({ description: "Threads you can't see (visibility `own`)." }),
+  hidden: z
+    .number()
+    .int()
+    .openapi({ description: "Deprecated: always 0. Comments you can't see are never reported." }),
   threads: z.array(ThreadSchema),
 });
 
@@ -79,7 +82,7 @@ export const listComments = defineOp({
   summary: "List a page's comments",
   description:
     "Threads with their replies, newest first, for anyone who can open the page. You get only the comments that you can see: people who can edit the page see all, " +
-    "others never see internal notes, and with visibility `own` they see their own threads and the team's. `hidden` counts the rest. " +
+    "others never see internal notes, and with visibility `own` they see their own threads and the team's. " +
     "Readers signed in with their email can use it in the page viewer.",
   tags: ["Comments"],
   access: "public",

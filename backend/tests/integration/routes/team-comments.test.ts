@@ -127,7 +127,7 @@ it("hides other outside readers' threads when visibility is own", async () => {
   });
   expect(forSam.field("visibility")).toBe("own");
   expect(forSam.field("threads").map((t) => t.body)).toEqual(["Owner's note"]);
-  expect(forSam.field("hidden")).toBe(1);
+  expect(forSam.field("hidden")).toBe(0);
   expect(
     (await harness.get(`/api/sites/${createdPage.id}/comments`, { key: owner.key })).field(
       "threads",

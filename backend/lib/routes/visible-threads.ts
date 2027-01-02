@@ -18,20 +18,17 @@ function matchesStatus(root: Comment, status: Status): boolean {
   return status === "all" || (status === "resolved") === Boolean(root.resolvedAt);
 }
 
-/** Threads one viewer may see on one page, with the count of other readers' hidden threads. */
+/** Threads one viewer may see on one page, never with a hint that there are others. */
 export function visibleThreads(
   viewer: Viewer,
   rows: Comment[],
   status: Status = "all",
-): { threads: Thread[]; hidden: number } {
+): { threads: Thread[]; hidden: 0 } {
   const byParent = repliesByParent(rows);
-  let hidden = 0;
   const threads: Thread[] = [];
   for (const root of rows.filter((row) => !row.parentId)) {
     const thread = visibleThread(viewer, root, byParent.get(root.id) ?? []);
     if (thread && matchesStatus(root, status)) threads.push(thread);
-    // Never hint at internal notes.
-    if (!thread && !root.internal) hidden++;
   }
-  return { threads, hidden };
+  return { threads, hidden: 0 };
 }
