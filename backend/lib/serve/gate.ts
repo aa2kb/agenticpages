@@ -2,7 +2,7 @@
  * The viewer gate: `/__ap/gate/*` on every site host. A viewer proves an email with a 6-digit code and gets a
  * cookie for this host only. Codes: 10 minutes, 5 tries, single use, stored as a hash.
  */
-import { and, desc, eq, lt, sql } from "drizzle-orm";
+import { and, desc, eq, lt } from "drizzle-orm";
 
 import type { Site } from "../../db/schema";
 import { gateCodes, viewerActivity } from "../../db/schema";
@@ -14,13 +14,14 @@ import { isRecord } from "../helpers/is-record";
 import { logFailure } from "../helpers/log-failure";
 import { randomCode } from "../helpers/random-code";
 import { limits, rateLimit } from "../helpers/ratelimit";
+import { countCodeTry } from "../services/count-code-try";
 import { sendEmail } from "../services/email";
+import { invalidCode } from "../services/invalid-code";
 import type { Bindings } from "../types";
 import { clearViewerCookie, mayViewPrivate, viewerCookie, viewerEmail } from "./access";
 import { challenge, verified } from "./measure";
 
 const CODE_MINUTES = 10;
-const MAX_ATTEMPTS = 5;
 
 const json = (data: unknown, status = 200, headers: Record<string, string> = {}): Response =>
   Response.json(data, {
@@ -151,22 +152,15 @@ async function consumeCode(
     .where(and(eq(gateCodes.siteId, site.id), eq(gateCodes.email, email)))
     .orderBy(desc(gateCodes.createdAt))
     .limit(1);
-  const bad = (): Response => err(400, "invalid_code", "That code is wrong or has expired");
-  if (!row || row.expiresAt.getTime() < Date.now()) return bad();
-  // Count the try first, in one statement, so parallel guesses can't beat the limit.
-  const [tried] = await db
-    .update(gateCodes)
-    .set({ attempts: sql`${gateCodes.attempts} + 1` })
-    .where(and(eq(gateCodes.id, row.id), lt(gateCodes.attempts, MAX_ATTEMPTS)))
-    .returning({ attempts: gateCodes.attempts });
-  if (!tried) return err(429, "too_many_attempts", "Too many wrong codes. Ask for a new code");
-  if (!timingSafeEqual(await codeHash(site, email, code), row.codeHash)) return bad();
+  if (!row || row.expiresAt.getTime() < Date.now()) throw invalidCode();
+  await countCodeTry(db, gateCodes, row.id);
+  if (!timingSafeEqual(await codeHash(site, email, code), row.codeHash)) throw invalidCode();
   const [used] = await db
     .delete(gateCodes)
     .where(eq(gateCodes.id, row.id))
     .returning({ id: gateCodes.id });
-  if (!used) return bad(); // someone else used it first
-  if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) return bad();
+  if (!used) throw invalidCode(); // someone else used it first
+  if (site.accessLevel !== "gated" && !(await mayViewPrivate(db, site, email))) throw invalidCode();
   await verified(db, request, { id: row.id, email }).catch(logFailure("reader.record_verified"));
   await db.insert(viewerActivity).values({ id: newId("va"), email, siteId: site.id });
   return json({ ok: true, email }, 200, {
