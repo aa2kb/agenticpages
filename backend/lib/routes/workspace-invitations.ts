@@ -18,7 +18,6 @@ import {
   memberView,
   membersOf,
   requireWsAdmin,
-  resolveWorkspace,
 } from "../services/workspaces";
 import type { AppEnv, Bindings } from "../types";
 
@@ -66,7 +65,7 @@ async function skipReason(db: Db, ws: Workspace, email: string): Promise<string 
 
 function registerListMembers(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listMembers, async (c) => {
-    const access = await resolveWorkspace(c, c.req.valid("param").ws);
+    const access = await requireWsAdmin(c, c.req.valid("param").ws);
     const rows = await membersOf(c.get("db"), access.workspace.id);
     const { items, page } = pageOf(rows, c.req.valid("query"));
     return c.json({ members: items.map((r) => memberView(r.member, r.user)), page }, 200);

@@ -105,7 +105,7 @@ export function registerDirectory(api: OpenAPIHono<AppEnv>): void {
     const sort = query.sort === "name" ? byName : byRecent;
     const [folderRows, pageRows, current] = await Promise.all([
       folderItems(c, ctx, fRows),
-      pageItems(c, ws, pRows),
+      pageItems(c, ctx, pRows),
       open ? folderItems(c, ctx, [open]) : [],
     ]);
     const outFolders = folderRows.toSorted(sort);

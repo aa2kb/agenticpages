@@ -5,22 +5,10 @@ import type { Site, Workspace } from "../../db/schema";
 import { sites, workspaces } from "../../db/schema";
 import { forbidden, notFound } from "../helpers/errors";
 import type { AppEnv } from "../types";
-import type { PageRole, AccessCtx } from "./permissions";
-import { atLeast, isWorkspaceAdmin, loadAccess, policyColumns, roleFor } from "./permissions";
+import type { PageRole } from "./permissions";
+import { atLeast, loadAccess, openFolderId, policyColumns, roleFor } from "./permissions";
 
-function visibleSite(site: Site, access: AccessCtx): Site {
-  // A page link does not disclose the owner's private folder.
-  if (
-    site.folderId &&
-    access.otherPersonal.has(site.folderId) &&
-    !isWorkspaceAdmin(access.wsRole)
-  ) {
-    site.folderId = null;
-  }
-
-  return site;
-}
-/** Resolve the page and enforce the minimum role. */
+/** Resolve the page and enforce the minimum role. `folderId` is null when the caller cannot open the folder. */
 export async function requirePage(
   c: Context<AppEnv>,
   id: string,
@@ -58,5 +46,9 @@ export async function requirePage(
     );
   }
 
-  return { site: visibleSite(site, access), role, workspace: ws };
+  return {
+    site: { ...site, folderId: openFolderId(access, site.folderId) },
+    role,
+    workspace: ws,
+  };
 }

@@ -14,6 +14,7 @@
 export { emailDomain } from "./email-domain";
 export { folderRole } from "./folder-role";
 export { loadAccess } from "./load-access";
+export { openFolderId } from "./open-folder";
 export { pageRole, policyColumns } from "./page-role";
 export {
   ROLE_RANK,

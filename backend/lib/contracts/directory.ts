@@ -34,7 +34,10 @@ export const PageItemSchema = z
     viewerUrl: z.url(),
     kind: PageKindSchema,
     source: z.string().nullable(),
-    folderId: z.string().nullable(),
+    folderId: z
+      .string()
+      .nullable()
+      .openapi({ description: "The folder it is in. Null when you cannot open that folder." }),
     folderName: z.string().nullable(),
     owner: Person,
     accessLevel: AccessLevelSchema,
@@ -68,7 +71,10 @@ export const FolderSchema = z
     id: z.string().openapi({ example: "fd_a1b2c3d4e5f6g7h8" }),
     name: z.string(),
     kind: z.enum(["folder", "drive"]),
-    parentId: z.string().nullable(),
+    parentId: z
+      .string()
+      .nullable()
+      .openapi({ description: "The drive it is in. Null when you cannot open that drive." }),
     ...driveFlags,
     owner: Person,
     role: Role,

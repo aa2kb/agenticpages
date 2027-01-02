@@ -27,7 +27,7 @@ const membersTable = (rows: Member[], ctx: Ctx): string =>
 export const membersCommands: Command[] = [
   {
     path: "members list",
-    summary: "List a workspace's members and invitations.",
+    summary: "List a workspace's members and invitations (owners and admins).",
     ops: ["listMembers"],
     args: [],
     flags: [
