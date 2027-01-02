@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, eq, sql } from "drizzle-orm";
+import { and, eq } from "drizzle-orm";
 
 import { folderMembers, sites, workspaceMembers } from "../../db/schema";
 import type { Folder } from "../../db/schema";
@@ -12,6 +12,7 @@ import type { Db } from "../helpers/db";
 import { badRequest, conflict, notFound } from "../helpers/errors";
 import { newId } from "../helpers/ids";
 import { requireRow } from "../helpers/require-row";
+import { endPageSessions } from "../services/end-page-sessions";
 import { visibleMember, logActivity } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { folderMemberRows } from "./folder-member-rows";
@@ -120,10 +121,7 @@ function registerRemoveFolderMember(api: OpenAPIHono<AppEnv>): void {
       .where(and(eq(folderMembers.id, memberId), eq(folderMembers.folderId, folder.id)))
       .returning({ id: folderMembers.id });
     if (removed.length === 0) throw notFound("No such member");
-    await db
-      .update(sites)
-      .set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` })
-      .where(eq(sites.folderId, folder.id));
+    await endPageSessions(db, eq(sites.folderId, folder.id));
     return c.json({ ok: true as const }, 200);
   });
 }

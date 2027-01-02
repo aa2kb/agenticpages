@@ -75,6 +75,8 @@ it("reads Analytics Engine, stores weeks and totals, ignores unknown sites, and 
   const harness = makeHarness(configured);
   const owner = await harness.user();
   const site = await seedSite(harness, owner.user.id);
+  const edited = new Date("2026-12-01T10:00:00Z");
+  await harness.db.update(sites).set({ updatedAt: edited }).where(eq(sites.id, site.id));
   const data = [
     { site_id: site.id, day: "2026-12-14", visitor: "a", views: "3", seconds: "60" },
     { site_id: site.id, day: "2026-12-15", visitor: "a", views: "1", seconds: "0" },
@@ -114,6 +116,8 @@ it("reads Analytics Engine, stores weeks and totals, ignores unknown sites, and 
     analyticsSessions: 3,
     analyticsAvgSessionDuration: "20.00",
     analyticsBounceRate: "0.6667",
+    // New totals are not an edit of the page.
+    updatedAt: edited,
   });
   expect(row!.analyticsSyncedAt!.getTime()).toBe(NOW);
 

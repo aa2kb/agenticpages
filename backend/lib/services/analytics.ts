@@ -129,6 +129,8 @@ async function refreshSiteTotals(db: Db, siteId: string, syncedAt: Date): Promis
       analyticsAvgSessionDuration: weighted((w) => w.avgSessionDuration).toFixed(2),
       analyticsBounceRate: weighted((w) => w.bounceRate).toFixed(4),
       analyticsSyncedAt: syncedAt,
+      // New totals are not an edit of the page, so its edit time stays.
+      updatedAt: sites.updatedAt,
     })
     .where(eq(sites.id, siteId));
 }

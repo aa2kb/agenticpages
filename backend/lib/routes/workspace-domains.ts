@@ -1,5 +1,5 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, ne } from "drizzle-orm";
 
 import { sites, workspaces } from "../../db/schema";
 import { setDomain, verifyDomain, removeDomain } from "../contracts/workspace-access";
@@ -7,6 +7,7 @@ import { badRequest, conflict } from "../helpers/errors";
 import { randomId } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
 import { requireRow } from "../helpers/require-row";
+import { endPageSessions } from "../services/end-page-sessions";
 import { logActivity, requireWsAdmin, workspaceView } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { lookupTxt } from "./lookup-txt";
@@ -120,10 +121,7 @@ function registerRemoveDomain(api: OpenAPIHono<AppEnv>): void {
       .where(eq(workspaces.id, access.workspace.id))
       .returning();
     const ws = requireRow(wsResult);
-    await db
-      .update(sites)
-      .set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` })
-      .where(eq(sites.workspaceId, ws.id));
+    await endPageSessions(db, eq(sites.workspaceId, ws.id));
     return c.json(
       {
         workspace: workspaceView(ws, access.role, {

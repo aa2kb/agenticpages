@@ -1,11 +1,12 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, asc, eq, sql } from "drizzle-orm";
+import { and, asc, eq } from "drizzle-orm";
 
 import { siteShares, sites } from "../../db/schema";
 import { removeShare, updateShare } from "../contracts/share-access";
 import { listShares, sendShares, addShare } from "../contracts/share-links";
 import { HttpError, notFound } from "../helpers/errors";
 import { pageOf } from "../helpers/schemas";
+import { endPageSessions } from "../services/end-page-sessions";
 import { requireSiteAccess } from "../services/sites";
 import type { AppEnv } from "../types";
 import { invite } from "./invite-to-site";
@@ -89,10 +90,7 @@ function registerShareChanges(api: OpenAPIHono<AppEnv>): void {
       .where(and(eq(siteShares.id, shareId), eq(siteShares.siteId, site.id)))
       .returning({ id: siteShares.id });
     if (removed.length === 0) throw notFound("No such share");
-    await db
-      .update(sites)
-      .set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` })
-      .where(eq(sites.id, site.id));
+    await endPageSessions(db, eq(sites.id, site.id));
     return c.json({ ok: true as const }, 200);
   });
 }

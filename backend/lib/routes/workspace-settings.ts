@@ -1,11 +1,12 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, count, eq, sql } from "drizzle-orm";
+import { and, count, eq } from "drizzle-orm";
 
 import { sites, users, workspaceMembers, workspaces } from "../../db/schema";
 import { createWorkspace, getWorkspace, updateWorkspace } from "../contracts/workspace-settings";
 import { badRequest, conflict } from "../helpers/errors";
 import { newId, randomId } from "../helpers/ids";
 import { requireRow } from "../helpers/require-row";
+import { endPageSessions } from "../services/end-page-sessions";
 import { updateAddress } from "../services/subdomains";
 import {
   visibleMember,
@@ -101,10 +102,7 @@ function registerUpdateWorkspace(api: OpenAPIHono<AppEnv>): void {
     });
     // Access rules changed: everyone viewing the workspace's pages on their own host signs in again.
     if (body.clientAccess !== undefined || body.domainSharing !== undefined) {
-      await db
-        .update(sites)
-        .set({ viewerEpoch: sql`${sites.viewerEpoch} + 1` })
-        .where(eq(sites.workspaceId, ws.id));
+      await endPageSessions(db, eq(sites.workspaceId, ws.id));
     }
     await logActivity(db, ws.id, {
       actorEmail: c.get("user").email,
