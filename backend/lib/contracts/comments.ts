@@ -90,7 +90,7 @@ export const addComment = defineOp({
   path: "/api/sites/{id}/comments",
   operationId: "addComment",
   summary: "Comment on a page",
-  description: `A new thread (up to ${ROOT_MAX} characters), or a reply with \`parentId\` (up to ${REPLY_MAX}). \`pin\` places it on the page; \`internal\` keeps it to the team.`,
+  description: `A new thread (up to ${ROOT_MAX} characters), or a reply with \`parentId\` (up to ${REPLY_MAX}). \`pin\` places it on the page; \`internal\` keeps it to the people who can edit the page, with its replies.`,
   tags: ["Comments"],
   access: "public",
   cli: "comments add",
@@ -113,7 +113,8 @@ export const updateComment = defineOp({
   operationId: "updateComment",
   summary: "Resolve, reopen or edit a comment",
   description:
-    "Resolve or reopen a thread (its author or anyone who can edit the page). Edit the text (its author).",
+    "Resolve or reopen a thread (its author or anyone who can edit the page). Edit the text (its author). " +
+    "A comment you can't see answers 404, like a missing one.",
   tags: ["Comments"],
   access: "public",
   cli: "comments update",

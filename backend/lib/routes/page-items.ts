@@ -1,16 +1,17 @@
-import { and, count, inArray, isNull, sql } from "drizzle-orm";
+import { count, inArray } from "drizzle-orm";
 import type { Context } from "hono";
 
-import { comments, folders, siteShares } from "../../db/schema";
+import { folders, siteShares } from "../../db/schema";
 import type { Site } from "../../db/schema";
 import type { PageItemSchema } from "../contracts/directory";
 import type { Db } from "../helpers/db";
 import { distinct } from "../helpers/distinct";
 import type { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
-import { openFolderId } from "../services/permissions";
+import { atLeast, openFolderId } from "../services/permissions";
 import type { AccessCtx, PageRole } from "../services/permissions";
 import { starredItems } from "../services/starred-items";
+import { visibleCommentCounts } from "../services/visible-comment-counts";
 import type { AppEnv } from "../types";
 import { pageRow } from "./page-row";
 import { person } from "./person";
@@ -36,22 +37,6 @@ async function shareCountsByPage(db: Db, ids: string[]): Promise<Map<string, num
 
   return new Map(shareCounts.map((r) => [r.id, r.n]));
 }
-async function countsByPage(
-  db: Db,
-  ids: string[],
-): Promise<Map<string, { id: string; n: number; open: number }>> {
-  const cc = await db
-    .select({
-      id: comments.siteId,
-      n: count(),
-      open: sql<number>`sum(case when ${comments.parentId} is null and ${comments.resolvedAt} is null then 1 else 0 end)`,
-    })
-    .from(comments)
-    .where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt)))
-    .groupBy(comments.siteId);
-
-  return new Map(cc.map((r) => [r.id, r]));
-}
 async function pageBatch(
   c: Context<AppEnv>,
   ctx: AccessCtx,
@@ -64,6 +49,8 @@ async function pageBatch(
   const db = c.get("db");
   const ids = rows.map((r) => r.site.id);
   if (ids.length === 0) return [];
+  const user = c.get("user");
+  const editors = rows.filter((r) => atLeast(r.role, "edit")).map((r) => r.site.id);
 
   const [owners, folderName, guests, counts, starred] = await Promise.all([
     usersById(
@@ -72,8 +59,8 @@ async function pageBatch(
     ),
     folderNames(db, rows),
     shareCountsByPage(db, ids),
-    countsByPage(db, ids),
-    starredItems(db, c.get("user").id, { ids, type: "page" }),
+    visibleCommentCounts(c.env.DB, { editors, email: user.email.toLowerCase() }, { ids }),
+    starredItems(db, user.id, { ids, type: "page" }),
   ]);
   return rows.map(({ site: pageSite, role }) => ({
     ...pageRow(c, pageSite, {
@@ -84,8 +71,8 @@ async function pageBatch(
     folderName: pageSite.folderId ? (folderName.get(pageSite.folderId) ?? null) : null,
     owner: person(owners.get(pageSite.ownerId), pageSite.ownerId),
     guestCount: guests.get(pageSite.id) ?? 0,
-    commentCount: counts.get(pageSite.id)?.n ?? 0,
-    openComments: counts.get(pageSite.id)?.open ?? 0,
+    commentCount: counts(pageSite.id).comments,
+    openComments: counts(pageSite.id).openThreads,
   }));
 }
 

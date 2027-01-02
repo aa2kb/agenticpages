@@ -2,6 +2,7 @@ import { parameters } from "../helpers/db";
 import { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
 import type { Bindings } from "../types";
+import { visibleCommentCounts } from "./visible-comment-counts";
 
 export const siteActivity = z.object({
   source: z.enum(["measured", "viewer", "off"]),
@@ -60,12 +61,9 @@ async function loadBatch(
   const { workspace, start, end, batch, source } = selection;
   const measured = source === "measured";
   const slots = batch.map(() => "?").join(",");
-  const comments = await db.query<{ site_id: string; n: number }>(
-    parameters(`SELECT site_id,count(*) n FROM comments WHERE deleted_at IS NULL AND created_at BETWEEN ? AND ?
-      AND site_id IN (${slots}) GROUP BY site_id`),
-    [start, end, ...batch],
-  );
-  for (const row of comments.rows) requireRow(result.get(row.site_id)).comments = row.n;
+  const reader = { editors: batch, email: null };
+  const counts = await visibleCommentCounts(db, reader, { ids: batch, since: start });
+  for (const id of batch) requireRow(result.get(id)).comments = counts(id).comments;
   if (source === "off") return;
 
   if (measured) await measuredCounts(db, result, selection);

@@ -4,15 +4,11 @@ import { comments } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { notFound } from "../helpers/errors";
 import type { Viewer } from "./comment-team";
-import { threadView } from "./thread-view";
+import { visibleThread } from "./visible-thread";
+import type { Thread } from "./visible-thread";
 
-/** Reload a thread with its replies ordered by creation time. */
-
-export async function threadOf(
-  db: Db,
-  viewer: Viewer,
-  rootId: string,
-): Promise<ReturnType<typeof threadView>> {
+/** Reload one thread as the page's comment list shows it to this viewer. */
+export async function threadOf(db: Db, viewer: Viewer, rootId: string): Promise<Thread> {
   const rows = await db
     .select()
     .from(comments)
@@ -22,13 +18,14 @@ export async function threadOf(
         sql`(${comments.id} = ${rootId} or ${comments.parentId} = ${rootId})`,
       ),
     );
-  const root = rows.find((r) => r.id === rootId);
-  if (!root) throw notFound("No such comment");
-  return threadView(
-    viewer,
-    root,
-    rows
-      .filter((r) => r.parentId === rootId)
-      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime()),
-  );
+  const root = rows.find((row) => row.id === rootId);
+  const thread =
+    root &&
+    visibleThread(
+      viewer,
+      root,
+      rows.filter((row) => row !== root),
+    );
+  if (!thread) throw notFound("No such comment");
+  return thread;
 }

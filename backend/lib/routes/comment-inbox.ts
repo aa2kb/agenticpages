@@ -9,8 +9,8 @@ import type { PageRole } from "../services/permissions";
 import { viewerUrl } from "../services/siteviews";
 import { displayName, resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
-import type { Viewer } from "./comment-team";
-import { team } from "./comment-team";
+import type { Team } from "./comment-team";
+import { workspaceTeam } from "./comment-team";
 import { commentVisibilityFor } from "./comment-visibility";
 import type { Identity } from "./identify";
 import { pageComments } from "./page-comments";
@@ -36,8 +36,7 @@ type InboxContext = {
   env: AppEnv["Bindings"];
   workspace: Workspace;
   who: Identity;
-  teamIds: Set<string>;
-  teamEmails: Set<string>;
+  members: Team;
   filter: string;
 };
 type InboxResult = {
@@ -50,7 +49,7 @@ type InboxResult = {
   }[];
 };
 function inboxGroups(pages: InboxPage[], rows: Comment[], input: InboxContext): InboxResult {
-  const { env, workspace, who, teamIds, teamEmails, filter } = input;
+  const { env, workspace, who, members, filter } = input;
   const bySite = new Map<string, Comment[]>();
   for (const commentRow of rows) {
     bySite.set(commentRow.siteId, [...(bySite.get(commentRow.siteId) ?? []), commentRow]);
@@ -60,12 +59,14 @@ function inboxGroups(pages: InboxPage[], rows: Comment[], input: InboxContext): 
   for (const page of pages) {
     const list = bySite.get(page.site.id);
     if (!list || list.length === 0) continue;
-    const viewer: Viewer = { who, role: page.role, teamIds, teamEmails };
-
-    const { threads } = visibleThreads(viewer, list, {
+    const viewer = {
+      ...members,
+      who,
+      role: page.role,
+      ownerId: page.site.ownerId,
       visibility: commentVisibilityFor(page.site, workspace),
-      status: "all",
-    });
+    };
+    const { threads } = visibleThreads(viewer, list);
     countThreads(threads, stats);
     const shown = threads.filter((thread) => matchesFilter(thread, filter));
     if (shown.length === 0) continue;
@@ -106,12 +107,7 @@ export function registerInbox(api: OpenAPIHono<AppEnv>): void {
       db,
       pages.map((p) => p.site.id),
     );
-    const { teamIds, teamEmails } = await team(
-      db,
-      ws.workspace,
-      pages[0]?.site ?? { ownerId: user.id },
-    );
-    for (const page of pages) teamIds.add(page.site.ownerId);
+    const members = await workspaceTeam(db, ws.workspace);
     const who: Identity = {
       kind: "user",
       userId: user.id,
@@ -124,8 +120,7 @@ export function registerInbox(api: OpenAPIHono<AppEnv>): void {
         env: c.env,
         workspace: ws.workspace,
         who,
-        teamIds,
-        teamEmails,
+        members,
         filter,
       }),
       200,

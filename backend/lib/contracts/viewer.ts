@@ -55,7 +55,7 @@ const ViewSchema = z
       visibility: z.enum(["all", "own"]),
       canComment: z.boolean(),
       canSeeInternal: z.boolean(),
-      count: z.number().int(),
+      count: z.number().int().openapi({ description: "Unresolved threads you can see." }),
     }),
   })
   .openapi("PageView");

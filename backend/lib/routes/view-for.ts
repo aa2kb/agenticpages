@@ -1,10 +1,9 @@
-import { and, eq, isNull, sql } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Context } from "hono";
 
-import { comments, users } from "../../db/schema";
+import { users } from "../../db/schema";
 import type { Site, Workspace } from "../../db/schema";
 import type { PageView } from "../contracts/viewer";
-import type { Db } from "../helpers/db";
 import { notFound } from "../helpers/errors";
 import { usesSource } from "../serve/viewer-shell";
 import { atLeast, pageRole } from "../services/permissions";
@@ -12,6 +11,7 @@ import type { PageRole } from "../services/permissions";
 import { siteUrl } from "../services/sites";
 import { viewerUrl } from "../services/siteviews";
 import { workspaceViewerUrl } from "../services/subdomains";
+import { visibleCommentCounts } from "../services/visible-comment-counts";
 import { displayName } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { commentVisibilityFor } from "./comment-visibility";
@@ -53,29 +53,17 @@ function readerAccess(role: PageRole, who: Identity): PageView["access"] {
 function viewerPath(path: string): string {
   return path.startsWith("/") && !path.startsWith("//") ? path : "/";
 }
-async function viewData(
-  db: Db,
+async function openThreads(
+  c: Context<AppEnv>,
   site: Site,
-  { allowed, enabled }: { allowed: boolean; enabled: boolean },
-): Promise<{ owner: typeof users.$inferSelect | undefined; totalCount: number }> {
-  const [[owner], [{ n: totalCount }]] = await Promise.all([
-    allowed ? db.select().from(users).where(eq(users.id, site.ownerId)).limit(1) : [],
-    allowed && enabled
-      ? db
-          .select({ n: sql<number>`count(*)` })
-          .from(comments)
-          .where(
-            and(
-              eq(comments.siteId, site.id),
-              isNull(comments.deletedAt),
-              isNull(comments.parentId),
-              isNull(comments.resolvedAt),
-            ),
-          )
-      : [{ n: 0 }],
-  ]);
-
-  return { owner, totalCount };
+  { who, role }: { who: Identity; role: PageRole },
+): Promise<number> {
+  if (!atLeast(role, "view")) return 0;
+  const editors = atLeast(role, "edit") ? [site.id] : [];
+  const invited = whoOf(who).inviteRole !== undefined;
+  const reader = { editors, email: who.email, invited };
+  const counts = await visibleCommentCounts(c.env.DB, reader, { ids: [site.id] });
+  return counts(site.id).openThreads;
 }
 function viewerPage(
   c: Context<AppEnv>,
@@ -119,7 +107,10 @@ export async function viewFor(
     ? await frameAddress(c, site, { who, root, to: viewerPath(path), proof })
     : null;
   const enabled = commentsEnabled(site, ws);
-  const { owner, totalCount } = await viewData(db, site, { allowed, enabled });
+  const [[owner], count] = await Promise.all([
+    allowed ? db.select().from(users).where(eq(users.id, site.ownerId)).limit(1) : [],
+    openThreads(c, site, { who, role }),
+  ]);
   return {
     access,
     role,
@@ -135,7 +126,7 @@ export async function viewFor(
       visibility: commentVisibilityFor(site, ws),
       canComment: enabled && who.kind !== "anonymous" && atLeast(role, "comment"),
       canSeeInternal: atLeast(role, "edit"),
-      count: totalCount,
+      count,
     },
     ws,
   };
