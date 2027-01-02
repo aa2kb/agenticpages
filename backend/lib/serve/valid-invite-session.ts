@@ -7,6 +7,7 @@ import { and, eq, gt } from "drizzle-orm";
 import type { Site } from "../../db/schema";
 import { pageInvites, readers, siteShares } from "../../db/schema";
 import type { Db } from "../helpers/db";
+import { isProvenSession } from "../services/is-proven-session";
 import { atLeast, pageRole } from "../services/permissions";
 
 /** A hand-off to either viewer host must not outlive the page invitation session. */
@@ -16,6 +17,7 @@ export async function validInviteSession(
 
   { email, digest }: { email: string; digest: string },
 ): Promise<boolean | undefined> {
+  if (!isProvenSession(digest)) return false;
   const [row] = await db
     .select({ role: siteShares.role })
     .from(pageInvites)

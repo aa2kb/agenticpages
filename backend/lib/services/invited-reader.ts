@@ -4,10 +4,10 @@ import { getCookie } from "hono/cookie";
 
 import type { Site } from "../../db/schema";
 import { pageInvites, readers, siteShares } from "../../db/schema";
-import { sha256Hex } from "../helpers/hash";
 import { requireRow } from "../helpers/require-row";
 import type { AppEnv } from "../types";
 import { prefix } from "./invitation-cookie";
+import { pageSessionDigest } from "./page-session-digest";
 
 /** Resolve the reader identity associated with a current invitation. */
 export async function invitedReader(
@@ -26,7 +26,7 @@ export async function invitedReader(
 } | null> {
   const secret = getCookie(c, prefix(c) + site.id);
   if (!secret || site.archivedAt) return null;
-  const inviteSession = await sha256Hex(secret);
+  const inviteSession = await pageSessionDigest(secret);
   const [row] = await c
     .get("db")
     .select({ reader: readers, expires: pageInvites.sessionExpiresAt, role: siteShares.role })

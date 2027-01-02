@@ -93,7 +93,7 @@ it("keeps an open page session, which proves no email for another link", async (
   const code = mailedCode(harness.sent, "other@example.org");
   expect(await redeem(harness, { token: theirs, code }, cookie)).toMatchObject(different);
   expect(await view()).toBe(email);
-  // A forwarded link may have opened this session before codes were needed, so it does not count as the invited person.
+  // This session belongs to one page, so it does not count as being signed in.
   await send();
   expect(await redeem(harness, { token: secret() }, cookie)).toMatchObject(required);
   expect(await view()).toBe(email);

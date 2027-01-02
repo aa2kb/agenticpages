@@ -3,9 +3,9 @@ import type { Context } from "hono";
 import { deleteCookie, getCookie } from "hono/cookie";
 
 import { pageInvites } from "../../db/schema";
-import { sha256Hex } from "../helpers/hash";
 import type { AppEnv } from "../types";
 import { prefix } from "./invitation-cookie";
+import { pageSessionDigest } from "./page-session-digest";
 
 /** Revoke invitation sessions and remove their cookies. */
 export async function clearInvites(c: Context<AppEnv>): Promise<void> {
@@ -17,7 +17,7 @@ export async function clearInvites(c: Context<AppEnv>): Promise<void> {
       .get("db")
       .update(pageInvites)
       .set({ sessionHash: null })
-      .where(eq(pageInvites.sessionHash, await sha256Hex(secret)));
+      .where(eq(pageInvites.sessionHash, await pageSessionDigest(secret)));
     deleteCookie(c, name, { path: "/", secure: c.env.APP_URL.startsWith("https:") });
   }
 }

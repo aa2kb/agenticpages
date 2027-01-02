@@ -4,7 +4,6 @@ import { setCookie } from "hono/cookie";
 
 import { pageInvites, readers } from "../../db/schema";
 import type { Db } from "../helpers/db";
-import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
 import { maskEmail } from "../helpers/mask-email";
@@ -14,6 +13,7 @@ import { acceptReaderCode } from "./accept-reader-code";
 import { invalidInvitation } from "./invalid-invitation";
 import { prefix } from "./invitation-cookie";
 import { recordLink } from "./invite-activity";
+import { pageSessionDigest } from "./page-session-digest";
 import { requireInvitation } from "./require-invitation";
 import { viewerUrl } from "./siteviews";
 import { unusedLink } from "./unused-link";
@@ -36,7 +36,7 @@ async function claimLink(
     .update(pageInvites)
     .set({
       usedAt: now,
-      sessionHash: await sha256Hex(session),
+      sessionHash: await pageSessionDigest(session),
       sessionExpiresAt: new Date(now.getTime() + SESSION_SECONDS * 1000),
       readerEpoch: requireRow(reader).epoch,
     })
