@@ -31,10 +31,14 @@ function registerArchive(api: OpenAPIHono<AppEnv>): void {
     });
     return c.json(
       {
-        site: siteView(c.env, row, {
-          currentVersion: undefined,
-          workspace: workspace?.workspaceSubdomain,
-        }),
+        site: siteView(
+          c.env,
+          { ...row, folderId: site.folderId },
+          {
+            currentVersion: undefined,
+            workspace: workspace?.workspaceSubdomain,
+          },
+        ),
       },
       200,
     );
@@ -62,10 +66,14 @@ export function registerSiteArchive(api: OpenAPIHono<AppEnv>): void {
     });
     return c.json(
       {
-        site: siteView(c.env, row, {
-          currentVersion: undefined,
-          workspace: workspace?.workspaceSubdomain,
-        }),
+        site: siteView(
+          c.env,
+          { ...row, folderId: site.folderId },
+          {
+            currentVersion: undefined,
+            workspace: workspace?.workspaceSubdomain,
+          },
+        ),
       },
       200,
     );

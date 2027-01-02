@@ -7,7 +7,7 @@ When you sign up or join a workspace, you get your own **Personal Drive** there.
 
 **Workspace owners and admins can read every drive in their workspace**, including the folders and private pages in your Personal Drive. This access does not let them comment, edit, publish, move, share or delete your pages. Archived pages remain restricted to editors and managers. Admin access ends when the person leaves or becomes a regular member.
 
-Regular members cannot browse anyone else's Personal Drive. You can still publish or share an individual site without sharing the drive. An invitation to comment on one site applies only to that site. For collaboration on a collection, [create a shared drive](/docs/cli/folders) and move the sites you choose into it.
+Regular members cannot browse anyone else's Personal Drive. You can still publish or share an individual site without sharing the drive. An invitation to comment on one site applies only to that site. The name and ID of its folder stay hidden from people who cannot open the folder. For collaboration on a collection, [create a shared drive](/docs/cli/folders) and move the sites you choose into it.
 
 Run [`agenticpages drives list`](/docs/cli/folders) to see your role on each drive. Your Personal Drive comes first. On drives you can open, `--json` includes the owner, a preview of up to five people including the owner, and the full member count. Joinable drives keep membership hidden until you join. For admins, other Personal Drives show the owner's email and the `view` role. Use `agenticpages pages list --folder DRIVE_ID` to browse one, then `agenticpages pages open PAGE_NAME` with the page subdomain to get its viewer link.
 

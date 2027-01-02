@@ -6,6 +6,7 @@ import type { Folder } from "../../db/schema";
 import type { FolderSchema } from "../contracts/directory";
 import type { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
+import { openFolderId } from "../services/permissions";
 import type { AccessCtx } from "../services/permissions";
 import { requireVisibleRole } from "../services/require-visible-role";
 import { starredItems } from "../services/starred-items";
@@ -57,7 +58,7 @@ export async function folderItems(
     id: folderRow.id,
     name: folderRow.name,
     kind: folderRow.kind,
-    parentId: folderRow.parentId,
+    parentId: openFolderId(ctx, folderRow.parentId),
     ...folderFlags(folderRow, roleOnFolder(ctx, folderRow)),
     owner: person(owners.get(folderRow.ownerId), folderRow.ownerId),
     role: requireVisibleRole(roleOnFolder(ctx, folderRow)),

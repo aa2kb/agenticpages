@@ -9,6 +9,7 @@ import { rows as selectRows } from "../helpers/db";
 import { forbidden } from "../helpers/errors";
 import { RESERVED_LABELS, reservedExtra } from "../helpers/reserved";
 import { pageMeta } from "../helpers/schemas";
+import { loadAccess, openFolderId } from "../services/permissions";
 import { siteView, viewerUrl } from "../services/siteviews";
 import { resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
@@ -34,11 +35,15 @@ function registerListSites(api: OpenAPIHono<AppEnv>): void {
       .orderBy(desc(sites.createdAt))
       .limit(limit)
       .offset((page - 1) * limit);
+    const who = { userId: user.id, email: user.email, siteIds: [] };
+    const ctx = selected ? await loadAccess(db, selected.workspace, who) : null;
     return c.json(
       {
-        sites: rows.map(({ site, label }) =>
-          siteView(c.env, site, { currentVersion: undefined, workspace: label }),
-        ),
+        sites: rows.map(({ site, label }) => {
+          const folderId = ctx ? openFolderId(ctx, site.folderId) : null;
+          const shown = { ...site, folderId };
+          return siteView(c.env, shown, { currentVersion: undefined, workspace: label });
+        }),
         page: pageMeta(totalCount, page, limit),
       },
       200,

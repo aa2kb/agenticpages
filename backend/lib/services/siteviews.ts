@@ -72,7 +72,9 @@ export const SiteSchema = z
       .nullable()
       .openapi({ description: "Null follows the workspace setting." }),
     workspaceId: z.string().nullable(),
-    folderId: z.string().nullable(),
+    folderId: z.string().nullable().openapi({
+      description: "The folder it is in. Null when you cannot open that folder.",
+    }),
     kind: PageKindSchema,
     source: z.string().nullable().openapi({
       example: "claude",

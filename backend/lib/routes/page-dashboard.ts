@@ -12,7 +12,6 @@ import { requireRow } from "../helpers/require-row";
 import { atLeast, folderRole, roleFor } from "../services/permissions";
 import type { AccessCtx, PageRole } from "../services/permissions";
 import { resolveWorkspace } from "../services/workspaces";
-import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { accessFor } from "./access-for";
 import { pageItems } from "./page-items";
@@ -58,7 +57,7 @@ async function countDashboard(
 }
 async function continueReading(
   c: Context<AppEnv>,
-  ws: WsAccess,
+  ctx: AccessCtx,
   all: Entry[],
 ): Promise<(z.infer<typeof PageItemSchema> & { lastOpenedAt: string })[]> {
   const db = c.get("db");
@@ -74,7 +73,7 @@ async function continueReading(
 
   const items = await pageItems(
     c,
-    ws,
+    ctx,
     recentVisits.map((v) => requireRow(byId.get(v.siteId))),
   );
 
@@ -145,9 +144,9 @@ export function registerPageDashboard(api: OpenAPIHono<AppEnv>): void {
     const shared = sharedPages(all, user, ctx);
     const [stats, cont, recent, sharedItems] = await Promise.all([
       countDashboard(db, { mine, editable, user }),
-      continueReading(c, ws, all),
+      continueReading(c, ctx, all),
       recentComments(db, user, editable),
-      pageItems(c, ws, shared),
+      pageItems(c, ctx, shared),
     ]);
     return c.json(
       {

@@ -24,6 +24,15 @@ async function logMove(c: Context<AppEnv>, site: Site): Promise<void> {
     targetName: site.name,
   });
 }
+async function moveTarget(
+  c: Context<AppEnv>,
+  site: Site,
+  folderId: string | null,
+): Promise<string> {
+  if (!site.workspaceId) throw badRequest("This page isn't in a workspace");
+  const ws = await resolveWorkspace(c, site.workspaceId);
+  return folderForWrite(c, ws, { folderId, siteOwner: site.ownerId });
+}
 function registerUpdateSite(api: OpenAPIHono<AppEnv>): void {
   api.openapi(updateSite, async (c) => {
     const body = c.req.valid("json");
@@ -39,22 +48,21 @@ function registerUpdateSite(api: OpenAPIHono<AppEnv>): void {
     const set: Changes<Site> = { ...body, folderId: undefined };
     if (body.folderId !== undefined) {
       if (role !== "manage") throw forbidden("Only managers can move sites between drives");
-      if (!site.workspaceId) throw badRequest("This page isn't in a workspace");
-      const ws = await resolveWorkspace(c, site.workspaceId);
-      set.folderId = await folderForWrite(c, ws, {
-        folderId: body.folderId,
-        siteOwner: site.ownerId,
-      });
+      set.folderId = await moveTarget(c, site, body.folderId);
     }
     const row = await updateAddress(c.get("db"), c.env, { current: site, changes: set });
     if (body.folderId !== undefined) await logMove(c, site);
     return c.json(
       {
         site: {
-          ...siteView(c.env, row, {
-            currentVersion: await currentVersion(c.get("db"), row),
-            workspace: workspace?.workspaceSubdomain,
-          }),
+          ...siteView(
+            c.env,
+            { ...row, folderId: set.folderId ?? site.folderId },
+            {
+              currentVersion: await currentVersion(c.get("db"), row),
+              workspace: workspace?.workspaceSubdomain,
+            },
+          ),
           ...workspaceAddress(c.env, row, workspace),
           role,
         },

@@ -9,7 +9,7 @@ import type { Db } from "../helpers/db";
 import { notFound } from "../helpers/errors";
 import { requireRow } from "../helpers/require-row";
 import { pageMeta } from "../helpers/schemas";
-import { folderRole, roleFor } from "../services/permissions";
+import { folderRole, openFolderId, roleFor } from "../services/permissions";
 import type { AccessCtx } from "../services/permissions";
 import { resolveWorkspace } from "../services/workspaces";
 import type { WsAccess } from "../services/workspaces";
@@ -128,17 +128,19 @@ export function registerPageRows(api: OpenAPIHono<AppEnv>): void {
     ]);
     const pages = rows.flatMap((pageSite) => {
       const role = ctx ? roleFor(ctx, pageSite) : "manage";
-      if (!ws.admin && pageSite.folderId && ctx?.otherPersonal.has(pageSite.folderId)) {
-        pageSite.folderId = null;
-      }
+      const folderId = ctx ? openFolderId(ctx, pageSite.folderId) : pageSite.folderId;
       return role === "none"
         ? []
         : [
-            pageRow(c, pageSite, {
-              role,
-              starred: Boolean(pageSite.starred),
-              workspace: ws.workspace.workspaceSubdomain,
-            }),
+            pageRow(
+              c,
+              { ...pageSite, folderId },
+              {
+                role,
+                starred: Boolean(pageSite.starred),
+                workspace: ws.workspace.workspaceSubdomain,
+              },
+            ),
           ];
     });
     return c.json({ pages, page: pageMeta(requireRow(total).n, page, limit) }, 200);
