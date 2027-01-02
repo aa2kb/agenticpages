@@ -8,10 +8,10 @@ import { DatabaseSync } from "node:sqlite";
 import { Client } from "pg";
 
 import { migrationConfig, releaseConfig, migrate, migrations } from "../db/migrate.ts";
+import { freePort } from "./free-port.ts";
 import { startLocalPostgres } from "./local-postgres.ts";
 
 const SCHEMA_TABLES = 34;
-const POSTGRES_PORT = 5485;
 function assertInvalidTls(base: string, target: string): void {
   for (const suffix of [
     "",
@@ -23,7 +23,7 @@ function assertInvalidTls(base: string, target: string): void {
     assert.throws(() => migrationConfig(base + target + suffix, target));
   }
 }
-const { folder, url, stop } = startLocalPostgres(POSTGRES_PORT);
+const { folder, url, stop } = startLocalPostgres(await freePort());
 try {
   const client = new Client({ connectionString: url });
   await client.connect();
