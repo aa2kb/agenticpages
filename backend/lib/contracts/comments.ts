@@ -37,6 +37,9 @@ export const ThreadSchema = z
         y: z.number().int().openapi({ description: "Pixels from the top." }),
       })
       .nullable(),
+    version: z.number().int().nullable().openapi({
+      description: "The page version that was live when it was written. Null for older comments.",
+    }),
     internal: z.boolean().openapi({ description: "Only people who can edit the page see it." }),
     resolved: z.boolean(),
     resolvedAt: z.iso.datetime().nullable(),

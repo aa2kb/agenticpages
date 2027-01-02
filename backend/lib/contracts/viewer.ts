@@ -31,6 +31,7 @@ const ViewSchema = z
         viewerUrl: z.url(),
         owner: z.object({ name: z.string().nullable(), email: z.string() }),
         updatedAt: z.iso.datetime(),
+        version: z.number().int().nullable().openapi({ description: "The live version." }),
       })
       .nullable()
       .openapi({ description: "Only when access is `allow`." }),

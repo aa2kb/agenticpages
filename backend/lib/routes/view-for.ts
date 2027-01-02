@@ -83,6 +83,7 @@ function viewerPage(
     viewerUrl: viewerUrl(c.env, site, ws?.workspaceSubdomain),
     owner: { name: displayName(owner), email: owner?.email ?? "" },
     updatedAt: site.updatedAt.toISOString(),
+    version: site.activeVersion,
   };
 }
 function commentsEnabled(site: Site, ws: Workspace | null): boolean {

@@ -63,7 +63,7 @@ export const responseFields = {
   folder: FolderSchema,
   folders: z.array(identified),
   frameUrl: text,
-  groups: z.array(z.looseObject({ page: identified })),
+  groups: z.array(z.looseObject({ page: identified, threads: z.array(ThreadSchema) })),
   header: z.looseObject({ enabled: flag }),
   hidden: number,
   install: text,

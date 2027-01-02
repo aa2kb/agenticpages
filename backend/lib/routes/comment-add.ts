@@ -64,6 +64,7 @@ export function registerAddComment(api: OpenAPIHono<AppEnv>): void {
       authorEmail: who.email,
       authorName: who.name,
       body: body.body,
+      version: site.activeVersion,
       ...commentLocation(body, root),
     });
     // A reply reopens a resolved thread.

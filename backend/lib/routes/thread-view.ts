@@ -31,6 +31,7 @@ export function threadView(
     body: root.body,
     path: root.path,
     pin: root.pinX != null && root.pinY != null ? { x: root.pinX / 1000, y: root.pinY } : null,
+    version: root.version,
     internal: root.internal,
     resolved: Boolean(root.resolvedAt),
     resolvedAt: root.resolvedAt?.toISOString() ?? null,

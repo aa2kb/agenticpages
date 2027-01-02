@@ -111,10 +111,12 @@ agenticpages comments inbox [flags]
 | `--workspace <id>` | Workspace id. Default: your current workspace. |
 | `--filter <filter>` | open (default), internal, resolved or all. |
 | `--mine` | Only pages you own. |
+| `--site <site>` | Only this page (id, address or name), also when it is archived. |
 
 Examples:
 
 ```sh
 agenticpages comments inbox
 agenticpages comments inbox --filter all --mine
+agenticpages comments inbox --site q3-review
 ```

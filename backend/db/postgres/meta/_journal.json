@@ -22,6 +22,13 @@
       "when": 1798759004076,
       "tag": "0002_clerk_user_sync",
       "breakpoints": true
+    },
+    {
+      "idx": 3,
+      "version": "7",
+      "when": 1798873918352,
+      "tag": "0003_comment_version",
+      "breakpoints": true
     }
   ]
 }
