@@ -1,16 +1,17 @@
 import assert from "node:assert/strict";
 // Run on the PostgreSQL binaries installed on the runner. No container or shared database.
-import { execFileSync, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, readdirSync, readFileSync } from "node:fs";
-import { tmpdir } from "node:os";
+import { spawnSync } from "node:child_process";
+import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 
 import { Client } from "pg";
 
 import { migrationConfig, releaseConfig, migrate, migrations } from "../db/migrate.ts";
+import { startLocalPostgres } from "./local-postgres.ts";
 
 const SCHEMA_TABLES = 34;
+const POSTGRES_PORT = 5485;
 function assertInvalidTls(base: string, target: string): void {
   for (const suffix of [
     "",
@@ -22,32 +23,8 @@ function assertInvalidTls(base: string, target: string): void {
     assert.throws(() => migrationConfig(base + target + suffix, target));
   }
 }
-const bin =
-  process.env.PGBIN ?? execFileSync("pg_config", ["--bindir"], { encoding: "utf8" }).trim();
-const port = 5485;
-const root = mkdtempSync(join(tmpdir(), "ap-pg-"));
-const data = join(root, "data");
-// Use the normal pg_ctl wait window. A busy disk can take over 15 seconds to flush on shutdown.
-const ctl = (...args: string[]): Buffer =>
-  execFileSync(join(bin, "pg_ctl"), ["-D", data, "-w", ...args]);
-const url = `postgresql://ap_test@127.0.0.1:${port}/postgres`;
+const { folder, url, stop } = startLocalPostgres(POSTGRES_PORT);
 try {
-  execFileSync(join(bin, "initdb"), [
-    "-D",
-    data,
-    "--encoding=UTF8",
-    "--no-locale",
-    "-U",
-    "ap_test",
-    "--auth=trust",
-  ]);
-  ctl(
-    "-o",
-    `-h 127.0.0.1 -p ${port} -c unix_socket_directories='' -c fsync=off -c synchronous_commit=off`,
-    "-l",
-    join(root, "postgres.log"),
-    "start",
-  );
   const client = new Client({ connectionString: url });
   await client.connect();
   try {
@@ -60,7 +37,7 @@ try {
     } finally {
       await fresh.end();
     }
-    const file = join(root, "fixture.sqlite");
+    const file = join(folder, "fixture.sqlite");
     const db = new DatabaseSync(file);
     const sql = join(import.meta.dirname, "../db/migrations");
     for (const entry of readdirSync(sql)
@@ -147,7 +124,5 @@ try {
   );
   process.exitCode = result.status ?? 1;
 } finally {
-  // The server writes this file when it starts and removes it when it stops.
-  if (existsSync(join(data, "postmaster.pid"))) ctl("-m", "fast", "stop");
-  rmSync(root, { recursive: true, force: true });
+  stop();
 }

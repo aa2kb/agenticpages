@@ -22,7 +22,7 @@ Before you start on something large, open an issue so we can agree on the approa
 
 ## Set up
 
-You need Git, Node 24.22 or newer (or Node 26.12 or newer) and pnpm 12.29, the version in `packageManager`. Install PostgreSQL 18 for the tests. Put its tools on PATH or point `PGBIN` at the directory containing `initdb` and `pg_ctl`. The tests start and stop an isolated cluster on loopback port 5485. Clone the repository.
+You need Git, Node 24.22 or newer (or Node 26.12 or newer) and pnpm 12.29, the version in `packageManager`. Install PostgreSQL 18 for the tests and the terminal demo. Put its tools on PATH or point `PGBIN` at the directory containing `initdb` and `pg_ctl`. The tests start and stop an isolated cluster on loopback port 5485; the test of the terminal demo also uses ports 5487 and 5488. Clone the repository.
 
 ```sh
 git clone https://github.com/aa2kb/agenticpages.git

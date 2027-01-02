@@ -14,8 +14,8 @@ const ddl = readMigrationFiles({
   .join("\n")
   .replaceAll('"public".', "");
 
-/** A fresh schema per harness. Tests use the same driver, constraints and triggers as the Worker. */
-export function createTestPool(): Pool {
+/** A pool on a fresh schema of the server in PG_TEST_URL, with every migration. `close` drops the schema. */
+export function openTestSchema(): { pool: Pool; close: () => Promise<void> } {
   const connectionString = testEnvironment.PG_TEST_URL;
   if (
     !connectionString ||
@@ -38,12 +38,19 @@ export function createTestPool(): Pool {
   };
   const pool = new Pool(options);
   const query = pool.query.bind(pool);
-  onTestFinished(async () => {
+  const close = async (): Promise<void> => {
     try {
       if (ready) await query(`DROP SCHEMA ${name} CASCADE`);
     } finally {
       await pool.end();
     }
-  });
+  };
+  return { pool, close };
+}
+
+/** A fresh schema per harness. Tests use the same driver, constraints and triggers as the Worker. */
+export function createTestPool(): Pool {
+  const { pool, close } = openTestSchema();
+  onTestFinished(close);
   return pool;
 }

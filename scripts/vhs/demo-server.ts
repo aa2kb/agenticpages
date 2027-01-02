@@ -1,3 +1,4 @@
+import { once } from "node:events";
 import { writeFileSync } from "node:fs";
 import type { IncomingMessage, ServerResponse } from "node:http";
 /**
@@ -6,7 +7,8 @@ import type { IncomingMessage, ServerResponse } from "node:http";
  * output without touching any live deployment. Started by render.ts; never deployed.
  *
  * Usage: node demo-server.mjs <port> <key-file>
- * Writes a fresh API key for demo@example.com to <key-file> (mode 0600), then serves until killed.
+ * Needs PG_TEST_URL, a disposable PostgreSQL server on loopback; it creates its own schema there.
+ * Once it listens, it writes a fresh API key for demo@example.com to <key-file> (mode 0600). It serves until killed.
  */
 import { createServer } from "node:http";
 import { buffer } from "node:stream/consumers";
@@ -14,6 +16,7 @@ import { parseArgs } from "node:util";
 
 import { handleRequest } from "../../backend/lib/handle";
 import { makeHarness } from "../../backend/tests/support/harness";
+import { openTestSchema } from "../../backend/tests/support/postgres";
 
 const [givenPort, keyFile] = parseArgs({ allowPositionals: true }).positionals;
 const port = Number(givenPort);
@@ -22,12 +25,11 @@ if (!port || !keyFile) throw new Error("usage: demo-server <port> <key-file>");
 const local = `http://127.0.0.1:${port}`;
 // Site addresses print as <site>.agenticpages.dev; uploads go to this local server (presigned URLs use APP_URL).
 const harness = makeHarness({
+  DB: openTestSchema().pool,
   BASE_DOMAIN: "agenticpages.dev",
   PUBLIC_URL: "https://agenticpages.dev",
   APP_URL: local,
 });
-const { key } = await harness.user("demo@example.com");
-writeFileSync(keyFile, key, { mode: 0o600 });
 
 async function observeTask(task: Promise<unknown>): Promise<void> {
   try {
@@ -73,6 +75,11 @@ async function respond(req: IncomingMessage, res: ServerResponse): Promise<void>
     res.end(String(error));
   }
 }
-createServer((req, res) => {
+const server = createServer((req, res) => {
   void respond(req, res);
-}).listen(port, "127.0.0.1");
+});
+server.listen(port, "127.0.0.1");
+// A taken port ends the program here, before it hands out a key.
+await once(server, "listening");
+const { key } = await harness.user("demo@example.com");
+writeFileSync(keyFile, key, { mode: 0o600 });

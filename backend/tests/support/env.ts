@@ -128,7 +128,7 @@ export function makeEnv(overrides: Overrides = {}): {
   const hits: unknown[] = [];
   const r2 = new FakeR2();
   const env = {
-    DB: createTestPool(),
+    DB: overrides.DB ?? createTestPool(),
     SITES: r2 as unknown as R2Bucket,
     ASSETS: { fetch: async () => new Response("asset", { status: 404 }) } as unknown as Fetcher,
     EMAIL: {
