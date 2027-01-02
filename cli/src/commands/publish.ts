@@ -130,7 +130,7 @@ export const publishCommands: Command[] = [
         name: "workspace",
         type: "string",
         value: "<id>",
-        description: "Workspace for a new site. Default: your current workspace.",
+        description: "Workspace of the site, new or existing. Default: your current workspace.",
       },
       kindFlag,
       {

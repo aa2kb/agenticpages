@@ -5,7 +5,7 @@ import { siteReplies } from "../replies/site";
 import { UsageError } from "../types";
 import type { Command, Ctx } from "../types";
 import { sid } from "./site-id";
-import { siteArg, enc } from "./site-options";
+import { siteArg, siteWorkspace, enc } from "./site-options";
 
 type Domain = Result<typeof contentReplies.domainsAdd>["domain"];
 const domainBlock = (domain: Domain, ctx: Ctx): string => {
@@ -80,7 +80,7 @@ export const domainsCommands: Command[] = [
     summary: "List a site's domains.",
     ops: ["listSiteDomains"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages domains list my-portfolio"],
     async run(ctx) {
       const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/domains`, {
@@ -107,6 +107,7 @@ export const domainsCommands: Command[] = [
     ops: ["addSiteDomain"],
     args: [siteArg],
     flags: [
+      siteWorkspace,
       {
         name: "name",
         type: "string",
@@ -154,7 +155,7 @@ export const domainsCommands: Command[] = [
     summary: "Check a site's domains now.",
     ops: ["verifySiteDomains"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages domains verify my-portfolio"],
     async run(ctx) {
       const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/domains/verify`, {
@@ -178,7 +179,7 @@ export const domainsCommands: Command[] = [
       siteArg,
       { name: "domain", required: true, description: "Domain id (dm_...) from `domains list`." },
     ],
-    flags: [],
+    flags: [siteWorkspace],
     examples: [
       "agenticpages domains remove my-portfolio dm_a1b2c3d4e5f6g7h8",
       "agenticpages domains remove my-portfolio dm_a1b2c3d4e5f6g7h8 --yes",

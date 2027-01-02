@@ -3,11 +3,13 @@ import { directoryReplies } from "../replies/directory";
 import { teamReplies } from "../replies/team";
 import type { Command } from "../types";
 import { none } from "./empty-message";
+import { folderListCommands } from "./folder-list";
 import { who } from "./person-name";
 import { ws } from "./workspace-id";
 import { enc, wsFlag, folderArg } from "./workspace-options";
 
 export const foldersCommands: Command[] = [
+  ...folderListCommands,
   {
     path: "folders create",
     summary: "Create a folder or shared drive. The name Personal Drive is reserved.",
@@ -55,12 +57,14 @@ export const foldersCommands: Command[] = [
       const res = await ctx.api.request("GET", `/api/folders/${enc(ctx.arg("folder"))}`, {
         check: directoryReplies.foldersGet,
       });
+      const path = (res.breadcrumb ?? []).map(({ name }) => name).join(" / ");
       ctx.out.data(res, () =>
         [
           details(
             [
               ["id", res.folder.id],
               ["name", res.folder.name],
+              ["path", path || res.folder.name],
               ["type", res.folder.kind],
               ["owner", who(res.folder.owner)],
               ["your role", res.folder.role],

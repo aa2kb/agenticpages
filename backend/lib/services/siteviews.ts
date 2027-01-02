@@ -3,6 +3,7 @@ import { z } from "@hono/zod-openapi";
 
 import type { Site, Version } from "../../db/schema";
 import type { Bindings } from "../types";
+import { inheritedFromField } from "./inherited-from";
 import { versionView } from "./version-view";
 import { viewerUrl } from "./viewer-url";
 
@@ -62,6 +63,7 @@ export const SiteSchema = z
       .enum(["view", "comment", "edit", "manage"])
       .optional()
       .openapi({ description: "Your effective role on a site detail read." }),
+    inheritedFrom: inheritedFromField.optional(),
     commentsEnabled: z.boolean(),
     audienceRole: z.enum(["view", "comment"]).openapi({
       description:

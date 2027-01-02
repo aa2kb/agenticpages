@@ -2,8 +2,9 @@ import type { Context } from "hono";
 
 import { sites } from "../../db/schema";
 import type { Site } from "../../db/schema";
-import type { PageRow } from "../contracts/page-list";
+import type { PageRow } from "../contracts/page-rows";
 import type { z } from "../helpers/openapi";
+import type { InheritedFrom } from "../services/inherited-from";
 import type { PageRole } from "../services/permissions";
 import { requireVisibleRole } from "../services/require-visible-role";
 import { siteHost } from "../services/sites";
@@ -31,13 +32,22 @@ export const rowFields = {
   updatedAt: sites.updatedAt,
 };
 
+type RowFacts = {
+  role: PageRole;
+  starred: boolean;
+  workspace: string | null;
+  /** Set for a page of a workspace the caller is not in. */
+  external?: { workspaceName: string } | null;
+  inheritedFrom?: InheritedFrom | null | undefined;
+};
+
 /** Serialize a page listing without the optional directory aggregates. */
 
 export function pageRow(
   c: Context<AppEnv>,
   pageSite: Pick<Site, keyof typeof rowFields>,
 
-  { role, starred, workspace }: { role: PageRole; starred: boolean; workspace: string | null },
+  { role, starred, workspace, external = null, inheritedFrom = null }: RowFacts,
 ): z.infer<typeof PageRow> {
   const url = viewerUrl(c.env, pageSite, workspace);
   return {
@@ -51,6 +61,8 @@ export function pageRow(
     kind: pageSite.kind,
     source: pageSite.source,
     folderId: pageSite.folderId,
+    inheritedFrom,
+    external,
     accessLevel: pageSite.accessLevel,
     audienceRole: pageSite.audienceRole,
     starred,

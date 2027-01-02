@@ -6,17 +6,19 @@ import { rows as selectRows } from "../helpers/db";
 import { pageMeta } from "../helpers/schemas";
 import { viewerUrl } from "../services/siteviews";
 import type { AppEnv } from "../types";
+import { inSelectedWorkspace } from "./selected-workspace";
 
 /** List the most recent verification and site count for each viewer. */
 export function registerListViewers(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listViewers, async (c) => {
-    const { page, limit } = c.req.valid("query");
+    const { page, limit, workspace: wanted } = c.req.valid("query");
     const user = c.get("user");
     const mine = user.isAdmin ? sql`` : sql` and s.owner_id = ${user.id}`;
+    const where = sql`${mine}${await inSelectedWorkspace(c, wanted)}`;
     const db = c.get("db");
     const [total] = await selectRows<{ n: number }>(
       db,
-      sql`select count(distinct v.email) as n from viewer_activity v join sites s on s.id = v.site_id where s.status = 'active'${mine}`,
+      sql`select count(distinct v.email) as n from viewer_activity v join sites s on s.id = v.site_id where s.status = 'active'${where}`,
     );
     const rows = await selectRows<{
       email: string;
@@ -33,7 +35,7 @@ export function registerListViewers(api: OpenAPIHono<AppEnv>): void {
           v.verified_at AS "lastVerifiedAt", count(*) OVER (PARTITION BY v.email) AS "siteCount",
           row_number() OVER (PARTITION BY v.email ORDER BY v.verified_at DESC, s.id) AS position
         FROM viewer_activity v JOIN sites s ON s.id=v.site_id LEFT JOIN workspaces w ON w.id=s.workspace_id
-        WHERE s.status='active'${mine}
+        WHERE s.status='active'${where}
       ) SELECT * FROM recent WHERE position=1 ORDER BY "lastVerifiedAt" DESC, email LIMIT ${limit} OFFSET ${(page - 1) * limit}`,
     );
     const viewers = rows.map((row) => ({

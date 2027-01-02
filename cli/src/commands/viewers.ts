@@ -3,7 +3,7 @@ import { siteReplies } from "../replies/site";
 import type { Command } from "../types";
 import { listOrEmpty } from "./list-or-empty";
 import { paging } from "./paging";
-import { pageFlags } from "./site-options";
+import { onlyWorkspace, pageFlags } from "./site-options";
 
 export const viewersCommands: Command[] = [
   {
@@ -11,12 +11,12 @@ export const viewersCommands: Command[] = [
     summary: "List the people who opened your sites.",
     ops: ["listViewers"],
     args: [],
-    flags: pageFlags,
+    flags: [...pageFlags, onlyWorkspace],
     examples: ["agenticpages viewers list", "agenticpages viewers list --page 1 --limit 20 --json"],
     async run(ctx) {
       const res = await ctx.api.request("GET", "/api/viewers", {
         check: siteReplies.viewersList,
-        query: paging(ctx),
+        query: { ...paging(ctx), workspace: ctx.str("workspace") },
       });
       ctx.out.data(
         res,

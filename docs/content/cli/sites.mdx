@@ -65,12 +65,16 @@ agenticpages sites list --quiet   # one site id per line
 Show one site.
 
 ```sh
-agenticpages sites get <site>
+agenticpages sites get <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -93,6 +97,7 @@ agenticpages sites update <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--name <text>` | New display name. |
 | `--subdomain <label>` | Change the workspace-local label once every five minutes. The public site ID stays the same. |
 | `--description <text>` | New description. |
@@ -116,12 +121,16 @@ agenticpages sites update my-portfolio --folder fd_a1b2c3d4e5f6g7h8 --kind prese
 Delete a site. It stops being served and its address stays reserved.
 
 ```sh
-agenticpages sites delete <site>
+agenticpages sites delete <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -142,6 +151,7 @@ agenticpages sites links [flags]
 | --- | --- |
 | `--page <n>` | Page number. Default 1. |
 | `--limit <n>` | Rows per page, 1 to 100. Default 20. |
+| `--workspace <id>` | Only sites in this workspace. Use current for the current one. |
 
 Examples:
 
@@ -155,12 +165,16 @@ agenticpages sites links --limit 100 --json
 Archive a page. Its link stops working until you restore it.
 
 ```sh
-agenticpages sites archive <site>
+agenticpages sites archive <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -173,12 +187,16 @@ agenticpages sites archive my-portfolio
 Restore an archived page, with the same link.
 
 ```sh
-agenticpages sites restore <site>
+agenticpages sites restore <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 

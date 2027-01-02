@@ -15,6 +15,10 @@ function addressRows(site: Site): Parameters<typeof details>[0] {
     ["url", site.url],
     ["access", site.accessLevel],
   ];
+  if (site.inheritedFrom) {
+    const { name, kind, memberCount } = site.inheritedFrom;
+    rows.push(["shared through", `${kind} ${name} (${memberCount} people)`]);
+  }
   if (site.workspaceSiteUrl) {
     rows.push(
       [site.workspaceSiteReady ? "workspace address" : "address preview", site.workspaceSiteUrl],

@@ -74,9 +74,7 @@ it("paginates visible rows first and scopes each independent metric", async () =
     .join(" ");
   expect(statements).toMatch(/from "sites"/i);
 
-  expect(statements).not.toMatch(
-    /(?:from|join)\s+"?(?:comments|observations|page_view_days|site_shares|folder_members)\b/i,
-  );
+  expect(statements).not.toMatch(/(?:from|join)\s+"?(?:comments|observations|page_view_days)\b/i);
   queries.mockRestore();
   const second = (await rows(owner.key, "&limit=1&page=2")).body("rows");
   expect(first.page).toEqual({ total: 2, page: 1, pages: 2, limit: 1 });

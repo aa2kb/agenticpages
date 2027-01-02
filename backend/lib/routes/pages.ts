@@ -5,6 +5,7 @@ import { registerDirectory } from "./directory-list";
 import { registerDrives } from "./drive-list";
 import { registerFolders } from "./folder-routes";
 import { registerFolderSharing } from "./folder-sharing";
+import { registerListFolders } from "./list-folders";
 import { registerPageRows } from "./list-page-rows";
 import { registerPageDashboard } from "./page-dashboard";
 import { registerPageMetric } from "./page-metric";
@@ -21,6 +22,7 @@ export function registerPages(api: OpenAPIHono<AppEnv>): void {
   registerDrives(api);
   registerDirectory(api);
   registerPageDashboard(api);
+  registerListFolders(api);
   registerFolders(api);
   registerFolderSharing(api);
   registerStars(api);

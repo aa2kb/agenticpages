@@ -1,7 +1,7 @@
 import { defineOp, idParam, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { OkSchema } from "../helpers/schemas";
 import { wsParam } from "../services/workspaces";
-import { FolderSchema, FolderMemberSchema } from "./directory";
+import { BreadcrumbSchema, FolderSchema, FolderMemberSchema } from "./directory";
 
 const NAME_LENGTH = 80;
 
@@ -38,6 +38,9 @@ export const createFolder = defineOp({
 const getFolderResponse200 = z.object({
   folder: FolderSchema,
   members: z.array(FolderMemberSchema),
+  breadcrumb: BreadcrumbSchema.openapi({
+    description: "The trail to it, outermost first, with only the folders you can open.",
+  }),
 });
 
 export const getFolder = defineOp({

@@ -21,6 +21,7 @@ agenticpages analytics weekly <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--weeks <n>` | How many weeks, 1 to 52. Default 12. |
 
 Examples:
@@ -67,6 +68,7 @@ agenticpages sites devices <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--days <7\|30\|90>` | UTC days including today. Default 30. Visitor detail covers up to 30 days. |
 
 Examples:
@@ -163,6 +165,7 @@ agenticpages sites stats <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--days <7\|30\|90>` | Traffic period in days. Default 30. |
 | `--section <traffic\|readers>` | Show just traffic or recent readers. Default both. |
 | `--cursor <cursor>` | Next page token from --section readers --json. |

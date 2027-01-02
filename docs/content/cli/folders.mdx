@@ -18,8 +18,10 @@ agenticpages pages rows [flags]
 | Flag | Description |
 | --- | --- |
 | `--workspace <id>` | Workspace id. Default: your current workspace. |
-| `--view <view>` | all (default drive), sites (all drives), starred or archive. |
-| `--folder <id>` | Folder or drive in the all view. |
+| `--view <view>` | all (default drive), sites (all drives), starred, archive, shared, shared-with-me or shared-by-me. |
+| `--folder <id>` | Only pages directly in this folder or drive. |
+| `--search <text>` | Only names with this text, within the chosen view. |
+| `--sort <recent\|name>` | Order. Default recent. |
 | `--page <n>` | Page number, starting at 1. |
 | `--limit <n>` | Rows per page, 1 to 100. Default 25. |
 
@@ -28,6 +30,7 @@ Examples:
 ```sh
 agenticpages pages rows --view sites
 agenticpages pages rows --view starred --limit 10
+agenticpages pages rows --view shared-with-me --search report --sort name
 ```
 
 ## `agenticpages pages metrics`
@@ -69,7 +72,7 @@ agenticpages pages list [flags]
 | `--folder <id>` | Open a folder or drive (fd_...). |
 | `--mine` | Only items you own. |
 | `--type <type>` | folder, drive, page, presentation, website or app. |
-| `--search <text>` | Search every page and folder you can open. |
+| `--search <text>` | Search the chosen view or folder; without one, every page and folder you can open. |
 | `--sort <recent\|name>` | Order. Default recent. |
 
 Examples:
@@ -159,6 +162,32 @@ Examples:
 
 ```sh
 agenticpages drives join dr_fd_example
+```
+
+## `agenticpages folders list`
+
+List folders and drives: the top level, starred or shared.
+
+```sh
+agenticpages folders list [flags]
+```
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--view <view>` | all (default), starred, shared, shared-with-me or shared-by-me. |
+| `--parent <id>` | Only folders directly in this folder or drive. |
+| `--search <text>` | Only names with this text, within the chosen view. |
+| `--sort <recent\|name>` | Order. Default recent. |
+| `--page <n>` | Page number, starting at 1. |
+| `--limit <n>` | Rows per page, 1 to 100. Default 25. |
+
+Examples:
+
+```sh
+agenticpages folders list
+agenticpages folders list --view shared-with-me
+agenticpages folders list --parent dr_a1b2c3d4e5f6g7h8 --sort name
 ```
 
 ## `agenticpages folders create`

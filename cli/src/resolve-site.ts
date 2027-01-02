@@ -3,8 +3,11 @@ import { CliError } from "./types";
 import type { Api } from "./types";
 
 const maxPages = 20;
-/** `st_...` ids pass through. Anything else is looked up by address (`my-site`, `acme.agenticpages.dev/my-site`) or name. */
-export async function resolveSite(api: Api, ref: string): Promise<string> {
+/**
+ * `st_...` ids pass through. Anything else is looked up by address (`my-site`, `acme.agenticpages.dev/my-site`)
+ * or name, in this workspace or the current one.
+ */
+export async function resolveSite(api: Api, ref: string, workspace?: string): Promise<string> {
   if (/^st_[A-Za-z0-9]+$/.test(ref)) return ref;
   const [address = ""] = ref.replace(/^https?:\/\//i, "").split(/[?#]/, 1);
   const [host = ""] = address.split("/", 1);
@@ -12,7 +15,7 @@ export async function resolveSite(api: Api, ref: string): Promise<string> {
   for (let page = 1; page <= maxPages; page++) {
     const res = await api.request("GET", "/api/sites", {
       check: clientReplies.findSites,
-      query: { page, limit: 100 },
+      query: { page, limit: 100, workspace },
     });
     const hit =
       res.sites.find((site) => {

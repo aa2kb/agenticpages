@@ -12,7 +12,9 @@ import { isReservedLabel, reservedExtra, siteNameProblem } from "../helpers/rese
 import { siteView } from "../services/siteviews";
 import { workspaceAddress } from "../services/subdomains";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
+import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
+import { checkWorkspacePolicy } from "./check-workspace-policy";
 import { folderForWrite } from "./folder-for-write";
 
 const MAX_LABEL = 63;
@@ -63,6 +65,15 @@ async function reserveSite(
     throw error;
   }
 }
+/** The workspace for the new site, when its policy allows the chosen audience. */
+async function targetWorkspace(
+  c: Context<AppEnv>,
+  body: { workspaceId?: string | undefined; accessLevel?: string | undefined },
+): Promise<WsAccess> {
+  const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
+  checkWorkspacePolicy(ws.workspace, body.accessLevel);
+  return ws;
+}
 /** Register site creation and initial version provisioning. */
 export function registerCreateSite(api: OpenAPIHono<AppEnv>): void {
   api.openapi(createSite, async (c) => {
@@ -71,7 +82,7 @@ export function registerCreateSite(api: OpenAPIHono<AppEnv>): void {
     const user = c.get("user");
     const label = siteLabel(c, body);
     const hostname = `${label}.${c.env.BASE_DOMAIN}`;
-    const ws = await resolveWorkspace(c, body.workspaceId ?? "current");
+    const ws = await targetWorkspace(c, body);
     const folderId = await folderForWrite(c, ws, { folderId: body.folderId, siteOwner: user.id });
     const id = newId("st");
     // Reserve the legacy host atomically against workspace renames and platform aliases.

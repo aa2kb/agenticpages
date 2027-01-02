@@ -1,5 +1,7 @@
 import { z } from "../helpers/openapi";
+import { orNull } from "../helpers/or-null";
 import { siteActivity } from "../services/directory-activity";
+import { inheritedFromField } from "../services/inherited-from";
 import { AccessLevelSchema, PageKindSchema } from "../services/siteviews";
 
 const Role = z.enum(["view", "comment", "edit", "manage"]);
@@ -39,6 +41,11 @@ export const PageItemSchema = z
       .nullable()
       .openapi({ description: "The folder it is in. Null when you cannot open that folder." }),
     folderName: z.string().nullable(),
+    inheritedFrom: inheritedFromField,
+    external: orNull(z.object({ workspaceName: z.string() })).openapi({
+      description:
+        "Set when the page belongs to a workspace you are not in and somebody there shared it with you. Guest and comment counts are 0 on such a page.",
+    }),
     owner: Person,
     accessLevel: AccessLevelSchema,
     audienceRole: z.enum(["view", "comment"]),
@@ -86,6 +93,10 @@ export const FolderSchema = z
   })
   .openapi("Folder");
 
+export const BreadcrumbSchema = z.array(
+  z.object({ id: z.string(), name: z.string(), kind: z.enum(["folder", "drive"]) }),
+);
+
 export const FolderMemberSchema = z
   .object({
     id: z.string(),
@@ -98,14 +109,17 @@ export const FolderMemberSchema = z
   })
   .openapi("FolderMember");
 
-export const View = z.enum([
-  "all",
-  "sites",
-  "starred",
-  "archive",
-  "shared",
-  "shared-with-me",
-  "shared-by-me",
-]);
+export const View = z
+  .enum(["all", "sites", "starred", "archive", "shared", "shared-with-me", "shared-by-me"])
+  .openapi({
+    description:
+      "shared-with-me: what others own and you can open as a member, by invitation or from another workspace. shared-by-me: what you own and others can open. shared: both.",
+  });
+/** An optional search text for a list. */
+export const searchText = (found: string): z.ZodOptional<z.ZodString> =>
+  z.string().trim().max(100).optional().openapi({ description: found });
+export const Sort = z
+  .enum(["recent", "name"])
+  .openapi({ description: "recent (default) or name." });
 
 export const ItemType = z.enum(["folder", "drive", "page", "presentation", "website", "app"]);

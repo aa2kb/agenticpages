@@ -1,30 +1,12 @@
-import { and, eq, ne, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { Context } from "hono";
 
 import { folderMembers, folders, siteShares, sites } from "../../db/schema";
-import type { Db } from "../helpers/db";
 import type { AccessCtx } from "../services/permissions";
 import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { values } from "./values";
 
-async function hasPrivatePages(db: Db, ws: WsAccess, userId: string): Promise<boolean> {
-  const [other] = await db
-    .select({ id: sites.id })
-    .from(sites)
-    .innerJoin(folders, eq(folders.id, sites.folderId))
-    .where(
-      and(
-        eq(sites.workspaceId, ws.workspace.id),
-        eq(folders.personal, true),
-        ne(folders.ownerId, userId),
-        eq(sites.status, "active"),
-      ),
-    )
-    .limit(1);
-
-  return Boolean(other);
-}
 type TreeNode = {
   id: string;
   parent: string | null;
@@ -60,18 +42,15 @@ function buildAccess(
 // resolveWorkspace already established active membership. Load just the grants
 // needed by roleFor, in parallel, with no per-page membership lookups.
 
-/** Batch folder and page grants unless the administrator has unrestricted access. */
+/** Load the caller's folder and page grants, with the page grants limited to these pages when given. */
 
 export async function directoryAccess(
   c: Context<AppEnv>,
   ws: WsAccess,
   ids?: string[],
-): Promise<AccessCtx | null> {
+): Promise<AccessCtx> {
   const db = c.get("db");
   const userId = c.get("user").id;
-  // Skip page grants for admins only when no other member has personal pages.
-
-  if (ws.admin && !ids && !(await hasPrivatePages(db, ws, userId))) return null;
   const email = c.get("user").email.toLowerCase();
   const [tree, grants] = await Promise.all([
     db

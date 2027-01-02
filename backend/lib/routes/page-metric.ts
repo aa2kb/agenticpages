@@ -61,7 +61,7 @@ export function registerPageMetric(api: OpenAPIHono<AppEnv>): void {
       directoryAccess(c, ws, requested),
     ]);
     const allowed = rows
-      .map((site) => ({ site, role: ctx ? roleFor(ctx, site) : ("manage" as const) }))
+      .map((site) => ({ site, role: roleFor(ctx, site) }))
       .filter((r) => r.role !== "none");
     const editors = allowed.filter((r) => atLeast(r.role, "edit")).map((r) => r.site.id);
     if (metric === "owners") {

@@ -4,7 +4,7 @@ import { UsageError } from "../types";
 import type { Command } from "../types";
 import { listOrEmpty } from "./list-or-empty";
 import { sid } from "./site-id";
-import { siteArg, enc } from "./site-options";
+import { siteArg, siteWorkspace, enc } from "./site-options";
 
 export const sharesCommands: Command[] = [
   {
@@ -12,7 +12,7 @@ export const sharesCommands: Command[] = [
     summary: "List the people a page is shared with and their roles.",
     ops: ["listShares"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages shares list my-portfolio"],
     async run(ctx) {
       const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/shares`, {
@@ -50,6 +50,7 @@ export const sharesCommands: Command[] = [
       },
     ],
     flags: [
+      siteWorkspace,
       {
         name: "role",
         type: "string",
@@ -83,6 +84,7 @@ export const sharesCommands: Command[] = [
     ops: ["addShare"],
     args: [siteArg, { name: "email", required: true, description: "Email address to invite." }],
     flags: [
+      siteWorkspace,
       {
         name: "role",
         type: "string",
@@ -126,7 +128,7 @@ export const sharesCommands: Command[] = [
       { name: "share", required: true, description: "Share id (sh_...) from `shares list`." },
       { name: "role", required: true, description: "view or comment." },
     ],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages shares role my-portfolio sh_a1b2c3d4e5f6g7h8 view"],
     async run(ctx) {
       const role = ctx.arg("role");
@@ -149,7 +151,7 @@ export const sharesCommands: Command[] = [
       siteArg,
       { name: "share", required: true, description: "Share id (sh_...) from `shares list`." },
     ],
-    flags: [],
+    flags: [siteWorkspace],
     examples: [
       "agenticpages shares remove my-portfolio sh_a1b2c3d4e5f6g7h8",
       "agenticpages shares remove my-portfolio sh_a1b2c3d4e5f6g7h8 --yes",

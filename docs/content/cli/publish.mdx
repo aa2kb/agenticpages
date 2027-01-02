@@ -23,6 +23,7 @@ agenticpages files upload <site> <version> <paths...> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--keep-folders` | Include each selected directory name in the uploaded path. |
 | `--prefix <folder>` | Store everything under this folder in the site. |
 
@@ -51,6 +52,7 @@ agenticpages files list <site> <version> [flags]
 | --- | --- |
 | `--page <n>` | Page number. Default 1. |
 | `--limit <n>` | Rows per page, 1 to 100. Default 20. |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -74,6 +76,7 @@ agenticpages files preview <site> <version> <path> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--output <file>` | Required local filename. Existing files are never replaced. |
 
 Examples:
@@ -87,7 +90,7 @@ agenticpages files preview my-portfolio 3 assets/style.css --output style.css
 Copy or move a file or folder in a draft cloned from the live version. Activate separately.
 
 ```sh
-agenticpages files transfer <site> <version> <action> <from> <to>
+agenticpages files transfer <site> <version> <action> <from> <to> [flags]
 ```
 
 | Argument | Description |
@@ -97,6 +100,10 @@ agenticpages files transfer <site> <version> <action> <from> <to>
 | `<action>` | copy or move. |
 | `<from>` | Source path. End folders with /. |
 | `<to>` | Full new path including the name. End folders with /. Existing paths are never replaced. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -110,7 +117,7 @@ agenticpages files transfer my-portfolio 3 move docs/ archive/docs/
 Delete one file from a version.
 
 ```sh
-agenticpages files delete <site> <version> <path>
+agenticpages files delete <site> <version> <path> [flags]
 ```
 
 | Argument | Description |
@@ -118,6 +125,10 @@ agenticpages files delete <site> <version> <path>
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
 | `<version>` | Version number. |
 | `<path>` | Path of the file inside the site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -148,7 +159,7 @@ agenticpages publish <dir> [flags]
 | `--dry-run` | Show what would be uploaded and changed, without changing anything. Works without signing in (local checks only). |
 | `--access <level>` | Who can open a new site: private (default), workspace, domain, gated or public. |
 | `--folder <id>` | Destination for a new site. Defaults to your Personal Drive. |
-| `--workspace <id>` | Workspace for a new site. Default: your current workspace. |
+| `--workspace <id>` | Workspace of the site, new or existing. Default: your current workspace. |
 | `--kind <kind>` | page, presentation, website or app. |
 | `--source <tool>` | Where it was made, e.g. claude, chatgpt. Default cli. |
 

@@ -61,6 +61,15 @@ Sending again replaces the previous link and keeps the existing role. Check each
 
 Remove an invitation to revoke its link and associated page session. Public or broader workspace access may still allow the visitor to see the page.
 
+## Find shared pages
+
+**Shared** lists the folders and pages that others shared with you and that you shared with others. It also shows pages that someone in another workspace shared with your email address, with the name of that workspace.
+
+```sh title="Shared with me"
+agenticpages pages rows --view shared-with-me
+agenticpages folders list --view shared-with-me
+```
+
 ## Manage comments
 
 Use `agenticpages sites access my-site --no-comments` to turn off comments without changing the page audience. Use `--comments` to turn them back on. Workspace restrictions still apply.

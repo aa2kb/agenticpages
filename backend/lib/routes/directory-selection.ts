@@ -1,59 +1,23 @@
 import type { Folder, Site, User } from "../../db/schema";
-import { atLeast, folderRole } from "../services/permissions";
-import type { AccessCtx, PageRole } from "../services/permissions";
+import { atLeast } from "../services/permissions";
+import type { PageEntry } from "./page-items";
+import type { SharedItems } from "./shared-items";
 
-type Entry = { site: Site; role: PageRole };
-type Selection = { fRows: Folder[]; pRows: Entry[] };
+type Selection = { fRows: Folder[]; pRows: PageEntry[] };
 export type SearchInput = {
   view: string;
   open: Folder | null;
   user: User;
-  ctx: AccessCtx;
   visibleFolders: Folder[];
-  allFolders: Folder[];
-  allPages: Entry[];
+  allPages: PageEntry[];
   starredIds: Set<string>;
-  myShareCount: Set<string>;
-  folderHasMembers: Set<string>;
+  /** What the chosen sharing view holds, or null in every other view. */
+  shared: SharedItems | null;
 };
+type Filters = { q?: string | undefined; mine?: string | undefined; type?: string | undefined };
 const pageKinds: ReadonlySet<string> = new Set(["page", "presentation", "website", "app"]);
 
-function sharedSelection(input: SearchInput, pages: Entry[]): Selection {
-  const { ctx, allFolders, user, visibleFolders, view, folderHasMembers, myShareCount } = input;
-  const sharedToMe = (pageSite: Site): boolean =>
-    pageSite.ownerId !== user.id &&
-    (ctx.shareRoles.has(pageSite.id) ||
-      (pageSite.folderId
-        ? folderRole(ctx, pageSite.folderId) !== "none" &&
-          !allFolders.some((f) => f.id === pageSite.folderId && f.ownerId === user.id)
-        : false));
-
-  const withMe = view === "shared" || view === "shared-with-me";
-  const byMe = view === "shared" || view === "shared-by-me";
-  const fRows = visibleFolders.filter(
-    (folderRow) =>
-      (withMe &&
-        folderRow.ownerId !== user.id &&
-        folderRole(ctx, folderRow.id) !== "none" &&
-        !(
-          folderRow.parentId &&
-          visibleFolders.some((p) => p.id === folderRow.parentId && p.ownerId !== user.id)
-        )) ||
-      (byMe && folderRow.ownerId === user.id && folderHasMembers.has(folderRow.id)),
-  );
-  const pRows = pages.filter(
-    (row) =>
-      (withMe &&
-        sharedToMe(row.site) &&
-        !(row.site.folderId && fRows.some((f) => f.id === row.site.folderId))) ||
-      (byMe &&
-        row.site.ownerId === user.id &&
-        (myShareCount.has(row.site.id) || row.site.accessLevel !== "private")),
-  );
-
-  return { fRows, pRows };
-}
-function topLevel(input: SearchInput, pages: Entry[]): Selection {
+function topLevel(input: SearchInput, pages: PageEntry[]): Selection {
   const { open, visibleFolders, user } = input;
   const fRows = visibleFolders.filter((folderRow) =>
     open
@@ -76,47 +40,54 @@ function topLevel(input: SearchInput, pages: Entry[]): Selection {
 
   return { fRows, pRows };
 }
-function byView(input: SearchInput, search: string | undefined): Selection {
-  const { allPages, visibleFolders, view, starredIds } = input;
-  let fRows: Folder[] = [];
-  let pRows = allPages.filter((r) => !r.site.archivedAt);
-
+function byView(input: SearchInput, search: string): Selection {
+  const { allPages, visibleFolders, view, starredIds, shared, open } = input;
+  const active = allPages.filter((r) => !r.site.archivedAt);
+  if (shared) {
+    const pages = active.filter((r) => shared.pages.has(r.site.id));
+    return {
+      fRows: visibleFolders.filter((f) => shared.folders.has(f.id)),
+      pRows: [...pages, ...shared.external],
+    };
+  }
   if (view === "archive") {
-    pRows = allPages.filter((r) => r.site.archivedAt && atLeast(r.role, "edit"));
-  } else if (search) {
-    fRows = visibleFolders.filter((f) => f.name.toLowerCase().includes(search));
-    pRows = pRows.filter(
-      (r) => r.site.name.toLowerCase().includes(search) || r.site.subdomain.includes(search),
-    );
-  } else if (view === "starred") {
-    fRows = visibleFolders.filter((f) => starredIds.has(`folder:${f.id}`));
-    pRows = pRows.filter((r) => starredIds.has(`page:${r.site.id}`));
-  } else if (view === "all") {
-    return topLevel(input, pRows);
-  } else if (view !== "sites") return sharedSelection(input, pRows);
-  return { fRows, pRows };
+    return {
+      fRows: [],
+      pRows: allPages.filter((r) => r.site.archivedAt && atLeast(r.role, "edit")),
+    };
+  }
+  if (view === "starred") {
+    return {
+      fRows: visibleFolders.filter((f) => starredIds.has(`folder:${f.id}`)),
+      pRows: active.filter((r) => starredIds.has(`page:${r.site.id}`)),
+    };
+  }
+  if (view === "sites") return { fRows: [], pRows: active };
+  // A search from the top level covers every page and folder the caller can open.
+  return search && !open ? { fRows: visibleFolders, pRows: active } : topLevel(input, active);
 }
 /** Choose the pages and folders for the requested directory view and filters. */
 
-export function directorySelection(
-  input: SearchInput,
-  query: { q?: string | undefined; mine?: string | undefined; type?: string | undefined },
-): Selection {
+export function directorySelection(input: SearchInput, query: Filters): Selection {
   const { user } = input;
-  let { fRows, pRows } = byView(input, query.q?.toLowerCase());
-  if (query.mine === "true") {
-    fRows = fRows.filter((f) => f.ownerId === user.id);
-    pRows = pRows.filter((r) => r.site.ownerId === user.id);
-  }
-  if (query.type) {
-    if (query.type === "folder" || query.type === "drive") {
-      fRows = fRows.filter((f) => f.kind === query.type);
-      pRows = [];
-    } else if (pageKinds.has(query.type)) {
-      fRows = [];
-      pRows = pRows.filter((r) => r.site.kind === query.type);
-    }
-  }
-
-  return { fRows, pRows };
+  const search = query.q?.toLowerCase() ?? "";
+  const { fRows, pRows } = byView(input, search);
+  const mine = (ownerId: string): boolean => query.mine !== "true" || ownerId === user.id;
+  const isFolder = query.type === "folder" || query.type === "drive";
+  const isPage = query.type !== undefined && pageKinds.has(query.type);
+  const wanted = ({ name, kind, ownerId, subdomain }: Site): boolean =>
+    mine(ownerId) &&
+    (!isPage || kind === query.type) &&
+    (name.toLowerCase().includes(search) || subdomain.includes(search));
+  return {
+    fRows: isPage
+      ? []
+      : fRows.filter(
+          ({ ownerId, kind, name }) =>
+            mine(ownerId) &&
+            (!isFolder || kind === query.type) &&
+            name.toLowerCase().includes(search),
+        ),
+    pRows: isFolder ? [] : pRows.filter(({ site }) => wanted(site)),
+  };
 }
