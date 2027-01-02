@@ -1,3 +1,4 @@
+import { atPage } from "../at-page";
 import { findPage } from "../find-page";
 import { details, table, when } from "../output";
 import type { Result } from "../replies/check";
@@ -6,7 +7,7 @@ import type { Command } from "../types";
 import { none } from "./empty-message";
 import { who } from "./person-name";
 import { ws } from "./workspace-id";
-import { enc, pageWorkspace, wsFlag } from "./workspace-options";
+import { pageWorkspace, wsFlag } from "./workspace-options";
 
 function directoryRows(res: Result<typeof directoryReplies.pagesList>): string[][] {
   return [
@@ -124,7 +125,9 @@ export const pagesCommands: Command[] = [
     path: "pages open",
     summary: "Check your access to a page and get its viewer link.",
     ops: ["viewPage"],
-    args: [{ name: "page", required: true, description: "The page's address, e.g. q3-review." }],
+    args: [
+      { name: "page", required: true, description: "The page's address or link, e.g. q3-review." },
+    ],
     flags: [
       pageWorkspace,
       {
@@ -144,10 +147,12 @@ export const pagesCommands: Command[] = [
       const { subdomain: label } = ctx.has("workspace")
         ? await findPage(ctx, ref)
         : { subdomain: ref };
-      const res = await ctx.api.request("GET", `/api/view/${enc(label)}`, {
-        check: directoryReplies.pagesOpen,
-        query: { track: "false", path: ctx.str("path") },
-      });
+      const res = await atPage(label, async (page) =>
+        ctx.api.request("GET", `/api/view/${page}`, {
+          check: directoryReplies.pagesOpen,
+          query: { track: "false", path: ctx.str("path") },
+        }),
+      );
       ctx.out.data(
         res,
         () =>

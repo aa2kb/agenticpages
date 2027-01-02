@@ -105,3 +105,22 @@ it("takes --workspace for the page of a comment and for opening a page", async (
   const wrong = await cli(["comments", "add", "acme-q3", "No", "--pin", "2,abc"], mia);
   expect(wrong.code).toBe(2);
 });
+
+it("takes a copied link for the page, in its workspace or at its own address", async () => {
+  const { cli, mia, page } = await sharedWorkspace();
+  const id = await page("Q3 Review", "acme-q3");
+  const inWorkspace = "https://acme.agenticpages.dev/acme-q3";
+  const ownAddress = "https://acme-q3.agenticpages.dev/pricing";
+  for (const [index, link] of [
+    inWorkspace,
+    `${inWorkspace}/pricing?a=1#top`,
+    ownAddress,
+  ].entries()) {
+    const added = await cli(["comments", "add", link, `Note ${index}`], mia);
+    expect(added.stdout, `${link} ${added.stderr}`).toContain("Posted");
+    expect((await cli(["comments", "list", link], mia)).stdout).toContain(`Note ${index}`);
+    expect((await cli(["pages", "open", link, "--json"], mia)).stdout).toContain(id);
+  }
+  const missing = await cli(["comments", "list", `${inWorkspace}-none`], mia);
+  expect(missing.code).toBe(4);
+});
