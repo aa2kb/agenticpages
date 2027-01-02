@@ -82,8 +82,8 @@ async function activate(
 ): Promise<void> {
   await transaction(env.DB, async (client) => {
     const active = await client.query(
-      "UPDATE sites SET active_version=$1 WHERE id=$2 AND active_version IS NOT DISTINCT FROM $3::integer",
-      [version.version, site.id, site.activeVersion],
+      "UPDATE sites SET active_version=$1, updated_at=$2 WHERE id=$3 AND active_version IS NOT DISTINCT FROM $4::integer",
+      [version.version, Date.now(), site.id, site.activeVersion],
     );
     if ((active.rowCount ?? 0) === 0) throw conflict("Site changed. Refresh before publishing.");
     await client.query("UPDATE versions SET draft_base=NULL WHERE id=$1", [version.id]);

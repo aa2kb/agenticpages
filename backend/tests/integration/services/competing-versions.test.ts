@@ -1,11 +1,13 @@
 import { readFileSync } from "node:fs";
 
-import { expect, it } from "vitest";
+import { expect, it, vi } from "vitest";
 
+import { sites } from "../../../db/schema";
 import { syncRoutes } from "../../../lib/hosting/sync";
 import type { TestResponse, Harness } from "../../support/harness";
 import { makeHarness } from "../../support/harness";
 import { createHostingFixture } from "../../support/hosting-fixture";
+import { required } from "../../support/required";
 import { sortedCopy } from "../../support/sorted-copy";
 
 async function stagePublication({ router }: { router: boolean }): Promise<{
@@ -79,3 +81,54 @@ it.each([false, true])(
     }
   },
 );
+
+const EDITED = new Date("2026-12-01T10:00:00Z");
+type Publication = Awaited<ReturnType<typeof stagePublication>> & {
+  activate: (version: number) => Promise<TestResponse>;
+  editTime: () => Promise<number>;
+};
+/** A public page with version 0 live, version 1 ready and its last edit in the past. */
+async function stageTwoVersions(): Promise<Publication> {
+  const staged = await stagePublication({ router: true });
+  const { harness, key, path } = staged;
+  const activate = (version: number): Promise<TestResponse> =>
+    harness.put(`${path}/active-version`, { key, json: { version } });
+  const upload = async (version: number): Promise<void> => {
+    const body = new FormData();
+    body.append("files", new File([`version ${version}`], "index.html"));
+    const sent = await harness.post(`${path}/versions/${version}/upload`, { key, body });
+    expect(sent.status).toBe(200);
+  };
+  const editTime = async (): Promise<number> => {
+    const [page] = await harness.db.select({ updatedAt: sites.updatedAt }).from(sites);
+    return required(page).updatedAt.getTime();
+  };
+  await upload(0);
+  expect((await activate(0)).status).toBe(200);
+  expect((await harness.post(`${path}/versions?baseVersion=0`, { key })).status).toBe(201);
+  await upload(1);
+  await harness.db.update(sites).set({ updatedAt: EDITED });
+  return { ...staged, activate, editTime };
+}
+
+it("moves the edit time of a public page when a version is published or rolled back", async () => {
+  const { harness, activate, editTime } = await stageTwoVersions();
+  for (const version of [1, 0]) {
+    await harness.db.update(sites).set({ updatedAt: EDITED });
+    const before = Date.now();
+    expect((await activate(version)).status).toBe(200);
+    expect(await editTime()).toBeGreaterThanOrEqual(before);
+  }
+});
+
+it("keeps the edit time of a public page when publishing meets a conflict", async () => {
+  const { context, harness, activate, editTime } = await stageTwoVersions();
+  const put = context.storage.put.bind(context.storage);
+  // Another publish wins while this one is still copying its files.
+  vi.spyOn(context.storage, "put").mockImplementationOnce(async (...file) => {
+    await harness.db.update(sites).set({ activeVersion: 7, updatedAt: EDITED });
+    return put(...file);
+  });
+  expect((await activate(1)).status).toBe(409);
+  expect(await editTime()).toBe(EDITED.getTime());
+});
