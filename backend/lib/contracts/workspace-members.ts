@@ -11,6 +11,7 @@ export const listMembers = defineOp({
   path: "/api/workspaces/{ws}/members",
   operationId: "listMembers",
   summary: "List members and invitations",
+  description: "Owners and admins only.",
   tags: ["Members"],
   access: "user",
   cli: "members list",

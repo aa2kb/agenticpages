@@ -79,6 +79,22 @@ it("keeps settings, members admin and activity for owners and admins", async () 
   expect(act.field("activity").length).toBeGreaterThan(0);
 });
 
+it("shows the member list to owners and admins only", async () => {
+  const { h: harness, ws, owner, mia, lee, outsider } = await team();
+  const path = `/api/workspaces/${ws.id}/members`;
+  const all = await harness.get(path, { key: owner.key });
+  const row = required(all.field("members").find(({ userId }) => userId === mia.user.id));
+  const json = { role: "admin" };
+  expect((await harness.patch(`${path}/${row.id}`, { key: owner.key, json })).status).toBe(200);
+  for (const reader of [owner, mia]) {
+    expect((await harness.get(path, { key: reader.key })).field("members")).toHaveLength(3);
+  }
+  const refused = await harness.get(path, { key: lee.key });
+  expect(refused.status).toBe(403);
+  expect(JSON.stringify(refused.data)).not.toContain("mia@acme.com");
+  expect((await harness.get(path, { key: outsider.key })).status).toBe(404);
+});
+
 it("lets members leave but not the owner", async () => {
   const { h: harness, ws, owner, lee } = await team();
   expect(
