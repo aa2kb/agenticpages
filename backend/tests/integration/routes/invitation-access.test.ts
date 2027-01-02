@@ -1,6 +1,8 @@
 import { expect, it } from "vitest";
 
+import type { TestResponse } from "../../support/harness";
 import { viewerProofIn } from "../../support/harness";
+import { invitationToken, mailedCode, redeemWithCode } from "../../support/invitation-mail";
 import { createInvitationsFixture } from "../../support/invitations-fixture";
 import { sortedCopy } from "../../support/sorted-copy";
 import type { Fetched } from "../../support/testkit";
@@ -12,7 +14,12 @@ const email = "guest@example.org";
 it("lets only one simultaneous exchange succeed and never switches another signed-in guest", async () => {
   const { send, open, h: harness, secret } = await createInvitationsFixture();
   await send();
-  const results = await Promise.all([open(), open()]);
+  const token = secret();
+  await harness.post(`${path}/code`, { headers: app, json: { token } });
+  const code = mailedCode(harness.sent, email);
+  const redeem = (): Promise<TestResponse> =>
+    harness.post(path, { headers: app, json: { token, code } });
+  const results = await Promise.all([redeem(), redeem()]);
   expect(sortedCopy(results.map((r) => r.status))).toEqual([200, 400]);
   const cookie = results
     .find((r) => r.status === 200)!
@@ -57,8 +64,7 @@ it.each([true, false])(
       key,
       json: { emails: [email] },
     });
-    const token = harness.sent[0]!.text.split("/invite#")[1]!.slice(0, 43);
-    const session = await harness.post(path, { headers: app, json: { token } });
+    const session = await redeemWithCode(harness, invitationToken(harness.sent), app);
     const headers = { ...app, cookie: session.headers.get("set-cookie")!.split(";")[0]! };
     const shell = await fetchHost(harness, "acme.agenticpages.test", {
       path: "/",

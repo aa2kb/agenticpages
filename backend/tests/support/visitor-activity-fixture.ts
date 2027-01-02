@@ -2,6 +2,7 @@ import { expect } from "vitest";
 
 import type { TestResponse, Harness } from "./harness";
 import { makeHarness } from "./harness";
+import { invitationMail, invitationToken, redeemWithCode } from "./invitation-mail";
 import type { Fields } from "./read-response";
 
 const email = "ana+demo@external.test";
@@ -43,13 +44,10 @@ function visitorActions({
 }: Pick<VisitorActivity, "h" | "key" | "ws" | "site" | "base" | "path">): Actions {
   const invite = (who = email): Promise<TestResponse> =>
     harness.post(`${base}/shares/send`, { key, json: { emails: [who] } });
-  const token = (): string => harness.sent.at(-1)!.text.split("/invite#")[1]!.slice(0, 43);
-  const pixel = (): URL => new URL(/src="([^"]+)"/.exec(harness.sent.at(-1)!.html!)![1]!);
+  const token = (): string => invitationToken(harness.sent);
+  const pixel = (): URL => new URL(/src="([^"]+)"/.exec(invitationMail(harness.sent).html!)![1]!);
   const redeem = (value = token(), headers: Record<string, string> = {}): Promise<TestResponse> =>
-    harness.post("/api/reader/invite", {
-      json: { token: value },
-      headers: { ...app, ...phone, ...headers },
-    });
+    redeemWithCode(harness, value, { ...app, ...phone, ...headers });
   const getResource = (url: string, requestKey = key): Promise<TestResponse> =>
     harness.get(url, { key: requestKey });
   const timeline = (query = ""): Promise<TestResponse> => getResource(`${path}?${query}`);

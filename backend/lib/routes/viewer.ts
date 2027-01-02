@@ -9,13 +9,26 @@ import { eq, sql } from "drizzle-orm";
 import { deleteCookie } from "hono/cookie";
 
 import { readers } from "../../db/schema";
-import { emailImage, openInvite, useInvite, readerLogout, readerMe } from "../contracts/reader";
+import {
+  emailImage,
+  openInvite,
+  sendInviteCode,
+  useInvite,
+  readerLogout,
+  readerMe,
+} from "../contracts/reader";
 import { viewPage } from "../contracts/viewer";
+import { apiError } from "../helpers/api-error";
 import { notFound } from "../helpers/errors";
 import { logFailure } from "../helpers/log-failure";
 import { paused } from "../helpers/read-only";
 import { invitationImage } from "../services/invite-activity";
-import { clearInvites, invitationPage, redeemPageLink } from "../services/page-invites";
+import {
+  clearInvites,
+  invitationPage,
+  redeemPageLink,
+  sendInvitationCode,
+} from "../services/page-invites";
 import type { AppEnv } from "../types";
 import { identify } from "./identify";
 import { liveSiteByLabel } from "./live-site-by-label";
@@ -57,8 +70,16 @@ export function registerViewer(api: OpenAPIHono<AppEnv>): void {
   api.openapi(emailImage, invitationImage);
   api.openapi(openInvite, (c) => c.html(invitationPage(c), 200));
   api.openapi(useInvite, async (c) => {
-    const who = await identify(c);
-    return c.json(await redeemPageLink(c, c.req.valid("json").token, who.email), 200);
+    const { email: signedIn } = await identify(c);
+    const result = await redeemPageLink(c, { ...c.req.valid("json"), signedIn });
+    if ("viewerUrl" in result) return c.json(result, 200);
+    const refusal = apiError("code_required", "Enter the code we send to the invited email");
+    return c.json({ ...refusal, email: result.codeGoesTo }, 403);
+  });
+  api.openapi(sendInviteCode, async (c) => {
+    const { email: signedIn } = await identify(c);
+    await sendInvitationCode(c, { ...c.req.valid("json"), signedIn });
+    return c.json({ ok: true as const }, 200);
   });
 
   registerView(api);

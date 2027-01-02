@@ -8,8 +8,8 @@ import { escapeHtml } from "./escape-html";
 const LOGO = `<svg class="logo" viewBox="${MARK.viewBox}" width="36" height="36" role="img" aria-label="AgenticPages" focusable="false">${markBody()}</svg>`;
 
 const CSS = `
-:root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--card:#fff;--line:#e7e5e4;--accent:${BRAND_INK};--accent-fg:#fff}
-@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--fg:#fafaf9;--muted:#a8a29e;--card:#1c1917;--line:#292524;--accent:${BRAND_ACCENT};--accent-fg:${BRAND_INK}}}
+:root{color-scheme:light dark;--bg:#fafaf9;--fg:#1c1917;--muted:#57534e;--card:#fff;--line:#e7e5e4;--err:#dc2626;--accent:${BRAND_INK};--accent-fg:#fff}
+@media (prefers-color-scheme:dark){:root{--bg:#0c0a09;--fg:#fafaf9;--muted:#a8a29e;--card:#1c1917;--line:#292524;--err:#f87171;--accent:${BRAND_ACCENT};--accent-fg:${BRAND_INK}}}
 *{box-sizing:border-box}
 body{margin:0;min-height:100vh;display:grid;place-items:center;padding:24px;background:var(--bg);color:var(--fg);font:16px/1.55 system-ui,-apple-system,"Segoe UI",Roboto,sans-serif}
 main{width:100%;max-width:420px;background:var(--card);border:1px solid var(--line);border-radius:14px;padding:32px 28px}
@@ -24,7 +24,7 @@ button,.btn{font:inherit;font-weight:600;display:inline-block;margin-top:14px;pa
 button[disabled]{opacity:.6;cursor:default}
 .link{background:none;color:var(--accent);padding:0;margin-top:12px;font-weight:500;text-decoration:underline}
 .status{min-height:1.5em;margin:12px 0 0;font-size:.875rem;color:var(--muted)}
-.status.err{color:#dc2626}
+.status.err{color:var(--err)}
 .foot{margin:22px 0 0;font-size:.8125rem}
 .foot a{color:var(--muted)}
 [hidden]{display:none!important}

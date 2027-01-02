@@ -33,8 +33,7 @@ async function deliver(
   const sender = c.get("user");
   const db = c.get("db");
   const notice = describeInviteTracking(message);
-  const warning =
-    "This personal link works once for 24 hours. Anyone with this link can use it. Please do not forward it.";
+  const warning = `This personal link works once within 24 hours, and only together with a code we send to ${share.email}.`;
   const name = site.name.replaceAll(/[\r\n]/g, " ");
 
   await sendEmail(c.env, db, {
@@ -46,7 +45,7 @@ async function deliver(
       warning
     }\n\nPage: ${name}${notice ? `\n\n${notice}` : ""}`,
     html: `<p>${escapeHtml(sender.email)} shared <strong>${escapeHtml(name)}</strong> with you on AgenticPages.</p>
-        <p><a href="${escapeHtml(link.href)}">Open the page and sign in</a></p><p>${warning}</p>
+        <p><a href="${escapeHtml(link.href)}">Open the page and sign in</a></p><p>${escapeHtml(warning)}</p>
         ${notice ? `<p><small>${notice}</small></p>` : ""}
         ${message?.pixel ? `<img width="1" height="1" alt="" src="${escapeHtml(message.pixel)}">` : ""}`,
   });
