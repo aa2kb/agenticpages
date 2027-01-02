@@ -88,18 +88,24 @@ agenticpages pages list --folder fd_a1b2c3d4e5f6g7h8 --type presentation
 Check your access to a page and get its viewer link.
 
 ```sh
-agenticpages pages open <page>
+agenticpages pages open <page> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<page>` | The page's address, e.g. q3-review. |
 
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Find the page in this workspace, by address or name. Default: by address, in every workspace. |
+| `--path <path>` | A path inside the page, e.g. /pricing. |
+
 Examples:
 
 ```sh
 agenticpages pages open q3-review
 agenticpages pages open q3-review --json
+agenticpages pages open "Q3 review" --workspace ws_a1b2c3d4e5f6g7h8
 ```
 
 ## `agenticpages dashboard`

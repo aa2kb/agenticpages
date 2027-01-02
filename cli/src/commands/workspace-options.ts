@@ -7,6 +7,14 @@ export const wsFlag: FlagSpec = {
   value: "<id>",
   description: "Workspace id. Default: your current workspace.",
 };
+/** For commands that find a page by its address anywhere, and by its name in one workspace. */
+export const pageWorkspace: FlagSpec = {
+  name: "workspace",
+  type: "string",
+  value: "<id>",
+  description:
+    "Find the page in this workspace, by address or name. Default: by address, in every workspace.",
+};
 export const wsArg: ArgSpec = {
   name: "workspace",
   required: true,

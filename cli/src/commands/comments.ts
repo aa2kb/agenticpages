@@ -1,21 +1,39 @@
+import { findPageId } from "../find-page-id";
 import { discussionReplies } from "../replies/discussion";
 import { teamReplies } from "../replies/team";
-import { resolveSite } from "../resolve-site";
 import { UsageError } from "../types";
 import type { Command, Ctx } from "../types";
+import { commentsInbox } from "./comments-inbox";
 import { none } from "./empty-message";
 import { threadsText } from "./threads-text";
-import { ws } from "./workspace-id";
-import { enc, wsFlag, siteArg } from "./workspace-options";
-/** Comments accept a page id or its address, also for pages shared with you (the server resolves it). */
-const pageRef = (ctx: Ctx): string =>
-  enc(
-    ctx
-      .arg("site")
+import { enc, pageWorkspace, siteArg } from "./workspace-options";
+
+/**
+ * The page of a comment. The server resolves an id or an address, also for a page that another workspace shared
+ * with you. With `--workspace` the page is looked up there, also by its name.
+ */
+async function pageRef(ctx: Ctx): Promise<string> {
+  const ref = ctx.arg("site");
+  if (ctx.has("workspace")) return enc(await findPageId(ctx, ref));
+  return enc(
+    ref
       .toLowerCase()
       .replace(/^https?:\/\//, "")
       .replace(/[./].*$/, ""),
   );
+}
+
+/** Reads `--pin 0.5,120`: the share of the page width and the pixels from the top. */
+function pinOf(ctx: Ctx): { x: number; y: number } | undefined {
+  const pin = ctx.str("pin");
+  if (pin === undefined) return undefined;
+  const [, x, y] = /^(0(?:\.\d+)?|1(?:\.0+)?),(\d+)$/u.exec(pin) ?? [];
+  if (x !== undefined && y !== undefined) return { x: Number(x), y: Number(y) };
+  throw new UsageError(
+    `--pin must be <x,y> (got "${pin}")`,
+    "x is the share of the page width from 0 to 1, y is whole pixels from the top: --pin 0.5,120",
+  );
+}
 
 export const commentsCommands: Command[] = [
   {
@@ -24,6 +42,7 @@ export const commentsCommands: Command[] = [
     ops: ["listComments"],
     args: [siteArg],
     flags: [
+      pageWorkspace,
       {
         name: "status",
         type: "string",
@@ -34,9 +53,10 @@ export const commentsCommands: Command[] = [
     examples: [
       "agenticpages comments list q3-review",
       "agenticpages comments list q3-review --status open --json",
+      'agenticpages comments list "Q3 review" --workspace ws_a1b2c3d4e5f6g7h8',
     ],
     async run(ctx) {
-      const res = await ctx.api.request("GET", `/api/sites/${pageRef(ctx)}/comments`, {
+      const res = await ctx.api.request("GET", `/api/sites/${await pageRef(ctx)}/comments`, {
         check: discussionReplies.commentsList,
         query: { status: ctx.str("status") },
       });
@@ -63,6 +83,7 @@ export const commentsCommands: Command[] = [
       },
     ],
     flags: [
+      pageWorkspace,
       {
         name: "reply-to",
         type: "string",
@@ -76,6 +97,12 @@ export const commentsCommands: Command[] = [
         description: "The part of the page it is about, e.g. /pricing.",
       },
       {
+        name: "pin",
+        type: "string",
+        value: "<x,y>",
+        description: "The place on the page: share of its width (0 to 1) and pixels from the top.",
+      },
+      {
         name: "internal",
         type: "boolean",
         description: "Only people who can edit the page see it.",
@@ -86,12 +113,13 @@ export const commentsCommands: Command[] = [
       'agenticpages comments add q3-review "Done" --reply-to cm_a1b2c3d4e5f6g7h8',
     ],
     async run(ctx) {
-      const res = await ctx.api.request("POST", `/api/sites/${pageRef(ctx)}/comments`, {
+      const res = await ctx.api.request("POST", `/api/sites/${await pageRef(ctx)}/comments`, {
         check: discussionReplies.threadDetail,
         json: {
           body: ctx.arg("text"),
           parentId: ctx.str("reply-to"),
           path: ctx.str("path"),
+          pin: pinOf(ctx),
           internal: ctx.bool("internal"),
         },
       });
@@ -152,49 +180,5 @@ export const commentsCommands: Command[] = [
       ctx.out.data(res, () => "Deleted.");
     },
   },
-  {
-    path: "comments inbox",
-    summary: "Comments across your pages, grouped by page.",
-    ops: ["listWorkspaceComments"],
-    args: [],
-    flags: [
-      wsFlag,
-      {
-        name: "filter",
-        type: "string",
-        value: "<filter>",
-        description: "open (default), internal, resolved or all.",
-      },
-      { name: "mine", type: "boolean", description: "Only pages you own." },
-      {
-        name: "site",
-        type: "string",
-        value: "<site>",
-        description: "Only this page (id, address or name), also when it is archived.",
-      },
-    ],
-    examples: [
-      "agenticpages comments inbox",
-      "agenticpages comments inbox --filter all --mine",
-      "agenticpages comments inbox --site q3-review",
-    ],
-    async run(ctx) {
-      const ref = ctx.str("site");
-      const site = ref === undefined ? undefined : await resolveSite(ctx.api, ref);
-      const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/comments`, {
-        check: discussionReplies.commentsInbox,
-        query: { filter: ctx.str("filter"), mine: ctx.bool("mine") ? "true" : undefined, site },
-      });
-      ctx.out.data(res, () =>
-        res.groups.length > 0
-          ? res.groups
-              .map(
-                (group) =>
-                  `${ctx.out.style.bold(group.page.name)} ${ctx.out.style.dim(`${group.open} open of ${group.total}  ${group.page.viewerUrl}`)}\n${threadsText(group.threads, ctx).replaceAll(/^/gm, "  ")}`,
-              )
-              .join("\n\n")
-          : none(ctx, "No comments here."),
-      );
-    },
-  },
+  commentsInbox,
 ];
