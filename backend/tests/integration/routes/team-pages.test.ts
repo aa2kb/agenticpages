@@ -35,7 +35,7 @@ async function checkMetrics({
     { id: shared.id, guestCount: 0 },
   ]);
   expect((await metric(mia.key, "owners")).field("items")).toMatchObject([
-    { id: shared.id, owner: { email: "owner@acme.com" } },
+    { id: shared.id, owner: { email: "o•••@a•••.com" } },
   ]);
   for (const name of ["visits", "comments", "clicks", "clicked-views", "daily"]) {
     expect((await metric(mia.key, name)).field("items")).toEqual([]);

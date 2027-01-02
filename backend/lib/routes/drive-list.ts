@@ -17,10 +17,12 @@ import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { folderAccess } from "./folder-access";
 import { folderFlags } from "./folder-flags";
+import { folderReader } from "./folder-reader";
 import { person } from "./person";
+import type { Account } from "./person";
 
 type Drive = z.infer<typeof listDrivesResponse200>["drives"][number];
-type DriveRow = { drive: Folder; grant: string | null; owner: Parameters<typeof person>[0] | null };
+type DriveRow = { drive: Folder; grant: string | null; owner: Account | null };
 function grantRole(grant: string | null): PageRole {
   if (grant === "editor") return "edit";
   return grant === "viewer" ? "view" : "none";
@@ -31,7 +33,9 @@ function driveName(folderRow: Folder, owner: DriveRow["owner"], userId: string):
   const label = email === undefined || email.length === 0 ? folderRow.ownerId : email;
   return `${label} · ${folderRow.name}`;
 }
-function driveItems(rows: DriveRow[], userId: string, ws: WsAccess): Drive[] {
+function driveItems(rows: DriveRow[], user: User, ws: WsAccess): Drive[] {
+  const userId = user.id;
+  const caller = { who: user, wsRole: ws.role };
   return rows
     .flatMap(({ drive: folderRow, grant, owner }) => {
       const role = folderAccess(folderRow, { userId, admin: ws.admin }, grantRole(grant));
@@ -40,7 +44,9 @@ function driveItems(rows: DriveRow[], userId: string, ws: WsAccess): Drive[] {
       // The list label identifies the owner even on older clients. The stored name stays fixed.
 
       const name = driveName(folderRow, owner, userId);
-      const ownerView = role === "none" ? undefined : person(owner ?? undefined, folderRow.ownerId);
+      const reader = folderReader(caller, role);
+      const ownerView =
+        role === "none" ? undefined : person(reader, owner ?? undefined, folderRow.ownerId);
       const members = ownerView ? [ownerView] : [];
       return [
         {
@@ -62,15 +68,19 @@ function driveItems(rows: DriveRow[], userId: string, ws: WsAccess): Drive[] {
         left.id.localeCompare(right.id),
     );
 }
-async function includeMembers(db: Db, ws: WsAccess, items: Drive[]): Promise<void> {
+async function includeMembers(
+  db: Db,
+  { ws, user }: { ws: WsAccess; user: User },
+  items: Drive[],
+): Promise<void> {
+  const caller = { who: user, wsRole: ws.role };
   // One bounded lookup for this page. Never expose people on a drive a member has not joined.
   const shared = new Map(
     items.filter((d) => !d.personal && d.role !== "none").map((d) => [d.id, d]),
   );
   if (shared.size > 0) {
     const ids = JSON.stringify([...shared.keys()]);
-    type Member = Pick<User, "id" | "email" | "firstName" | "lastName" | "profileImageUrl">;
-    const people = await selectRows<Member & { driveId: string; total: number }>(
+    const people = await selectRows<Account & { driveId: string; total: number }>(
       db,
       sql`
         WITH ranked AS (
@@ -89,7 +99,7 @@ async function includeMembers(db: Db, ws: WsAccess, items: Drive[]): Promise<voi
     for (const member of people) {
       const drive = requireRow(shared.get(member.driveId));
       drive.memberCount = 1 + member.total;
-      drive.members.push(person(member, member.id));
+      drive.members.push(person(folderReader(caller, drive.role), member, member.id));
     }
   }
 }
@@ -97,7 +107,8 @@ function registerDriveList(api: OpenAPIHono<AppEnv>): void {
   api.openapi(listDrives, async (c) => {
     const ws = await resolveWorkspace(c, c.req.valid("param").ws);
     const db = c.get("db");
-    const userId = c.get("user").id;
+    const user = c.get("user");
+    const userId = user.id;
     // Drives have no parent, so one direct grant lookup covers all inherited roles.
     const rows = await db
       .select({
@@ -124,9 +135,9 @@ function registerDriveList(api: OpenAPIHono<AppEnv>): void {
           ws.admin ? undefined : or(eq(folders.personal, false), eq(folders.ownerId, userId)),
         ),
       );
-    const drives = driveItems(rows, userId, ws);
+    const drives = driveItems(rows, user, ws);
     const { items, page } = pageOf(drives, c.req.valid("query"));
-    await includeMembers(db, ws, items);
+    await includeMembers(db, { ws, user }, items);
     return c.json({ drives: items, page }, 200);
   });
 }

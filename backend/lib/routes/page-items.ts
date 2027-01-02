@@ -81,7 +81,7 @@ async function pageBatch(
       inheritedFrom: inherited.get(pageSite.folderId ?? ""),
     }),
     folderName: pageSite.folderId ? (folderName.get(pageSite.folderId) ?? null) : null,
-    owner: person(owners.get(pageSite.ownerId), pageSite.ownerId),
+    owner: person({ who: user, role }, owners.get(pageSite.ownerId), pageSite.ownerId),
     guestCount: guests.get(pageSite.id) ?? 0,
     commentCount: counts(pageSite.id).comments,
     openComments: counts(pageSite.id).openThreads,

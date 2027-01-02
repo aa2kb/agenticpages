@@ -3,12 +3,14 @@ import { and, eq, isNull } from "drizzle-orm";
 import { folderMembers, users } from "../../db/schema";
 import type { Db } from "../helpers/db";
 import { displayName } from "../services/workspaces";
+import { emailFor } from "./email-for";
+import type { Reader } from "./email-for";
 
-/** List active folder members with their display profiles. */
-
+/** List active folder members with their display profiles, as the reader may see them. */
 export async function folderMemberRows(
   db: Db,
   folderId: string,
+  reader: Reader,
 ): Promise<
   {
     id: string;
@@ -28,7 +30,7 @@ export async function folderMemberRows(
   return rows.map(({ m: membership, u: account }) => ({
     id: membership.id,
     userId: account.id,
-    email: account.email,
+    email: emailFor(reader, account.email),
     name: displayName(account),
     imageUrl: account.profileImageUrl,
     role: membership.role,

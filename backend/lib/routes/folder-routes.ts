@@ -20,6 +20,7 @@ import { accessFor } from "./access-for";
 import { breadcrumbs } from "./breadcrumbs";
 import { folderItems } from "./folder-items";
 import { folderMemberRows } from "./folder-member-rows";
+import { folderReader } from "./folder-reader";
 import { loadFolder } from "./load-folder";
 
 const MAX_FOLDERS = 2000;
@@ -95,14 +96,15 @@ function registerCreateFolder(api: OpenAPIHono<AppEnv>): void {
 
 function registerGetFolder(api: OpenAPIHono<AppEnv>): void {
   api.openapi(getFolder, async (c) => {
-    const { folder, ctx } = await loadFolder(c, c.req.valid("param").id, "view");
+    const { folder, ctx, role } = await loadFolder(c, c.req.valid("param").id, "view");
+    const reader = folderReader({ who: c.get("user"), wsRole: ctx.wsRole }, role);
     const db = c.get("db");
     const parentId = openFolderId(ctx, folder.parentId);
     const parents = parentId ? await db.select().from(folders).where(eq(folders.id, parentId)) : [];
     return c.json(
       {
         folder: await firstFolder(c, ctx, folder),
-        members: await folderMemberRows(db, folder.id),
+        members: await folderMemberRows(db, folder.id, reader),
         breadcrumb: breadcrumbs(folder, parents),
       },
       200,

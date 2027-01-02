@@ -15,6 +15,7 @@ import { requireRow } from "../helpers/require-row";
 import { visibleMember, logActivity } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { folderMemberRows } from "./folder-member-rows";
+import { folderReader } from "./folder-reader";
 import { loadFolder } from "./load-folder";
 
 function requireShareable(folderRow: Folder): void {
@@ -56,7 +57,7 @@ async function eligibleUser(db: Db, folder: Folder, email: string): Promise<stri
 }
 function registerAddFolderMember(api: OpenAPIHono<AppEnv>): void {
   api.openapi(addFolderMember, async (c) => {
-    const { folder } = await loadFolder(c, c.req.valid("param").id, "edit");
+    const { folder, ctx, role: own } = await loadFolder(c, c.req.valid("param").id, "edit");
     requireShareable(folder);
     const { email, role } = c.req.valid("json");
     const db = c.get("db");
@@ -79,7 +80,8 @@ function registerAddFolderMember(api: OpenAPIHono<AppEnv>): void {
       targetId: folder.id,
       targetName: folder.name,
     });
-    const members = await folderMemberRows(db, folder.id);
+    const reader = folderReader({ who: c.get("user"), wsRole: ctx.wsRole }, own);
+    const members = await folderMemberRows(db, folder.id, reader);
     return c.json({ member: requireRow(members.find((x) => x.id === row.id)) }, 201);
   });
 }
@@ -87,7 +89,7 @@ function registerAddFolderMember(api: OpenAPIHono<AppEnv>): void {
 function registerUpdateFolderMember(api: OpenAPIHono<AppEnv>): void {
   api.openapi(updateFolderMember, async (c) => {
     const { id, memberId } = c.req.valid("param");
-    const { folder } = await loadFolder(c, id, "edit");
+    const { folder, ctx, role } = await loadFolder(c, id, "edit");
     const db = c.get("db");
     requireShareable(folder);
     const updated = await db
@@ -96,7 +98,8 @@ function registerUpdateFolderMember(api: OpenAPIHono<AppEnv>): void {
       .where(and(eq(folderMembers.id, memberId), eq(folderMembers.folderId, folder.id)))
       .returning();
     if (updated.length === 0) throw notFound("No such member");
-    const members = await folderMemberRows(db, folder.id);
+    const reader = folderReader({ who: c.get("user"), wsRole: ctx.wsRole }, role);
+    const members = await folderMemberRows(db, folder.id, reader);
     return c.json(
       {
         member: requireRow(members.find((x) => x.id === memberId)),

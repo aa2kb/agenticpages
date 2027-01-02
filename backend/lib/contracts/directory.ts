@@ -6,10 +6,16 @@ import { AccessLevelSchema, PageKindSchema } from "../services/siteviews";
 
 const Role = z.enum(["view", "comment", "edit", "manage"]);
 
+/** An address that only some people get in full. */
+const personalEmail = z.string().openapi({
+  description:
+    "In full for its owner and for people who can edit the page, folder or drive. Others get a shortened address (`a•••@c•••.com`).",
+});
+
 export const Person = z
   .object({
     id: z.string(),
-    email: z.string(),
+    email: personalEmail,
     name: z.string().nullable(),
     imageUrl: z.string().nullable(),
   })
@@ -101,7 +107,7 @@ export const FolderMemberSchema = z
   .object({
     id: z.string(),
     userId: z.string(),
-    email: z.string(),
+    email: personalEmail,
     name: z.string().nullable(),
     imageUrl: z.string().nullable(),
     role: z.enum(["editor", "viewer"]),

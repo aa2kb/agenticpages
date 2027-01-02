@@ -2,13 +2,14 @@ import type { OpenAPIHono } from "@hono/zod-openapi";
 import { and, eq, sql } from "drizzle-orm";
 
 import { sites, users } from "../../db/schema";
-import type { Site } from "../../db/schema";
+import type { Site, User } from "../../db/schema";
 import type { Person } from "../contracts/directory";
 import { getPageMetric } from "../contracts/page-list";
 import type { Db } from "../helpers/db";
 import type { z } from "../helpers/openapi";
 import { pageCounts } from "../services/page-metrics";
 import { atLeast, roleFor } from "../services/permissions";
+import type { PageRole } from "../services/permissions";
 import { resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { activitySource } from "./activity-source";
@@ -19,7 +20,8 @@ import { values } from "./values";
 
 async function pageOwners(
   db: Db,
-  allowed: { site: Pick<Site, "id" | "ownerId"> }[],
+  who: User,
+  allowed: { site: Pick<Site, "id" | "ownerId">; role: PageRole }[],
 ): Promise<{ id: string; owner: z.infer<typeof Person> }[]> {
   const people = await db
     .select({
@@ -32,9 +34,9 @@ async function pageOwners(
     .from(users)
     .where(sql`${users.id} in ${values(allowed.map((r) => r.site.ownerId))}`);
   const owners = new Map(people.map((u) => [u.id, u]));
-  const items = allowed.map(({ site }) => ({
+  const items = allowed.map(({ site, role }) => ({
     id: site.id,
-    owner: person(owners.get(site.ownerId), site.ownerId),
+    owner: person({ who, role }, owners.get(site.ownerId), site.ownerId),
   }));
 
   return items;
@@ -66,7 +68,7 @@ export function registerPageMetric(api: OpenAPIHono<AppEnv>): void {
     const editors = allowed.filter((r) => atLeast(r.role, "edit")).map((r) => r.site.id);
     if (metric === "owners") {
       if (allowed.length === 0) return c.json({ source, items: [] }, 200);
-      const items = await pageOwners(db, allowed);
+      const items = await pageOwners(db, c.get("user"), allowed);
       return c.json({ source, items }, 200);
     }
     const ids =

@@ -99,7 +99,7 @@ Everyone finds, opens and counts only the comments they can see:
 
 With `own`, a private answer to one reader stays between that reader and the team. A hidden comment answers as if it does not exist. Set the visibility for the workspace with `agenticpages workspaces update --comment-visibility own`, or for one page with `agenticpages sites access my-site --comment-visibility own`.
 
-Only people who can edit the page see the full email of everyone who commented. Other readers see the name and a shortened address, such as `a•••@c•••.com`.
+Only people who can edit a page see the full email of its owner and of everyone who commented. Other readers see the name and a shortened address, such as `a•••@c•••.com`. Lists of pages, folders and drives follow the same rule, in the API, the command line and the agent tools. You always see your own address in full, and workspace admins see the full address of every member.
 
 Each thread keeps the page version that was live when it was written, so you can see whether the page changed since. `agenticpages comments list my-site` shows it as `v3`. Comments from before this was kept show no version.
 
