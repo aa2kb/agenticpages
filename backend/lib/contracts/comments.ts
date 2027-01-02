@@ -49,9 +49,17 @@ export const ThreadSchema = z
   })
   .openapi("CommentThread");
 
-const siteParam = z.object({ id: idParam("id", "st_a1b2c3d4e5f6g7h8") });
+const siteParam = z.object({
+  id: idParam("id", "st_a1b2c3d4e5f6g7h8").openapi({
+    description: "The page's id, or its address label such as `q3-review`.",
+  }),
+});
 
-const cmParam = z.object({ id: idParam("id", "cm_a1b2c3d4e5f6g7h8") });
+const cmParam = z.object({
+  id: idParam("id", "cm_a1b2c3d4e5f6g7h8").openapi({
+    description: "The id of the thread or reply.",
+  }),
+});
 
 const Status = z.enum(["open", "resolved", "all"]);
 const listCommentsResponse200 = z.object({
@@ -67,24 +75,51 @@ export const listComments = defineOp({
   operationId: "listComments",
   summary: "List a page's comments",
   description:
-    "Threads with their replies, newest first. Readers signed in with their email can use it in the page viewer.",
+    "Threads with their replies, newest first, for anyone who can open the page. You get only the comments that you can see: people who can edit the page see all, " +
+    "others never see internal notes, and with visibility `own` they see their own threads and the team's. `hidden` counts the rest. " +
+    "Readers signed in with their email can use it in the page viewer.",
   tags: ["Comments"],
   access: "public",
   cli: "comments list",
   cliExample: "agenticpages comments list q3-review --status open",
-  request: { params: siteParam, query: z.object({ status: Status.optional() }) },
+  request: {
+    params: siteParam,
+    query: z.object({
+      status: Status.optional().openapi({ description: "Which threads. Default all." }),
+    }),
+  },
   responses: {
     200: jsonResponse(listCommentsResponse200),
   },
 });
 const addCommentBody = z.object({
   body: z.string().trim().min(1).max(ROOT_MAX),
-  parentId: z.string().max(64).optional(),
-  path: z.string().max(1024).optional(),
+  parentId: z
+    .string()
+    .max(64)
+    .optional()
+    .openapi({ description: "Id of the thread to reply to (`cm_...`)." }),
+  path: z
+    .string()
+    .max(1024)
+    .optional()
+    .openapi({ description: "The part of the page that it is about, such as `/pricing`." }),
   pin: z
-    .object({ x: z.number().min(0).max(1), y: z.number().int().min(0).max(MAX_PIN_OFFSET) })
-    .optional(),
-  internal: z.boolean().optional(),
+    .object({
+      x: z.number().min(0).max(1).openapi({ description: "Share of the page width, 0 to 1." }),
+      y: z
+        .number()
+        .int()
+        .min(0)
+        .max(MAX_PIN_OFFSET)
+        .openapi({ description: "Pixels from the top." }),
+    })
+    .optional()
+    .openapi({ description: "The place on the page." }),
+  internal: z
+    .boolean()
+    .optional()
+    .openapi({ description: "Only people who can edit the page see it. Needs the edit role." }),
 });
 const addCommentResponse201 = z.object({ thread: ThreadSchema });
 
@@ -93,7 +128,7 @@ export const addComment = defineOp({
   path: "/api/sites/{id}/comments",
   operationId: "addComment",
   summary: "Comment on a page",
-  description: `A new thread (up to ${ROOT_MAX} characters), or a reply with \`parentId\` (up to ${REPLY_MAX}). \`pin\` places it on the page; \`internal\` keeps it to the people who can edit the page, with its replies.`,
+  description: `A new thread (up to ${ROOT_MAX} characters), or a reply with \`parentId\` (up to ${REPLY_MAX}). \`pin\` places it on the page; \`internal\` keeps it to the people who can edit the page, with its replies. You need the comment role on the page.`,
   tags: ["Comments"],
   access: "public",
   cli: "comments add",
@@ -105,7 +140,10 @@ export const addComment = defineOp({
   responses: { 201: jsonResponse(addCommentResponse201, "Created") },
 });
 const updateCommentBody = z.object({
-  resolved: z.boolean().optional(),
+  resolved: z
+    .boolean()
+    .optional()
+    .openapi({ description: "true resolves the thread, false reopens it." }),
   body: z.string().trim().min(1).max(ROOT_MAX).optional(),
 });
 const updateCommentResponse200 = z.object({ thread: ThreadSchema });
@@ -134,7 +172,9 @@ export const deleteComment = defineOp({
   path: "/api/comments/{id}",
   operationId: "deleteComment",
   summary: "Delete a comment",
-  description: "Its author or the page's managers. Deleting a thread removes its replies.",
+  description:
+    "For its author and the page's managers. Deleting a thread removes its replies. This can't be undone. " +
+    "A comment you can't see answers 404, like a missing one.",
   tags: ["Comments"],
   access: "public",
   cli: "comments delete",

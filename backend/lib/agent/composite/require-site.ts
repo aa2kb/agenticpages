@@ -9,19 +9,22 @@ type FoundSite = { readonly id: string; readonly path: string; readonly site: Si
 
 const NOT_FOUND = 404;
 
-/** Finds the site of a tool call, and stops the tool when there is none. */
-export async function requireSite(call: ApiCall, reference: unknown): Promise<FoundSite> {
+/** Finds the site that the arguments `site` and `workspace` name, and stops the tool when there is none. */
+export async function requireSite(
+  call: ApiCall,
+  { site: reference, workspace }: Record<string, unknown>,
+): Promise<FoundSite> {
   if (typeof reference !== "string" || reference.trim() === "") {
     return stopTool(
       "invalid_request",
       "`site` is required: a site id (st_...), its address label or its name",
     );
   }
-  const site = await findSite(call, reference);
+  const site = await findSite(call, { reference, workspace });
   if (typeof site?.id !== "string" || site.id === "") {
     return stopTool(
       "not_found",
-      `No site "${reference}" found for this key. Use list_sites to see your sites`,
+      `No site "${reference}" found for this key. Use list_sites to see your sites, and \`workspace\` for another workspace`,
       NOT_FOUND,
     );
   }

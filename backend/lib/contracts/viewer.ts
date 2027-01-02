@@ -89,7 +89,10 @@ export const viewPage = defineOp({
         .max(1024)
         .optional()
         .openapi({ description: "Path inside the page, such as `/pricing`." }),
-      track: z.enum(["true", "false"]).optional(),
+      track: z
+        .enum(["true", "false"])
+        .optional()
+        .openapi({ description: "`false` does not count this view. Default true." }),
     }),
     headers: z.object({
       "x-ap-viewer-proof": z

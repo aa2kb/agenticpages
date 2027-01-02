@@ -7,12 +7,15 @@ import { inheritedFromField } from "./inherited-from";
 import { versionView } from "./version-view";
 import { viewerUrl } from "./viewer-url";
 
+/** What each access level means, for the API reference and the agent tools. */
+export const ACCESS_LEVEL_TEXT =
+  "public: anyone with the link. gated: anyone who verifies an email with a code. private: invited people, folder members, the owner and workspace administrators. " +
+  "Administrators have read-only access to other Personal Drives. workspace: every workspace member. " +
+  "domain: everyone with a verified email at the workspace's domain.";
+
 export const AccessLevelSchema = z
   .enum(["public", "gated", "private", "workspace", "domain"])
-  .openapi("AccessLevel", {
-    description:
-      "public: anyone with the link. gated: anyone who verifies an email. private: invited people, folder members, the owner and workspace administrators. Administrators have read-only access to other Personal Drives. workspace: every workspace member. domain: everyone with a verified email at the workspace's domain.",
-  });
+  .openapi("AccessLevel", { description: ACCESS_LEVEL_TEXT });
 export const PageKindSchema = z
   .enum(["page", "presentation", "website", "app"])
   .openapi("PageKind", { description: "page: a single HTML page. app: a mini app." });

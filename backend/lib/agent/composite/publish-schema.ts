@@ -1,14 +1,26 @@
+import { AccessLevelSchema } from "../../services/siteviews";
 import { PUBLISH_MAX_FILES } from "./read-publish-files";
-import { SITE_PROPERTY } from "./site-property";
 
 /** The arguments of `publish_site`. */
 export const PUBLISH_SCHEMA = {
   type: "object",
   properties: {
     site: {
-      ...SITE_PROPERTY,
+      type: "string",
       description:
         "Site id (st_...), address label or name. A name that does not exist yet is created (see `create`).",
+    },
+    workspace: {
+      type: "string",
+      description:
+        "Id of the workspace of the site, new or existing (see list_workspaces). Default: your current workspace.",
+    },
+    accessLevel: {
+      type: "string",
+      enum: AccessLevelSchema.options,
+      description:
+        "Who can open a new site. Default private. A level that the workspace has turned off is refused before anything is stored. " +
+        "For a site that exists it must be the level that it has; change it with set_site_access.",
     },
     files: {
       type: "array",

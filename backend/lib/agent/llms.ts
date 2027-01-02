@@ -8,7 +8,9 @@ export function buildLlmsTxt(urls: Urls = DEFAULT_URLS): string {
 
 > Open-source agentic hosting on Cloudflare. AI agents and people publish static sites with one CLI command, a REST API or an MCP server. Every site gets its own address (\`https://<name>.${baseDomain}\`), numbered versions with instant rollback, optional access control and custom domains.
 
-Sites are static files (HTML, CSS, JS, images, PDF, PowerPoint). The API, CLI and console do the same things: every API operation has a matching \`agenticpages\` CLI command.
+Sites are static files (HTML, CSS, JS, images, PDF, PowerPoint). The API, CLI and console do the same things. An API operation without a matching \`agenticpages\` CLI command says why in the [full summary](${publicUrl}/llms-full.txt).
+
+Access levels: \`private\` (default: the owner, invited people, folder members and workspace admins), \`workspace\` (every member), \`domain\` (verified emails at the workspace's domain), \`gated\` (anyone who proves an email with a code) and \`public\` (anyone with the link). Ask the user before you choose a wider one.
 
 ## Get an API key
 
@@ -47,6 +49,7 @@ function agentResources({ publicUrl, appUrl }: Urls): string {
 - MCP endpoint (Streamable HTTP, stateless): ${publicUrl}/mcp
 - Send \`Authorization: Bearer ap_...\`. \`initialize\` and \`tools/list\` work without a key; \`tools/call\` needs one.
 - The \`publish_site\` tool takes a site name and a list of files (\`path\`, \`content\`, \`encoding\` utf8 or base64), creates the version and activates it.
+- The tools run the same operations as the CLI, with the same permissions: sites, versions, access, comments, folders, shares, domains and visitors. \`list_comments\`, \`add_comment\`, \`update_comment\` and \`delete_comment\` work with feedback; \`view_page\` tells whether you can open a page. A few operations need a browser, a file upload or a secret and have no tool.
 
 ## API conventions
 

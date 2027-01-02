@@ -12,6 +12,7 @@ export const availableOp = defineOp({
   path: "/api/sites/available-domains",
   operationId: "listAvailableDomains",
   summary: "Domains a site name can live under",
+  description: "The platform domains of this server. Anyone can read them.",
   tags: ["Domains"],
   access: "public",
   cli: "domains available",

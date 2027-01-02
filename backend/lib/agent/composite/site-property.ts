@@ -1,6 +1,13 @@
-/** The `site` argument that most tools take. */
-export const SITE_PROPERTY = {
-  type: "string",
-  description:
-    "The site: its id (st_...), its public ID (the first path segment on the workspace host) or its name.",
-};
+/** The arguments with which a tool finds a site. */
+export const SITE_PROPERTIES = {
+  site: {
+    type: "string",
+    description:
+      "The site: its id (st_...), its address label or its name. A label or a name is looked up in your own sites.",
+  },
+  workspace: {
+    type: "string",
+    description:
+      "Id of the workspace to look up the label or name in (see list_workspaces). Default: your current workspace.",
+  },
+} as const;

@@ -14,7 +14,11 @@ function describeServer(asked: unknown, appUrl: string): unknown {
     protocolVersion: supported ? asked : MCP_PROTOCOLS[0],
     capabilities: { tools: { listChanged: false } },
     serverInfo: SERVER_INFO,
-    instructions: `Publish and manage static websites on AgenticPages. Use publish_site to put a folder of files online at https://<workspace>.agenticpages.dev/<name>. A key is needed for tool calls: ${appUrl}/keys.`,
+    instructions:
+      "Publish and manage static websites on AgenticPages. Use publish_site to put a folder of files online at https://<workspace>.agenticpages.dev/<name>. " +
+      "New sites are private: ask the user before you open one to more people with set_site_access. " +
+      "Use list_comments, add_comment and update_comment to work with feedback on a page, and view_page to check what you can open. " +
+      `A key is needed for tool calls: ${appUrl}/keys.`,
   };
 }
 

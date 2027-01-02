@@ -3,7 +3,7 @@ import { findOlderVersion } from "./find-older-version";
 import { listRecords } from "./list-records";
 import { requestData } from "./request-data";
 import { requireSite } from "./require-site";
-import { SITE_PROPERTY } from "./site-property";
+import { SITE_PROPERTIES } from "./site-property";
 import { stopTool } from "./stop-tool";
 
 const CONFLICT = 409;
@@ -16,14 +16,14 @@ export const rollbackSite: Tool = {
   inputSchema: {
     type: "object",
     properties: {
-      site: SITE_PROPERTY,
+      ...SITE_PROPERTIES,
       version: { type: "integer", minimum: 0, description: "The version number to make live." },
     },
     required: ["site"],
   },
   annotations: { title: "Roll back a site", destructiveHint: false, idempotentHint: true },
   async run(args, call) {
-    const { path, site } = await requireSite(call, args.site);
+    const { path, site } = await requireSite(call, args);
     let version = typeof args.version === "number" ? args.version : undefined;
     if (version === undefined) {
       const data = await requestData(call, { method: "GET", path: `${path}/versions` });

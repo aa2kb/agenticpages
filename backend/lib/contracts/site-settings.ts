@@ -12,6 +12,7 @@ export const reserved = defineOp({
   path: "/api/sites/reserved-subdomains",
   operationId: "listReservedSubdomains",
   summary: "Reserved workspace and site names",
+  description: "Names that no site or workspace can take. Anyone can read them.",
   tags: ["Sites"],
   access: "public",
   cli: "domains reserved",

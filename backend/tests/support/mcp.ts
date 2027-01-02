@@ -1,4 +1,4 @@
-import { toolOutput } from "../agent/tool-output";
+import { toolOutput, toolText } from "../agent/tool-output";
 import type { TestResponse, makeHarness } from "./harness";
 
 const APP = "app.agenticpages.test";
@@ -27,4 +27,15 @@ export async function mcp(
 export function withoutRequestId(input: unknown): Record<string, unknown> {
   const body = toolOutput.failure.parse(input);
   return { ...body, error: { ...body.error, requestId: undefined } };
+}
+
+/** Call one tool, and give its data and whether it is an error. */
+export async function callTool(
+  harness: ReturnType<typeof makeHarness>,
+  tool: { name: string; args: object },
+  key: string,
+): Promise<{ data: unknown; isError: boolean }> {
+  const params = { name: tool.name, arguments: tool.args };
+  const answer = await mcp(harness, rpc("tools/call", params), key);
+  return { data: toolText(answer), isError: answer.body("rpc").result.isError };
 }

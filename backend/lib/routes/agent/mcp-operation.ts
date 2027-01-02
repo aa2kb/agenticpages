@@ -10,7 +10,9 @@ export const mcpPost = defineOp({
   summary: "MCP server (Streamable HTTP, stateless)",
   description:
     "A Model Context Protocol server. Send JSON-RPC 2.0 messages (`initialize`, `ping`, `tools/list`, `tools/call`) as a POST with a JSON body, and an API key as `Authorization: Bearer ap_...`. " +
-    "`tools/list` works without a key. Each tool is one API operation (same permissions and errors), plus `publish_site`, `list_sites`, `get_site`, `rollback_site`, `set_site_access` and `add_domain`. " +
+    "`tools/list` works without a key. The tools run the operations of this API that have a CLI command, with the same permissions and errors. " +
+    "A few operations are not tools, because they need a browser, a file upload or a secret that a person must keep. " +
+    "`publish_site`, `get_site`, `rollback_site`, `set_site_access` and `add_domain` find a site by its name and do several steps in one call. " +
     "The answer is a JSON-RPC response; notifications get `202`. A key that is not valid gets `401` with `WWW-Authenticate: Bearer`.",
   tags: [SKILL_TAG],
   access: "public",

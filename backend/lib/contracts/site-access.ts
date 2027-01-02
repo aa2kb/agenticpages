@@ -4,14 +4,17 @@ import { AccessLevel, siteId } from "./site-list";
 
 const setAccessBody = z.object({
   accessLevel: AccessLevel.optional(),
-  commentsEnabled: z.boolean().optional(),
+  commentsEnabled: z
+    .boolean()
+    .optional()
+    .openapi({ description: "Comments on or off for this page." }),
   audienceRole: z
     .enum(["view", "comment"])
     .optional()
     .openapi({ description: "What the audience may do. Default: unchanged." }),
   commentVisibility: z.enum(["all", "own"]).nullable().optional().openapi({
     description:
-      "Override the workspace's comment visibility for this page (`null`: follow the workspace).",
+      "`all`: readers see every comment except internal notes. `own`: readers see their own comments and the team's. `null`: follow the workspace.",
   }),
 });
 const setAccessResponse200 = z.object({ site: SiteSchema });
@@ -21,7 +24,9 @@ export const setAccess = defineOp({
   path: "/api/sites/{id}/access",
   operationId: "setSiteAccess",
   summary: "Set who can view the site",
-  description: "Changing the level signs every current viewer out of the site.",
+  description:
+    "For people who can manage the site. Send only what should change. Changing the level signs every current viewer out of the site. " +
+    "With client access off in the workspace, `public` and `gated` answer 403. `domain` needs a verified domain with domain sharing on, or answers 400 `domain_sharing_off`.",
   tags: ["Sites"],
   access: "user",
   cli: "sites access",

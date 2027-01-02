@@ -29,11 +29,11 @@ it("a permission failure through MCP is the REST failure", async () => {
   const restAll = await harness.get("/api/sites?all=true", { key: other.key });
   const mcpAll = await mcp(
     harness,
-    rpc("tools/call", { name: "list_sites", arguments: {} }),
+    rpc("tools/call", { name: "list_sites", arguments: { all: true } }),
     other.key,
   );
   expect(restAll.status).toBe(403);
-  expect(mcpAll.body("rpc").result.isError).toBe(false); // list_sites never asks for `all`
+  expect(mcpAll.body("rpc").result.isError).toBe(true);
 
   // Validation errors are the REST ones, too.
   const badRest = await harness.post("/api/sites", {

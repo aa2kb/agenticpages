@@ -2,6 +2,7 @@ import { toText } from "../helpers/to-text";
 import type { OpenApiDocument, OpenApiOperation } from "../openapi/open-api-types";
 import { readToolInput } from "./read-tool-input";
 import type { ToolInput } from "./read-tool-input";
+import { toolName } from "./tool-name";
 import type { ApiRequest, Tool } from "./tool-types";
 
 /** An operation with the place where it is in the document. */
@@ -12,12 +13,6 @@ type PlacedOperation = {
   readonly path: string;
 };
 type ToolArguments = Record<string, unknown>;
-
-const toSnakeCase = (id: string): string =>
-  id
-    .replaceAll(/([a-z0-9])([A-Z])/gu, "$1_$2")
-    .replaceAll(/[^a-zA-Z0-9]+/gu, "_")
-    .toLowerCase();
 
 function pickArguments(args: ToolArguments, names: readonly string[]): ToolArguments {
   return Object.fromEntries(
@@ -52,7 +47,7 @@ export function buildOperationTool(doc: OpenApiDocument, placed: PlacedOperation
   const input = readToolInput(doc, operation);
   const sentences = [summary, description, command && `CLI: agenticpages ${command}`];
   return {
-    name: toSnakeCase(id),
+    name: toolName(id),
     description: sentences.filter((text) => text !== undefined && text !== "").join(". "),
     inputSchema: {
       type: "object",
