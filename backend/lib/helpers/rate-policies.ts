@@ -37,4 +37,9 @@ export const limits = {
   sender: { limit: 100, windowMs: 3_600_000 },
   recipient: { limit: 5, windowMs: 3_600_000 },
   inviteOpen: { limit: 60, windowMs: TEN_MINUTES_MS },
+  inviteCode: {
+    limit: 10,
+    windowMs: 86_400_000,
+    message: "Too many codes for this invitation. Ask the sender for a new link",
+  },
 } as const satisfies Readonly<Record<string, RatePolicy>>;

@@ -2,9 +2,9 @@ import { expect } from "vitest";
 
 import type { TestResponse, Harness } from "./harness";
 import { makeHarness } from "./harness";
+import { invitationToken, redeemWithCode } from "./invitation-mail";
 import type { Fields } from "./read-response";
 
-const path = "/api/reader/invite";
 const app = { origin: "https://app.agenticpages.test", "x-ap-csrf": "1" };
 const email = "guest@example.org";
 /** Build isolated test data and scoped requests for invitations. */
@@ -33,9 +33,8 @@ export async function createInvitationsFixture(accessLevel = "private"): Promise
   const base = `/api/sites/${site.id}`;
   const submitRequest = (emails = [email], role = "comment"): Promise<TestResponse> =>
     harness.post(`${base}/shares/send`, { key, json: { emails, role } });
-  const secret = (): string => harness.sent.at(-1)!.text.split("/invite#")[1]!.slice(0, 43);
-  const open = (token = secret()): Promise<TestResponse> =>
-    harness.post(path, { headers: app, json: { token } });
+  const secret = (): string => invitationToken(harness.sent);
+  const open = (token = secret()): Promise<TestResponse> => redeemWithCode(harness, token, app);
   const enter = async (): Promise<{ cookie: string; origin: string; "x-ap-csrf": string }> => {
     const res = await open();
     expect(res.status, JSON.stringify(res.data)).toBe(200);

@@ -49,7 +49,9 @@ agenticpages sites access my-site public
 
 Choose **Public** to let anyone open the page. Choose **Private** to require email verification. Turn on **Restrict access to specific users** to limit outside visitors to the invitation list. These two private options correspond to `gated` and `private` in the CLI.
 
-Send up to 50 addresses at once. Each person gets a separate email. Each link signs the visitor into one page for up to 30 days without a second code. It works once within 24 hours. Anyone with the unused link can use it, so keep it private. A visitor signed in with another email can open the link in a private window.
+Send up to 50 addresses at once. Each person gets a separate email. The link works once within 24 hours, and only together with a code sent to the invited email. The visitor opens the link, presses **Email me the code** and enters the 6 digits. This opens that one page for up to 30 days. A visitor who is already signed in with the invited email needs no code.
+
+A forwarded link opens nothing, because the code always goes to the invited email. A visitor signed in with another email can open the link in a private window and ask for the code there.
 
 ```sh title="Invite two people to comment"
 agenticpages shares send my-site person@example.com colleague@example.com --role comment

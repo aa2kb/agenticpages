@@ -1,84 +1,35 @@
-import type { SQL } from "drizzle-orm";
-import { and, eq, gt, isNull } from "drizzle-orm";
+import { eq } from "drizzle-orm";
 import type { Context } from "hono";
 import { setCookie } from "hono/cookie";
 
-import type { Site } from "../../db/schema";
-import { pageInvites, readers, siteShares, sites, workspaces } from "../../db/schema";
-import { badRequest, conflict, forbidden } from "../helpers/errors";
+import { pageInvites, readers } from "../../db/schema";
+import type { Db } from "../helpers/db";
 import { sha256Hex } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import { logFailure } from "../helpers/log-failure";
-import { clientIp, limits, rateLimit } from "../helpers/ratelimit";
+import { maskEmail } from "../helpers/mask-email";
 import { requireRow } from "../helpers/require-row";
-import { assertSameOrigin } from "../middleware/auth";
 import type { AppEnv } from "../types";
+import { acceptReaderCode } from "./accept-reader-code";
+import { invalidInvitation } from "./invalid-invitation";
 import { prefix } from "./invitation-cookie";
 import { recordLink } from "./invite-activity";
-import { invitedReader } from "./invited-reader";
-import { atLeast, pageRole } from "./permissions";
+import { requireInvitation } from "./require-invitation";
 import { viewerUrl } from "./siteviews";
-
-const DAY = 86_400_000;
+import { unusedLink } from "./unused-link";
 
 const DAY_SECONDS = 86_400;
-const invalid = (): ReturnType<typeof badRequest> =>
-  badRequest("This invitation is no longer available", "invalid_invite");
+const SESSION_SECONDS = 30 * DAY_SECONDS;
 
-async function inviteTarget(
-  c: Context<AppEnv>,
-  valid: () => SQL | undefined,
-  signedIn: string | null,
-): Promise<{ email: string; site: Site; workspace: string | null }> {
-  const db = c.get("db");
-  const [row] = await db
-    .select({ site: sites, email: siteShares.email, workspace: workspaces.workspaceSubdomain })
-    .from(pageInvites)
-    .innerJoin(siteShares, eq(pageInvites.shareId, siteShares.id))
-    .innerJoin(sites, eq(siteShares.siteId, sites.id))
-    .leftJoin(workspaces, eq(workspaces.id, sites.workspaceId))
-    .where(valid());
-  if (
-    row?.site.status !== "active" ||
-    row.site.archivedAt ||
-    !atLeast(await pageRole(db, row.site, { email: row.email }), "view")
-  ) {
-    throw invalid();
-  }
-  const { email, site } = row;
+type Attempt = { token: string; code?: string | undefined; signedIn: string | null };
 
-  const existing = signedIn === null ? await invitedReader(c, site) : null;
-  const current = signedIn ?? existing?.email;
-  if (current && current !== email) {
-    throw conflict("A different email is signed in", "different_reader");
-  }
-
-  return row;
-}
-/** Exchange a valid invitation for viewer access. */
-export async function redeemPageLink(
-  c: Context<AppEnv>,
-  token: string,
-  signedIn: string | null,
-): Promise<{ viewerUrl: string }> {
-  assertSameOrigin(c);
-  if (new URL(c.req.url).origin !== new URL(c.env.APP_URL).origin || c.get("via") === "api_key") {
-    throw forbidden();
-  }
-  const db = c.get("db");
-  await rateLimit(db, `invite:open:${clientIp(c)}`, limits.inviteOpen);
-  const hash = await sha256Hex(token);
-  const valid = (): SQL | undefined =>
-    and(
-      eq(pageInvites.tokenHash, hash),
-      gt(pageInvites.expiresAt, new Date()),
-      isNull(pageInvites.usedAt),
-    );
-
-  const row = await inviteTarget(c, valid, signedIn);
-  const { email, site } = row;
+/** Spend the link and start its page session in one step, so that two requests can't both open it. */
+async function claimLink(
+  db: Db,
+  { email, tokenHash }: { email: string; tokenHash: string },
+  now: Date,
+): Promise<string> {
   const session = randomSecret();
-  const now = new Date();
   await db.insert(readers).values({ email, verifiedAt: now }).onConflictDoNothing();
   const [reader] = await db.select().from(readers).where(eq(readers.email, email));
   const [claimed] = await db
@@ -86,22 +37,42 @@ export async function redeemPageLink(
     .set({
       usedAt: now,
       sessionHash: await sha256Hex(session),
-      sessionExpiresAt: new Date(now.getTime() + 30 * DAY),
+      sessionExpiresAt: new Date(now.getTime() + SESSION_SECONDS * 1000),
       readerEpoch: requireRow(reader).epoch,
     })
-    .where(valid())
+    .where(unusedLink(tokenHash))
     .returning({ id: pageInvites.shareId });
-  if (!claimed) throw invalid();
-  await recordLink(c, hash, now.getTime()).catch(logFailure("page_invite.record_used"));
+  if (!claimed) throw invalidInvitation();
+  return session;
+}
+
+/**
+ * Open the page for the invited person. The link alone proves nothing, because it can be forwarded: the browser is
+ * signed in with the invited email, or sends the code we emailed there. Otherwise returns that address, masked.
+ */
+export async function redeemPageLink(
+  c: Context<AppEnv>,
+  { token, code, signedIn }: Attempt,
+): Promise<{ viewerUrl: string } | { codeGoesTo: string }> {
+  const db = c.get("db");
+  const invitation = await requireInvitation(c, { token, signedIn });
+  const { email, site, tokenHash, workspace } = invitation;
+  c.header("cache-control", "private, no-store");
+  if (!signedIn) {
+    if (!code) return { codeGoesTo: maskEmail(email) };
+    await acceptReaderCode(db, email, code);
+  }
+  const now = new Date();
+  const session = await claimLink(db, invitation, now);
+  await recordLink(c, tokenHash, now.getTime()).catch(logFailure("page_invite.record_used"));
   if (!signedIn) {
     setCookie(c, prefix(c) + site.id, session, {
       path: "/",
       secure: c.env.APP_URL.startsWith("https:"),
       httpOnly: true,
       sameSite: "Lax",
-      maxAge: 30 * DAY_SECONDS,
+      maxAge: SESSION_SECONDS,
     });
   }
-  c.header("cache-control", "private, no-store");
-  return { viewerUrl: viewerUrl(c.env, site, row.workspace) };
+  return { viewerUrl: viewerUrl(c.env, site, workspace) };
 }

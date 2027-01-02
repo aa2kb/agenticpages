@@ -1,4 +1,4 @@
-import { defineOp, jsonBody, jsonResponse, z } from "../helpers/openapi";
+import { ErrorBody, defineOp, jsonBody, jsonResponse, z } from "../helpers/openapi";
 import { OkSchema } from "../helpers/schemas";
 import { MeSchema } from "./viewer";
 
@@ -36,26 +36,60 @@ export const openInvite = defineOp({
     200: { description: "Page sign-in", content: { "text/html": { schema: z.string() } } },
   },
 });
+const inviteToken = z
+  .string()
+  .length(INVITE_TOKEN_LENGTH)
+  .regex(/^[a-zA-Z0-9_-]{43}$/);
 const useInviteBody = z.object({
-  token: z
+  token: inviteToken,
+  code: z
     .string()
-    .length(INVITE_TOKEN_LENGTH)
-    .regex(/^[a-zA-Z0-9_-]{43}$/),
+    .trim()
+    .regex(/^\d{6}$/)
+    .optional()
+    .openapi({ description: "The 6-digit code we emailed to the invited address." }),
 });
 const useInviteResponse200 = z.object({ viewerUrl: z.url() });
+const useInviteResponse403 = ErrorBody.extend({
+  email: z.string().optional().openapi({
+    example: "a•••@e•••.com",
+    description: "With `code_required`: the invited address, masked. The code goes there.",
+  }),
+});
 
 export const useInvite = defineOp({
   method: "post",
   path: "/api/reader/invite",
   operationId: "redeemPageInvite",
   summary: "Use a personal invitation once",
+  description:
+    "Opens the page for a browser signed in with the invited email. Any other browser also needs the code from `POST /api/reader/invite/code`: without it the answer is 403 `code_required` and the link stays unused.",
   tags: ["Viewer"],
   access: "public",
   noCli: "Sets a page-only browser cookie. CLI users sign in with agenticpages login.",
   request: {
     body: jsonBody(useInviteBody),
   },
-  responses: { 200: jsonResponse(useInviteResponse200) },
+  responses: {
+    200: jsonResponse(useInviteResponse200),
+    403: jsonResponse(useInviteResponse403, "Not allowed, or `code_required`"),
+  },
+});
+const sendInviteCodeBody = z.object({ token: inviteToken });
+
+export const sendInviteCode = defineOp({
+  method: "post",
+  path: "/api/reader/invite/code",
+  operationId: "sendPageInviteCode",
+  summary: "Email the code for a personal invitation",
+  description:
+    "Sends a 6-digit code (10 minutes) to the invited address only. It never goes to another address.",
+  tags: ["Viewer"],
+  access: "public",
+  noCli:
+    "Browser step of a personal email link; readers have no API key. CLI users sign in with `agenticpages login`.",
+  request: { body: jsonBody(sendInviteCodeBody) },
+  responses: { 200: jsonResponse(OkSchema) },
 });
 const readerSendCodeBody = z.object({
   email: z.string().trim().max(EMAIL_LENGTH),

@@ -1,10 +1,10 @@
 import { expect, it, vi } from "vitest";
 
+import { invitationToken, redeemWithCode } from "../../support/invitation-mail";
 import { createInvitationsFixture } from "../../support/invitations-fixture";
 import { readLogLine } from "../../support/read-log-line";
 import { required } from "../../support/required";
 
-const path = "/api/reader/invite";
 const email = "guest@example.org";
 it("isolates failures in a batch and can retry only the affected share", async () => {
   const { h: harness, send, base, key, open } = await createInvitationsFixture();
@@ -75,8 +75,7 @@ it("counts all visited pages, preserves role and limits workspace profiles to ad
   await harness.post(`${base}/comments`, { headers, json: { body: "Review" } });
   const other = await create("Plan");
   await harness.post(`/api/sites/${other.id}/shares`, { key, json: { email } });
-  const token = harness.sent.at(-1)!.text.split("#")[1]!.slice(0, 43);
-  const next = await harness.post(path, { headers, json: { token } });
+  const next = await redeemWithCode(harness, invitationToken(harness.sent), headers);
   await harness.get(`/api/view/${other.subdomain}`, {
     headers: { cookie: next.headers.get("set-cookie")!.split(";")[0]! },
   });

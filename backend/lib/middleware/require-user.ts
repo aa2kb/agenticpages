@@ -27,7 +27,7 @@ const PUBLIC: [method: string, pattern: RegExp][] = [
   ["GET", /^\/api\/view\/[^/]+$/],
   ["GET", /^\/api\/reader\/(me|invite|open\.gif)$/],
   ["HEAD", /^\/api\/reader\/open\.gif$/],
-  ["POST", /^\/api\/reader\/(send-code|verify|logout|invite)$/],
+  ["POST", /^\/api\/reader\/(send-code|verify|logout|invite|invite\/code)$/],
   ["GET", /^\/api\/sites\/[^/]+\/comments$/],
   ["POST", /^\/api\/sites\/[^/]+\/comments$/],
   ["PATCH", /^\/api\/comments\/[^/]+$/],
