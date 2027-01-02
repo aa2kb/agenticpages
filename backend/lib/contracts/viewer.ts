@@ -29,7 +29,13 @@ const ViewSchema = z
         kind: PageKindSchema,
         url: z.url(),
         viewerUrl: z.url(),
-        owner: z.object({ name: z.string().nullable(), email: z.string() }),
+        owner: z.object({
+          name: z.string().nullable(),
+          email: z.string().openapi({
+            description:
+              "In full for people who can edit the page. Others get a shortened address (`a•••@c•••.com`).",
+          }),
+        }),
         updatedAt: z.iso.datetime(),
         version: z.number().int().nullable().openapi({ description: "The live version." }),
       })

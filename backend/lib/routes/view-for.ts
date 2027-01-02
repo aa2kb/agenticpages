@@ -15,6 +15,8 @@ import { visibleCommentCounts } from "../services/visible-comment-counts";
 import { displayName } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { commentVisibilityFor } from "./comment-visibility";
+import { emailFor } from "./email-for";
+import type { Reader } from "./email-for";
 import { frameAddress } from "./frame-address";
 import type { Identity } from "./identify";
 import { whoOf } from "./who-of";
@@ -65,14 +67,16 @@ async function openThreads(
   const counts = await visibleCommentCounts(c.env.DB, reader, { ids: [site.id] });
   return counts(site.id).openThreads;
 }
+type PageOwner = NonNullable<PageView["page"]>["owner"];
+
+function pageOwner(viewer: Reader, owner: typeof users.$inferSelect | undefined): PageOwner {
+  return { name: displayName(owner), email: owner ? emailFor(viewer, owner.email) : "" };
+}
+
 function viewerPage(
   c: Context<AppEnv>,
   site: Site,
-  {
-    root,
-    ws,
-    owner,
-  }: { root: string | null; ws: Workspace | null; owner: typeof users.$inferSelect | undefined },
+  { root, ws, owner }: { root: string | null; ws: Workspace | null; owner: PageOwner },
 ): PageView["page"] {
   return {
     id: site.id,
@@ -81,7 +85,7 @@ function viewerPage(
     kind: site.kind,
     url: root ?? siteUrl(c.env, site),
     viewerUrl: viewerUrl(c.env, site, ws?.workspaceSubdomain),
-    owner: { name: displayName(owner), email: owner?.email ?? "" },
+    owner,
     updatedAt: site.updatedAt.toISOString(),
     version: site.activeVersion,
   };
@@ -117,7 +121,9 @@ export async function viewFor(
     role,
     me: { kind: who.kind, email: who.email, name: who.name },
 
-    page: allowed ? viewerPage(c, site, { root, ws, owner }) : null,
+    page: allowed
+      ? viewerPage(c, site, { root, ws, owner: pageOwner({ who, role }, owner) })
+      : null,
     ...(usesSource(c.env, site.subdomain) ? { domainViewer: true } : {}),
     frameUrl,
 

@@ -8,7 +8,10 @@ const ROOT_MAX = 450;
 export const REPLY_MAX = 360;
 
 const AuthorSchema = z.object({
-  email: z.string(),
+  email: z.string().openapi({
+    description:
+      "In full for people who can edit the page, and for the author. Others get a shortened address (`a•••@c•••.com`).",
+  }),
   name: z.string().nullable(),
   team: z.boolean().openapi({ description: "A member of the page's workspace." }),
   you: z.boolean(),

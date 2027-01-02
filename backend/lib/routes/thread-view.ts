@@ -3,6 +3,7 @@ import type { ThreadSchema } from "../contracts/comments";
 import type { z } from "../helpers/openapi";
 import { isMine } from "./comment-author";
 import type { Viewer } from "./comment-team";
+import { emailFor } from "./email-for";
 import { isTeam } from "./team-author";
 
 function author(
@@ -10,7 +11,7 @@ function author(
   c: Comment,
 ): { email: string; name: string | null; team: boolean; you: boolean } {
   return {
-    email: c.authorEmail,
+    email: emailFor(viewer, c.authorEmail),
     name: c.authorName,
     team: isTeam(viewer, c),
     you: isMine(viewer.who, c),

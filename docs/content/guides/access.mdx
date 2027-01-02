@@ -99,6 +99,8 @@ Everyone finds, opens and counts only the comments they can see:
 
 With `own`, a private answer to one reader stays between that reader and the team. A hidden comment answers as if it does not exist. Set the visibility for the workspace with `agenticpages workspaces update --comment-visibility own`, or for one page with `agenticpages sites access my-site --comment-visibility own`.
 
+Only people who can edit the page see the full email of everyone who commented. Other readers see the name and a shortened address, such as `a•••@c•••.com`.
+
 Each thread keeps the page version that was live when it was written, so you can see whether the page changed since. `agenticpages comments list my-site` shows it as `v3`. Comments from before this was kept show no version.
 
 Use `agenticpages comments inbox --site my-site` to see one page's threads in the workspace inbox, also when the page is archived or someone else in the workspace owns it. Add `--workspace` for another workspace. `comments list`, `comments add` and `pages open` take the page's address. With `--workspace` they also take its name. When several pages have that name, the command stops and lists their ids.
