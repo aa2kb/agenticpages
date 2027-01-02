@@ -2,6 +2,7 @@ import { and, eq } from "drizzle-orm";
 import { afterEach, expect, it, vi } from "vitest";
 
 import { apiKeys, idempotencyKeys, sites } from "../../db/schema";
+import { sha256Hex } from "../../lib/helpers/hash";
 import { IDEMPOTENT_OPERATIONS } from "../../lib/middleware/idempotency";
 import { OPERATIONS, expectError, fill } from "../support/contract-helpers";
 import { makeHarness } from "../support/harness";
@@ -49,6 +50,39 @@ it("replays the first response for the same key and body, and creates once", asy
       await harness.post("/api/sites", { key: other.key, json: { name: "Once" }, headers })
     ).headers.get("idempotent-replayed"),
   ).toBeNull();
+});
+
+it("treats another query string as a different request", async () => {
+  const harness = makeHarness();
+  const { key } = await harness.user();
+  const site = (await harness.post("/api/sites", { key, json: { name: "Query" } })).field("site");
+  const versions = `/api/sites/${site.id}/versions`;
+  const headers = { "idempotency-key": "new-version-1" };
+  const first = await harness.post(`${versions}?empty=true`, { key, headers });
+  expect(first.status).toBe(201);
+  for (const query of ["?baseVersion=1", ""]) {
+    expectError(
+      await harness.post(`${versions}${query}`, { key, headers }),
+      422,
+      "idempotency_key_reused",
+    );
+  }
+  const again = await harness.post(`${versions}?empty=true`, { key, headers });
+  expect(again.status).toBe(201);
+  expect(again.headers.get("idempotent-replayed")).toBe("true");
+  expect(again.data).toEqual(first.data);
+});
+
+it("keeps the fingerprint of a request without a query, so stored keys still replay", async () => {
+  const harness = makeHarness();
+  const { key } = await harness.user();
+  const headers = { "idempotency-key": "no-query-1" };
+  await harness.post("/api/sites", { key, json: { name: "Same" }, headers });
+  const [stored] = await harness.db
+    .select()
+    .from(idempotencyKeys)
+    .where(eq(idempotencyKeys.key, "no-query-1"));
+  expect(required(stored).requestHash).toBe(await sha256Hex('POST\n/api/sites\n{"name":"Same"}'));
 });
 
 it("replays a new API key's secret but stores it encrypted", async () => {

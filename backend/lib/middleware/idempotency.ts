@@ -91,7 +91,8 @@ export const idempotency: MiddlewareHandler<AppEnv> = async (c, next) => {
   const { key, userId, secret } = request;
   const db = c.get("db");
   const body = await c.req.raw.clone().text();
-  const requestHash = await sha256Hex(`${c.req.method}\n${c.req.path}\n${body}`);
+  const { search } = new URL(c.req.url);
+  const requestHash = await sha256Hex(`${c.req.method}\n${c.req.path}${search}\n${body}`);
   const where = and(eq(idempotencyKeys.userId, userId), eq(idempotencyKeys.key, key));
 
   const [found] = await db.select().from(idempotencyKeys).where(where).limit(1);
