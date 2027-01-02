@@ -44,7 +44,7 @@ export const PageItemSchema = z
     inheritedFrom: inheritedFromField,
     external: orNull(z.object({ workspaceName: z.string() })).openapi({
       description:
-        "Set when the page belongs to a workspace you are not in and somebody there shared it with you. Guest and comment counts are 0 on such a page.",
+        "Set when the page belongs to a workspace you are not in and somebody there shared it with you. The guest count is 0 on such a page, and comments count only what you can see.",
     }),
     owner: Person,
     accessLevel: AccessLevelSchema,

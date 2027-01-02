@@ -24,6 +24,14 @@ async function sharedOutside(): Promise<Fixture & { site: { id: string } }> {
 it("lists an external page in shared and shared-with-me, without facts about its folder", async () => {
   const fixture = await sharedOutside();
   const { h: harness, outsider, site } = fixture;
+  for (const internal of [true, false]) {
+    const json = { body: "Have a look", internal };
+    const said = await harness.post(`/api/sites/${site.id}/comments`, {
+      key: fixture.mia.key,
+      json,
+    });
+    expect(said.status).toBe(201);
+  }
   for (const view of ["shared", "shared-with-me"]) {
     const query = { base: current, query: `view=${view}` };
     expect(await namesIn(fixture, outsider, query)).toEqual({ pages: ["Offer"], folders: [] });
@@ -47,7 +55,7 @@ it("lists an external page in shared and shared-with-me, without facts about its
   const rows = await harness.get(`${current}/pages/rows?view=shared`, { key });
   expect(rows.field("pages")).toEqual([expect.objectContaining(facts)]);
   const directory = await harness.get(`${current}/pages?view=shared`, { key });
-  const numbers = { folderName: null, guestCount: 0, commentCount: 0, openComments: 0 };
+  const numbers = { folderName: null, guestCount: 0, commentCount: 1, openComments: 1 };
   expect(directory.field("pages")).toEqual([expect.objectContaining({ ...facts, ...numbers })]);
   expect(JSON.stringify([rows.data, directory.data])).not.toContain("Secret drive");
 });
