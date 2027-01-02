@@ -12,6 +12,7 @@ import {
 } from "../../../db/schema";
 import { sha256Hex } from "../../../lib/helpers/hash";
 import type { TestResponse } from "../../support/harness";
+import { invitationToken, redeemWithCode } from "../../support/invitation-mail";
 import { guest, visitorNumbers } from "../../support/visitor-numbers-fixture";
 
 const headers = { origin: "https://app.agenticpages.test", "x-ap-csrf": "1" };
@@ -113,8 +114,7 @@ it("turns an invited person active once the personal link was used", async () =>
     });
   expect((await sendInvitation()).status).toBe(200);
   expect((await list()).visitors).toMatchObject([{ status: "invited", firstSeenAt: null }]);
-  const token = /\/invite#([\w-]{43})/.exec(harness.sent.at(-1)?.text ?? "")?.[1];
-  const used = await harness.post("/api/reader/invite", { json: { token }, headers });
+  const used = await redeemWithCode(harness, invitationToken(harness.sent), headers);
   expect(used.status).toBe(200);
   expect((await harness.db.select().from(pageInvites))[0]?.usedAt).not.toBeNull();
   expect((await list("status=active")).visitors).toMatchObject([{ email: guest, views: 0 }]);
