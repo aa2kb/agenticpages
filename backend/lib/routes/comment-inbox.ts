@@ -1,11 +1,15 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
+import { eq, isNull } from "drizzle-orm";
 
+import { sites } from "../../db/schema";
 import type { Comment, Site, Workspace } from "../../db/schema";
 import { commentsInbox } from "../contracts/comment-inbox";
 import type { ThreadSchema } from "../contracts/comments";
+import type { Db } from "../helpers/db";
+import { notFound } from "../helpers/errors";
 import type { z } from "../helpers/openapi";
 import { loadAccess, visiblePages } from "../services/permissions";
-import type { PageRole } from "../services/permissions";
+import type { AccessCtx, PageRole } from "../services/permissions";
 import { viewerUrl } from "../services/siteviews";
 import { displayName, resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
@@ -92,11 +96,24 @@ function inboxGroups(pages: InboxPage[], rows: Comment[], input: InboxContext): 
   const ordered = groups.toSorted((a, b) => b.last - a.last);
   return { stats, groups: ordered.slice(0, 50).map(({ last: _last, ...group }) => group) };
 }
+/** The pages of the inbox. One page is found also when it is archived. */
+async function inboxPages(
+  db: Db,
+  access: AccessCtx,
+  siteId: string | undefined,
+): Promise<InboxPage[]> {
+  if (siteId === undefined) {
+    return visiblePages(db, access, isNull(sites.archivedAt));
+  }
+  const found = await visiblePages(db, access, eq(sites.id, siteId));
+  if (found.length === 0) throw notFound("No such page");
+  return found;
+}
 /** Build the workspace comment inbox and statistics for the selected pages. */
 export function registerInbox(api: OpenAPIHono<AppEnv>): void {
   api.openapi(commentsInbox, async (c) => {
     const { ws: ref } = c.req.valid("param");
-    const { filter = "open", mine } = c.req.valid("query");
+    const { filter = "open", mine, site } = c.req.valid("query");
     const db = c.get("db");
     const user = c.get("user");
     const ws = await resolveWorkspace(c, ref);
@@ -105,8 +122,7 @@ export function registerInbox(api: OpenAPIHono<AppEnv>): void {
       email: user.email,
       platformAdmin: user.isAdmin,
     });
-    const allowed = await visiblePages(db, ctx);
-    let pages = allowed.filter((page) => !page.site.archivedAt);
+    let pages = await inboxPages(db, ctx, site);
     if (mine === "true") pages = pages.filter((p) => p.site.ownerId === user.id);
     const rows = await pageComments(
       db,

@@ -17,3 +17,17 @@ it("shows the page version of a comment and of the live page", async () => {
   const opened = await cli(["pages", "open", site.subdomain], { key });
   expect(opened.stdout).toMatch(/live version:\s+0/u);
 });
+
+it("filters the inbox by page name or address", async () => {
+  const { server, cli } = await cliFixture();
+  const { key } = await server.user();
+  for (const name of ["Survey", "Other"]) {
+    const created = await cli(["sites", "create", name, "--json"], { key });
+    const { site } = created.json(output.site);
+    await cli(["comments", "add", site.subdomain, `About ${name}`], { key });
+  }
+  const inbox = await cli(["comments", "inbox", "--site", "Survey"], { key });
+  expect(inbox.stdout).toContain("About Survey");
+  expect(inbox.stdout).not.toContain("About Other");
+  expect((await cli(["comments", "inbox", "--site", "nothing"], { key })).code).not.toBe(0);
+});

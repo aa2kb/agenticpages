@@ -1,5 +1,6 @@
 import { discussionReplies } from "../replies/discussion";
 import { teamReplies } from "../replies/team";
+import { resolveSite } from "../resolve-site";
 import { UsageError } from "../types";
 import type { Command, Ctx } from "../types";
 import { none } from "./empty-message";
@@ -165,12 +166,24 @@ export const commentsCommands: Command[] = [
         description: "open (default), internal, resolved or all.",
       },
       { name: "mine", type: "boolean", description: "Only pages you own." },
+      {
+        name: "site",
+        type: "string",
+        value: "<site>",
+        description: "Only this page (id, address or name), also when it is archived.",
+      },
     ],
-    examples: ["agenticpages comments inbox", "agenticpages comments inbox --filter all --mine"],
+    examples: [
+      "agenticpages comments inbox",
+      "agenticpages comments inbox --filter all --mine",
+      "agenticpages comments inbox --site q3-review",
+    ],
     async run(ctx) {
+      const ref = ctx.str("site");
+      const site = ref === undefined ? undefined : await resolveSite(ctx.api, ref);
       const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/comments`, {
         check: discussionReplies.commentsInbox,
-        query: { filter: ctx.str("filter"), mine: ctx.bool("mine") ? "true" : undefined },
+        query: { filter: ctx.str("filter"), mine: ctx.bool("mine") ? "true" : undefined, site },
       });
       ctx.out.data(res, () =>
         res.groups.length > 0

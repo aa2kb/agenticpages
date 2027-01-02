@@ -29,7 +29,10 @@ export const commentsInbox = defineOp({
   path: "/api/workspaces/{ws}/comments",
   operationId: "listWorkspaceComments",
   summary: "Comments across your pages",
-  description: "Grouped by page, the most recent first. `filter`: open, internal, resolved or all.",
+  description:
+    "Grouped by page, the 50 most recent first, without archived pages. `filter`: open, internal, resolved or all. " +
+    "`site` returns only that page, also when it is archived or not among the 50. " +
+    "A page that is not in this workspace or that you can't open answers 404.",
   tags: ["Comments"],
   access: "user",
   cli: "comments inbox",
@@ -39,6 +42,12 @@ export const commentsInbox = defineOp({
     query: z.object({
       filter: z.enum(["open", "internal", "resolved", "all"]).optional(),
       mine: z.enum(["true", "false"]).optional().openapi({ description: "Only pages you own." }),
+      site: z
+        .string()
+        .min(1)
+        .max(64)
+        .optional()
+        .openapi({ description: "Only this page (its ID)." }),
     }),
   },
   responses: {
