@@ -5,14 +5,9 @@ import type { Bindings } from "../types";
 import { dailyCounts } from "./daily-counts";
 import { inScope, DAYS, date, day } from "./metric-window";
 import type { Selection, Options } from "./metric-window";
+import { visibleCommentCounts } from "./visible-comment-counts";
 
 export { pageMetric } from "./metric-window";
-
-// Apply the inbox visibility rule to both the root and the reply. No comment text leaves the database.
-const visible = (alias: "c" | "root"): string => `(${alias}.author_user_id = s.owner_id OR
-        lower(${alias}.author_email) = ? OR EXISTS (SELECT 1 FROM workspace_members m
-        WHERE m.workspace_id = s.workspace_id AND m.status = 'active'
-          AND (m.user_id = ${alias}.author_user_id OR lower(m.email) = lower(${alias}.author_email))))`;
 
 function metricReader(
   db: Bindings["DB"],
@@ -33,42 +28,14 @@ function metricReader(
 
   return readMetric;
 }
-async function openComments({
-  workspace,
-  ids,
-  editors,
-  email,
-  scope,
-  db,
-}: Selection): Promise<MetricItem[]> {
-  const readMetric = metricReader(db);
-  if (!workspace.commentsEnabled) {
-    return ids.map((id) => ({ id, openComments: 0, commentCount: 0 }));
-  }
-
-  const restricted = editors.length !== ids.length;
-  const counts = await readMetric(
-    `SELECT c.site_id,count(*) n,
-        count(*) FILTER (WHERE c.parent_id IS NULL AND c.resolved_at IS NULL) matched
-        FROM comments c JOIN comments root ON root.id = coalesce(c.parent_id,c.id) AND root.site_id=c.site_id
-        JOIN sites s ON s.id=c.site_id
-        WHERE c.${inScope} AND c.deleted_at IS NULL AND root.deleted_at IS NULL
-        ${
-          restricted
-            ? `AND (s.id IN (SELECT value FROM jsonb_array_elements_text(?)) OR
-          (root.internal=0 AND (coalesce(s.comment_visibility,?)='all' OR
-            (${visible("root")} AND ${visible("c")}))))`
-            : ""
-        }
-        GROUP BY 1`,
-    scope,
-    ...(restricted ? [JSON.stringify(editors), workspace.commentVisibility, email, email] : []),
-  );
-  return ids.map((id) => ({
-    id,
-    openComments: counts.get(id)?.matched ?? 0,
-    commentCount: counts.get(id)?.n ?? 0,
-  }));
+async function commentCounts(selection: Selection): Promise<MetricItem[]> {
+  const { db, ids, metric, start } = selection;
+  const recent = metric === "comments";
+  const counts = await visibleCommentCounts(db, selection, { ids, since: recent ? start : 0 });
+  return ids.map((id) => {
+    const { comments, openThreads } = counts(id);
+    return recent ? { id, comments } : { id, openComments: openThreads, commentCount: comments };
+  });
 }
 
 async function visitCounts({
@@ -168,19 +135,9 @@ export async function pageCounts(
       );
       return ids.map((id) => ({ id, guestCount: counts.get(id)?.n ?? 0 }));
     }
-    case "comments": {
-      const counts = await readMetric(
-        `SELECT site_id,count(*) n FROM comments WHERE ${inScope}
-        AND deleted_at IS NULL AND created_at BETWEEN ? AND ? GROUP BY 1`,
-        scope,
-        start,
-        end,
-      );
-      return ids.map((id) => ({ id, comments: counts.get(id)?.n ?? 0 }));
-    }
-
+    case "comments":
     case "open-comments": {
-      return openComments(selection);
+      return commentCounts(selection);
     }
     case "daily": {
       return dailyCounts(selection);

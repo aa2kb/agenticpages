@@ -48,7 +48,7 @@ export const responseFields = {
   breadcrumb: z.array(z.looseObject({ name: text })),
   clientName: text,
   code: text,
-  comments: z.looseObject({ canComment: flag }),
+  comments: z.looseObject({ canComment: flag, count: number }),
   connections: z.array(identified),
   daily,
   days: number,
