@@ -1,10 +1,11 @@
-import { and, eq, inArray, isNull, sql } from "drizzle-orm";
+import { and, eq, inArray, sql } from "drizzle-orm";
 
 import { comments, pageVisits, siteShares, sites } from "../../db/schema";
 import type { Db } from "../helpers/db";
+import { countedComment } from "./counted-comment";
 import { reportScope } from "./report-scope";
 
-type DetailRows = {
+export type DetailRows = {
   visits: (typeof pageVisits.$inferSelect)[];
   shares: Pick<typeof siteShares.$inferSelect, "siteId" | "createdAt" | "role">[];
   cms: (typeof comments.$inferSelect)[];
@@ -14,9 +15,13 @@ type DetailRows = {
 export async function visitorDetails(
   db: Db,
   email: string,
-  { workspaceId, userId }: { workspaceId: string; userId: string },
+  { workspaceId, userId, site }: { workspaceId: string; userId: string; site: string | undefined },
 ): Promise<DetailRows> {
-  const ids = db.select({ id: sites.id }).from(sites).where(reportScope(workspaceId, userId));
+  const ids = db
+    .select({ id: sites.id })
+    .from(sites)
+    .where(reportScope(workspaceId, userId, site));
+  const counted = sql.raw(countedComment("comments"));
   const [visits, shares, cms] = await Promise.all([
     db
       .select()
@@ -34,11 +39,7 @@ export async function visitorDetails(
       .select()
       .from(comments)
       .where(
-        and(
-          eq(sql`lower(${comments.authorEmail})`, email),
-          inArray(comments.siteId, ids),
-          isNull(comments.deletedAt),
-        ),
+        and(eq(sql`lower(${comments.authorEmail})`, email), inArray(comments.siteId, ids), counted),
       )
       .orderBy(sql`${comments.createdAt} desc`),
   ]);

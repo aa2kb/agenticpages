@@ -1,15 +1,14 @@
-import type { pageVisits, siteShares, Site } from "../../db/schema";
+import type { Site } from "../../db/schema";
+import type { VisitorRecords } from "./visitor-records";
 
 type Actor = { id: string; email: string };
-type VisitorRecords = {
-  shares: (typeof siteShares.$inferSelect)[];
-  visits: (typeof pageVisits.$inferSelect)[];
-  cms: { email: string; siteId: string; createdAt: Date }[];
-};
 export type VisitorTotal = {
   email: string;
-  invitedBy: string | null;
+  /** Who invited them, oldest invitation first, by user ID or email. */
+  inviters: string[];
   invited: boolean;
+  /** Used the personal link or opened a page with a verified email. */
+  opened: boolean;
   sites: Map<string, boolean>;
   pages: Set<string>;
   views: number;
@@ -30,8 +29,9 @@ function visitorStats(acc: Totals, email: string): VisitorTotal {
       emailKey,
       (visitor = {
         email: emailKey,
-        invitedBy: null,
+        inviters: [],
         invited: false,
+        opened: false,
         sites: new Map(),
         pages: new Set(),
         views: 0,
@@ -59,7 +59,8 @@ function addShares(
       share.invitedBy === actor.id || share.invitedBy?.toLowerCase() === actor.email.toLowerCase(),
     );
     visitor.invited = true;
-    visitor.invitedBy ??= share.invitedBy;
+    visitor.opened ||= share.usedAt !== null;
+    if (share.invitedBy !== null) visitor.inviters.push(share.invitedBy);
   }
 }
 function addVisits(acc: Totals, visits: VisitorRecords["visits"], { byId, team }: Scope): void {
@@ -74,6 +75,15 @@ function addVisits(acc: Totals, visits: VisitorRecords["visits"], { byId, team }
       visitor.lastSite = visit.siteId;
     }
     if (!visitor.first || visit.firstAt < visitor.first) visitor.first = visit.firstAt;
+  }
+}
+function addMarks(acc: Totals, marks: VisitorRecords["marks"], { byId, team }: Scope): void {
+  for (const { siteId, email, at } of marks) {
+    if (!byId.has(siteId) || team.has(email)) continue;
+    const visitor = visitorStats(acc, email);
+    if (!visitor.sites.has(siteId)) visitor.sites.set(siteId, false);
+    visitor.opened = true;
+    if (at && (!visitor.first || at < visitor.first)) visitor.first = at;
   }
 }
 function addComments(acc: Totals, cms: VisitorRecords["cms"], { byId, team }: Scope): void {
@@ -96,6 +106,7 @@ export function visitorTotals(records: VisitorRecords, scope: Scope): Totals {
   const acc: Totals = new Map();
   addShares(acc, records.shares, scope);
   addVisits(acc, records.visits, scope);
+  addMarks(acc, records.marks, scope);
   addComments(acc, records.cms, scope);
   return acc;
 }

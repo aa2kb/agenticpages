@@ -33,7 +33,7 @@ export async function visitorNames(
       );
     }
   }
-  const inviterIds = distinct([...acc.values()].map((a) => a.invitedBy));
+  const inviterIds = distinct([...acc.values()].flatMap((a) => a.inviters));
   const inviters = new Map<string, string>();
   for (let i = 0; i < inviterIds.length; i += 90) {
     for (const account of await db

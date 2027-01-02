@@ -1,4 +1,5 @@
 import { check } from "./check";
+import { isPage } from "./site";
 
 const isPerson = check.object({ email: check.text, name: check.nullable(check.text) });
 const isThread = check.object({
@@ -17,7 +18,11 @@ const isVisitor = check.object({
   email: check.text,
   name: check.nullable(check.text),
   status: check.text,
-  source: check.object({ type: check.text, by: check.nullable(check.text) }),
+  source: check.object({
+    type: check.text,
+    by: check.nullable(check.text),
+    invitedBy: check.optional(check.list(check.text)),
+  }),
   lastPage: check.nullable(check.object({ name: check.text })),
   pages: check.number,
   views: check.number,
@@ -61,6 +66,21 @@ export const discussionReplies = {
         createdAt: check.text,
       }),
     ),
+  }),
+  visitorsComments: check.object({
+    comments: check.list(
+      check.object({
+        id: check.text,
+        parentId: check.nullable(check.text),
+        page: check.object({ name: check.text }),
+        path: check.nullable(check.text),
+        body: check.text,
+        resolved: check.boolean,
+        createdAt: check.text,
+        url: check.text,
+      }),
+    ),
+    page: isPage,
   }),
   visitorsTimeline: check.object({
     items: check.list(

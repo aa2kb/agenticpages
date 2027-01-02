@@ -4,6 +4,7 @@ import type { event } from "../contracts/visitor-activity";
 import { parameters } from "../helpers/db";
 import type { z } from "../helpers/openapi";
 import type { timelineCursor } from "../helpers/token-claims";
+import { countedComment } from "./counted-comment";
 
 type Scope = { sql: string; args: string[] };
 
@@ -37,7 +38,7 @@ function historyQuery(scope: Scope, resume: z.infer<typeof timelineCursor> | nul
         WHERE o.workspace_id=? AND o.reader=? AND o.at BETWEEN ? AND ?
       UNION ALL SELECT '8:'||c.id,c.created_at,CASE WHEN c.parent_id IS NULL THEN 'comment' ELSE 'reply' END,
         c.site_id,NULL,NULL,NULL,c.path,NULL,NULL,c.id FROM comments c JOIN chosen s ON s.id=c.site_id
-        WHERE lower(c.author_email)=? AND c.deleted_at IS NULL AND c.internal=0 AND c.created_at BETWEEN ? AND ?
+        WHERE lower(c.author_email)=? AND ${countedComment("c")} AND c.created_at BETWEEN ? AND ?
     )
     SELECT e.*,s.name "siteName" FROM events e JOIN chosen s ON s.id=e."siteId" WHERE e.at BETWEEN ? AND ?
       ${resume ? "AND (e.at < ? OR (e.at = ? AND e.id < ?))" : ""}

@@ -1,10 +1,21 @@
 import { details, table } from "../output";
 import { analyticsReplies } from "../replies/analytics";
+import type { Result } from "../replies/check";
 import { UsageError } from "../types";
-import type { Command } from "../types";
+import type { Command, Style } from "../types";
 import { ws } from "./workspace-id";
 import { wsFlag } from "./workspace-options";
 
+type Report = Result<typeof analyticsReplies.analyticsWorkspace>;
+function folderTable(rows: NonNullable<Report["commentsByFolder"]>, style: Style): string {
+  if (rows.length === 0) return "";
+  const cells = rows.map((row) => [
+    row.folder?.name ?? "No folder",
+    ...[row.threads, row.replies, row.open, row.resolved].map(String),
+  ]);
+  const head = ["FOLDER", "THREADS", "REPLIES", "OPEN", "RESOLVED"];
+  return `\n${style.bold("Comments by folder")}\n${table(head, cells, style)}`;
+}
 export const workspaceAnalyticsCommands: Command[] = [
   {
     path: "analytics workspace",
@@ -23,7 +34,7 @@ export const workspaceAnalyticsCommands: Command[] = [
         name: "folder",
         type: "string",
         value: "<id>",
-        description: "Only pages in this folder or drive.",
+        description: "Only pages in this folder or drive and its subfolders.",
       },
     ],
     examples: [
@@ -41,6 +52,9 @@ export const workspaceAnalyticsCommands: Command[] = [
       });
       ctx.out.data(res, () =>
         [
+          res.analyticsEnabled === false
+            ? ctx.out.style.dim("Analytics is off for this workspace. New visits are not counted.")
+            : "",
           details(Object.entries(res.totals), ctx.out.style),
           ctx.out.style.dim(
             `Readers: ${res.readerMix.team} team, ${res.readerMix.guests} guests, ${res.readerMix.anonymous} anonymous (last ${res.days} days)`,
@@ -69,6 +83,7 @@ export const workspaceAnalyticsCommands: Command[] = [
                 ctx.out.style,
               )}`
             : "",
+          folderTable(res.commentsByFolder ?? [], ctx.out.style),
         ]
           .filter(Boolean)
           .join("\n"),

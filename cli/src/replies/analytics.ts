@@ -7,6 +7,13 @@ const isCounts = check.object({
 });
 const nullableNumber = check.nullable(check.number);
 const nullableText = check.nullable(check.text);
+const isFolderComments = check.object({
+  folder: check.nullable(check.object({ name: check.text })),
+  threads: check.number,
+  replies: check.number,
+  open: check.number,
+  resolved: check.number,
+});
 /** Fields used by analytics commands. Additional fields pass through unchanged. */
 export const analyticsReplies = {
   analyticsDashboard: check.object({
@@ -27,6 +34,7 @@ export const analyticsReplies = {
   }),
   analyticsWorkspace: check.object({
     days: check.number,
+    analyticsEnabled: check.optional(check.boolean),
     totals: check.dictionary(check.number),
     topPages: check.list(
       check.object({
@@ -46,6 +54,7 @@ export const analyticsReplies = {
       }),
     ),
     readerMix: check.object({ team: check.number, guests: check.number, anonymous: check.number }),
+    commentsByFolder: check.optional(check.list(isFolderComments)),
   }),
   sitesStats: check.object({
     totals: check.optional(

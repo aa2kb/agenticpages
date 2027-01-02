@@ -20,12 +20,14 @@ agenticpages visitors list [flags]
 | `--workspace <id>` | Workspace id. Default: your current workspace. |
 | `--status <invited\|active\|all>` | Filter by status. Default all. |
 | `--search <text>` | Match an email or name. |
+| `--site <id>` | Count only this site id. |
 
 Examples:
 
 ```sh
 agenticpages visitors list
 agenticpages visitors list --status invited --json
+agenticpages visitors list --site st_a1b2c3d4e5f6g7h8
 ```
 
 ## `agenticpages visitors get`
@@ -43,11 +45,39 @@ agenticpages visitors get <email> [flags]
 | Flag | Description |
 | --- | --- |
 | `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--site <id>` | Count only this site id. |
 
 Examples:
 
 ```sh
 agenticpages visitors get ana@client.com
+agenticpages visitors get ana@client.com --site st_a1b2c3d4e5f6g7h8
+```
+
+## `agenticpages visitors comments`
+
+One visitor's comments and replies, newest first (admins).
+
+```sh
+agenticpages visitors comments <email> [flags]
+```
+
+| Argument | Description |
+| --- | --- |
+| `<email>` | The visitor's email. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace id. Default: your current workspace. |
+| `--site <id>` | Count only this site id. |
+| `--page <n>` | Page number. |
+| `--limit <n>` | Rows per page, 1 to 100. |
+
+Examples:
+
+```sh
+agenticpages visitors comments ana@client.com
+agenticpages visitors comments ana@client.com --site st_a1b2c3d4e5f6g7h8 --json
 ```
 
 ## `agenticpages visitors timeline`

@@ -1,83 +1,23 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import type { Pool } from "pg";
 
 import { siteDevices, visitorTimeline, workspaceDevices } from "../contracts/visitor-activity";
-import { parameters } from "../helpers/db";
-import { badRequest, HttpError, notFound } from "../helpers/errors";
+import { badRequest, HttpError } from "../helpers/errors";
 import { sha256Hex, signToken, verifyToken } from "../helpers/hash";
 import type { z } from "../helpers/openapi";
 import { timelineCursor } from "../helpers/token-claims";
 import { requirePage } from "../services/sites";
 import { requireWsAdmin } from "../services/workspaces";
 import type { AppEnv } from "../types";
+import { checkSelection } from "./check-selection";
 import { breakdown } from "./device-breakdown";
+import { requireVisitor } from "./require-visitor";
 import { history } from "./visitor-history";
+import { workspaceScope } from "./workspace-scope";
 
 const day = 86_400_000;
 const since = (at: number, days: number): number => (Math.floor(at / day) + 1 - days) * day;
 
-type Scope = { sql: string; args: string[] };
-
 const CURSOR_MS = 900_000;
-function workspaceScope(
-  workspace: string,
-  actor: string,
-  { site, kind }: { site?: string | undefined; kind?: string | undefined } = {},
-): Scope {
-  return {
-    sql: `SELECT id,name,analytics_enabled FROM sites WHERE workspace_id=? AND status='active'
-      AND NOT EXISTS (SELECT 1 FROM folders f WHERE f.id=sites.folder_id AND f.personal=1 AND f.owner_id<>?)${
-        site ? " AND id=?" : ""
-      }${kind ? " AND kind=?" : ""}`,
-    args: [workspace, actor, ...(site ? [site] : []), ...(kind ? [kind] : [])],
-  };
-}
-
-// Use the same people as Visitors, including unopened shares. Never expose a teammate's history.
-
-async function requireVisitor(
-  db: Pool,
-  scope: Scope,
-  { workspace, visitor }: { workspace: string; visitor: string },
-): Promise<void> {
-  const found = await db.query(
-    parameters(`WITH chosen AS (${scope.sql})
-    SELECT 1 FROM chosen s WHERE NOT EXISTS (
-      SELECT 1 FROM workspace_members WHERE workspace_id=? AND lower(email)=?)
-    AND (EXISTS (SELECT 1 FROM site_shares WHERE site_id=s.id AND email=?)
-      OR EXISTS (SELECT 1 FROM page_visits WHERE site_id=s.id AND email=?)
-      OR EXISTS (SELECT 1 FROM comments WHERE site_id=s.id AND lower(author_email)=? AND deleted_at IS NULL AND internal=0))
-    LIMIT 1`),
-    [...scope.args, workspace, visitor, visitor, visitor, visitor],
-  );
-  if (found.rows.length === 0) throw notFound("No such visitor");
-}
-
-async function checkSelection(
-  db: Pool,
-  { workspace, actor }: { workspace: { id: string }; actor: string },
-  query: { site?: string | undefined; visitor?: string | undefined },
-): Promise<{ analytics_enabled: number } | null> {
-  const [page] = await Promise.all([
-    query.site
-      ? db
-          .query<{ analytics_enabled: number }>(
-            parameters(workspaceScope(workspace.id, actor, { site: query.site }).sql),
-            [workspace.id, actor, query.site],
-          )
-          .then((r) => r.rows[0])
-      : null,
-    query.visitor
-      ? requireVisitor(db, workspaceScope(workspace.id, actor), {
-          workspace: workspace.id,
-          visitor: query.visitor,
-        })
-      : null,
-  ]);
-  if (query.site && !page) throw notFound("No such site");
-
-  return page ?? null;
-}
 function registerWorkspaceDevices(api: OpenAPIHono<AppEnv>): void {
   api.openapi(workspaceDevices, async (c) => {
     const { workspace } = await requireWsAdmin(c, c.req.valid("param").ws);

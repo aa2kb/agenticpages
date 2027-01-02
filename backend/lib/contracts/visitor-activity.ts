@@ -1,8 +1,8 @@
 import { defineOp, idParam, jsonResponse, z } from "../helpers/openapi";
 import { wsParam } from "../services/workspaces";
+import { siteFilter, visitorEmail, visitorParams } from "./visitor-params";
 
 const DEFAULT_LIMIT = 25;
-const EMAIL_LENGTH = 320;
 const CURSOR_LENGTH = 4096;
 
 export const devices = ["Desktop", "Mobile", "Tablet", "Unknown"] as const;
@@ -10,10 +10,6 @@ export const devices = ["Desktop", "Mobile", "Tablet", "Unknown"] as const;
 const period = z.enum(["7", "30", "90"]).default("30");
 
 const source = z.enum(["viewer", "measured"]);
-
-const siteFilter = z.string().min(1).max(64).optional();
-
-const email = z.string().trim().min(3).max(EMAIL_LENGTH).toLowerCase();
 
 export const deviceResult = z.object({
   source,
@@ -47,7 +43,7 @@ export const workspaceDevices = defineOp({
       source: source.optional(),
       kind: z.enum(["page", "presentation", "website", "app"]).optional(),
       site: siteFilter,
-      visitor: email.optional(),
+      visitor: visitorEmail.optional(),
     }),
   },
   responses: { 200: jsonResponse(deviceResult) },
@@ -111,9 +107,7 @@ export const visitorTimeline = defineOp({
   cli: "visitors timeline",
   cliExample: "agenticpages visitors timeline ana@client.com --days 30",
   request: {
-    params: wsParam.extend({
-      email: email.openapi({ param: { name: "email", in: "path" }, example: "ana@client.com" }),
-    }),
+    params: visitorParams,
     query: z.object({
       days: z.enum(["7", "30"]).default("30"),
       site: siteFilter,
