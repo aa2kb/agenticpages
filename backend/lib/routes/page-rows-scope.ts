@@ -12,6 +12,7 @@ import { sharedScope } from "../services/shared-scope";
 import { isSharedView } from "../services/shared-views";
 import type { WsAccess } from "../services/workspaces";
 import { containsText } from "./contains-text";
+import { unfiledPages } from "./unfiled-pages";
 
 export type RowScope = { ctx: AccessCtx; ws: WsAccess; user: User };
 export type RowQuery = {
@@ -47,7 +48,8 @@ function archivedPages({ ws, user, ctx }: RowScope): SQL | undefined {
     ),
   );
 }
-function primaryDrive(db: Db, { ws, user }: RowScope): SQL | undefined {
+/** The ID of the caller's own Personal Drive in this workspace. */
+function ownDrive(db: Db, { ws, user }: RowScope): SQL {
   const drives = db
     .select({ id: folders.id })
     .from(folders)
@@ -58,10 +60,17 @@ function primaryDrive(db: Db, { ws, user }: RowScope): SQL | undefined {
         sql`${folders.personal} = 1 AND ${folders.kind} = 'drive'`,
       ),
     );
+  return sql`${drives}`;
+}
+/** The pages directly in one folder. The caller's Personal Drive also holds their pages without a folder. */
+function inFolder(db: Db, scope: RowScope, folder: string): SQL | undefined {
   return or(
-    and(isNull(sites.folderId), eq(sites.ownerId, user.id)),
-    inArray(sites.folderId, drives),
+    eq(sites.folderId, folder),
+    and(unfiledPages(scope.user.id), sql`${folder} in ${ownDrive(db, scope)}`),
   );
+}
+function primaryDrive(db: Db, scope: RowScope): SQL | undefined {
+  return or(unfiledPages(scope.user.id), inArray(sites.folderId, ownDrive(db, scope)));
 }
 async function inView(
   db: Db,
@@ -90,7 +99,7 @@ export async function rowsIn(db: Db, scope: RowScope, query: RowQuery): Promise<
   );
   return and(
     or(inside, external.length > 0 ? isIn(sites.id, external) : undefined),
-    folder ? eq(sites.folderId, folder) : undefined,
+    folder ? inFolder(db, scope, folder) : undefined,
     containsText(search, [sites.name, sites.subdomain]),
   );
 }
