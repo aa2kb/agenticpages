@@ -143,7 +143,7 @@ function registerApiDocs(api: OpenAPIHono<AppEnv>): void {
         description:
           "Publish static sites from AI agents and people. Every operation has a matching `agenticpages` CLI command. " +
           'Errors are `{"error":{"code","message","requestId"}}`; creates accept `Idempotency-Key`; limits are reported in `X-RateLimit-*` headers. ' +
-          `Conventions: ${base}/docs/api-conventions.`,
+          `Conventions: [REST API guide](${base}/docs/api).`,
         license: { name: "MIT", url: "https://github.com/aa2kb/agenticpages/blob/main/LICENSE" },
         contact: { name: "AgenticPages", url: base },
       },

@@ -7,8 +7,69 @@ Every operation is in the [API Reference](/docs/api-reference), generated from [
 
 - **Base URL**: `https://agenticpages.dev/api`
 - **Auth**: an API key in `Authorization: Bearer ap_...` or `x-api-key: ap_...`.
-- **Errors**: `{"error":{"code":"...","message":"..."}}`. Read the message and fix the cause.
-- **Rate limits**: status `429`. Wait and try again later.
+
+## Errors
+
+Every API error has the same JSON shape:
+
+```json
+{
+  "error": {
+    "code": "invalid_request",
+    "message": "limit: Too big: expected number to be <=100",
+    "details": [{ "path": "limit", "message": "Too big: expected number to be <=100" }],
+    "requestId": "req_8Hq2kLm4Np6Rs8Tv0Wx2"
+  }
+}
+```
+
+- `code` is a short, stable name. Use it in your scripts.
+- `message` explains the problem to people. The text can change.
+- `details` lists the invalid fields, up to 50. It is only there when the input fails validation.
+- `requestId` is the id of the request. Every API response also has it in the `x-request-id` header. To trace a call, send your own id in that header: 8 to 128 letters, numbers or `. _ : -`.
+
+## Retry a create safely
+
+Send an `Idempotency-Key` header when you create a site, version, API key, domain or app. If the connection drops, repeat the same request with the same key. You get the first response back and nothing is created twice.
+
+```sh
+curl -X POST https://agenticpages.dev/api/sites \
+  -H "Authorization: Bearer $AGENTICPAGES_API_KEY" \
+  -H "Content-Type: application/json" \
+  -H "Idempotency-Key: create-my-portfolio-1" \
+  -d '{"name":"My portfolio"}'
+```
+
+- A key is 1 to 255 visible ASCII characters without spaces, such as a UUID. Use a new key for each new create.
+- A key works for 24 hours and belongs to your account.
+- A repeated response has the header `Idempotent-Replayed: true`.
+- The same key with a different path or body returns `422` and `idempotency_key_reused`.
+- If the first request is still running, you get `409` and `idempotency_in_progress`. Wait for the seconds in `Retry-After`.
+- Failed requests are not stored. Fix the request and send it again with the same key.
+
+Other operations ignore this header. On your own server it works only when `TOKEN_ENCRYPTION_KEY` is set.
+
+## Rate limits
+
+Each API key can make 600 requests per minute. Some operations, such as sign-in, have their own lower limit. Responses to requests with an API key show where you stand:
+
+| Header | Meaning |
+| --- | --- |
+| `X-RateLimit-Limit` | Requests allowed in the current window |
+| `X-RateLimit-Remaining` | Requests left in the current window |
+| `X-RateLimit-Reset` | When the window resets, in Unix seconds |
+
+Over the limit you get status `429` with the code `rate_limited`. Wait for the number of seconds in `Retry-After`, then try again.
+
+## Lists and pages
+
+Most lists take `page` (from 1) and `limit` (1 to 100), for example `/api/sites?page=2&limit=50`. The response has the items and a `page` object:
+
+```json
+{ "total": 120, "page": 2, "limit": 50, "pages": 3 }
+```
+
+Some lists return everything when you send neither. Reports and activity lists use `cursor` instead of `page`: send the `nextCursor` from the last response with the same filters. The [API Reference](/docs/api-reference) shows what each list takes.
 
 ## Temporary read-only mode
 
