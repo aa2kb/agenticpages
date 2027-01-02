@@ -29,6 +29,12 @@ const isFolderItem = check.object({
   starred: check.boolean,
   updatedAt: check.text,
 });
+const isOpenPage = check.object({
+  name: check.text,
+  viewerUrl: check.text,
+  url: check.text,
+  version: check.optional(check.nullable(check.number)),
+});
 /** Fields used by directory commands. Additional fields pass through unchanged. */
 export const directoryReplies = {
   pagesRows: check.object({
@@ -54,9 +60,7 @@ export const directoryReplies = {
   pagesOpen: check.object({
     access: check.text,
     role: check.text,
-    page: check.nullable(
-      check.object({ name: check.text, viewerUrl: check.text, url: check.text }),
-    ),
+    page: check.nullable(isOpenPage),
     comments: check.object({ enabled: check.boolean, count: check.number }),
   }),
   dashboard: check.object({

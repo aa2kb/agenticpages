@@ -6,6 +6,7 @@ const isThread = check.object({
   author: check.both(isPerson, check.object({ team: check.boolean, you: check.boolean })),
   body: check.text,
   path: check.nullable(check.text),
+  version: check.optional(check.nullable(check.number)),
   internal: check.boolean,
   resolved: check.boolean,
   createdAt: check.text,

@@ -1,11 +1,9 @@
-import { when } from "../output";
-import type { Result } from "../replies/check";
 import { discussionReplies } from "../replies/discussion";
 import { teamReplies } from "../replies/team";
 import { UsageError } from "../types";
 import type { Command, Ctx } from "../types";
 import { none } from "./empty-message";
-import { who } from "./person-name";
+import { threadsText } from "./threads-text";
 import { ws } from "./workspace-id";
 import { enc, wsFlag, siteArg } from "./workspace-options";
 /** Comments accept a page id or its address, also for pages shared with you (the server resolves it). */
@@ -17,19 +15,6 @@ const pageRef = (ctx: Ctx): string =>
       .replace(/^https?:\/\//, "")
       .replace(/[./].*$/, ""),
   );
-type Thread = Result<typeof discussionReplies.threadDetail>["thread"];
-const threadsText = (threads: Thread[], ctx: Ctx): string =>
-  threads
-    .map((t) =>
-      [
-        `${ctx.out.style.bold(who(t.author))}${t.internal ? " [internal]" : ""}${t.resolved ? " [resolved]" : ""} ${ctx.out.style.dim(`${when(t.createdAt)}  ${t.id}${t.path ? `  ${t.path}` : ""}`)}`,
-        `  ${t.body}`,
-        ...t.replies.map(
-          (r) => `    ↳ ${who(r.author)}: ${r.body} ${ctx.out.style.dim(when(r.createdAt))}`,
-        ),
-      ].join("\n"),
-    )
-    .join("\n\n");
 
 export const commentsCommands: Command[] = [
   {

@@ -59,6 +59,8 @@ export const comments = pgTable(
     path: text("path"),
     pinX: integer("pin_x"),
     pinY: integer("pin_y"),
+    /** The live page version when it was written. Null for comments from before this was kept. */
+    version: integer("version"),
     /** Only people who can edit the page see it. */
     internal: flag("internal")
       .notNull()

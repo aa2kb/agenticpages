@@ -138,6 +138,7 @@ export const pagesCommands: Command[] = [
                 [
                   ["page", res.page.name],
                   ["open", res.page.viewerUrl],
+                  ["live version", res.page.version],
                   ["your role", res.role],
                   ["open comments", res.comments.enabled ? res.comments.count : "off"],
                 ],
