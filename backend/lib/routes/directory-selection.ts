@@ -1,5 +1,6 @@
 import type { Folder, Site, User } from "../../db/schema";
 import { atLeast } from "../services/permissions";
+import { isOwnDrive } from "./is-own-drive";
 import type { PageEntry } from "./page-items";
 import type { SharedItems } from "./shared-items";
 
@@ -17,6 +18,10 @@ export type SearchInput = {
 type Filters = { q?: string | undefined; mine?: string | undefined; type?: string | undefined };
 const pageKinds: ReadonlySet<string> = new Set(["page", "presentation", "website", "app"]);
 
+/** Whether the open folder lists the page. The caller's Personal Drive also holds their pages without a folder. */
+function isInside(open: Folder, { folderId, ownerId }: Site, userId: string): boolean {
+  return folderId === null ? ownerId === userId && isOwnDrive(open, userId) : folderId === open.id;
+}
 function topLevel(input: SearchInput, pages: PageEntry[]): Selection {
   const { open, visibleFolders, user } = input;
   const fRows = visibleFolders.filter((folderRow) =>
@@ -26,14 +31,10 @@ function topLevel(input: SearchInput, pages: PageEntry[]): Selection {
   );
   const pRows = pages.filter((row) =>
     open
-      ? row.site.folderId === open.id
+      ? isInside(open, row.site, user.id)
       : !row.site.folderId ||
         visibleFolders.some(
-          (folderRow) =>
-            folderRow.personal &&
-            folderRow.ownerId === user.id &&
-            folderRow.kind === "drive" &&
-            folderRow.id === row.site.folderId,
+          (folderRow) => isOwnDrive(folderRow, user.id) && folderRow.id === row.site.folderId,
         ) ||
         !visibleFolders.some((f) => f.id === row.site.folderId),
   );
