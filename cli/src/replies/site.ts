@@ -2,6 +2,9 @@ import { check } from "./check";
 
 const isSite = check.object({
   role: check.optional(check.text),
+  inheritedFrom: check.optional(
+    check.nullable(check.object({ name: check.text, kind: check.text, memberCount: check.number })),
+  ),
   headerEnabled: check.boolean,
   commentsEnabled: check.boolean,
   workspaceSiteUrl: check.optional(check.nullable(check.text)),

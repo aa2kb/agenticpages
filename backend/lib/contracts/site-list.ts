@@ -115,6 +115,12 @@ export const listLinks = defineOp({
   tags: ["Sites"],
   access: "user",
   cli: "sites links",
-  request: { query: PageQuery },
+  request: {
+    query: PageQuery.extend({
+      workspace: z.string().max(64).optional().openapi({
+        description: "Only sites in this workspace (an id or `current`). Default: every workspace.",
+      }),
+    }),
+  },
   responses: { 200: jsonResponse(listLinksResponse200) },
 });

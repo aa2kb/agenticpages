@@ -2,7 +2,7 @@ import { table, when } from "../output";
 import { contentReplies } from "../replies/content";
 import type { Command } from "../types";
 import { sid } from "./site-id";
-import { siteArg } from "./site-options";
+import { siteArg, siteWorkspace } from "./site-options";
 
 const displayCount = (value: number | null): string => (value === null ? "-" : String(value));
 export const weeklyAnalyticsCommands: Command[] = [
@@ -12,6 +12,7 @@ export const weeklyAnalyticsCommands: Command[] = [
     ops: ["getWeeklyAnalytics"],
     args: [siteArg],
     flags: [
+      siteWorkspace,
       {
         name: "weeks",
         type: "number",

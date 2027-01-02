@@ -1,9 +1,10 @@
 import { details, table, when } from "../output";
 import { analyticsReplies } from "../replies/analytics";
-import { resolveSite } from "../resolve-site";
 import { UsageError } from "../types";
 import type { Command, Ctx } from "../types";
 import { none } from "./empty-message";
+import { sid } from "./site-id";
+import { siteWorkspace } from "./site-options";
 import { enc, siteArg } from "./workspace-options";
 
 const maxReaderLimit = 25;
@@ -45,6 +46,7 @@ export const siteStatisticsCommands: Command[] = [
     ops: ["getPageStats"],
     args: [siteArg],
     flags: [
+      siteWorkspace,
       {
         name: "days",
         type: "number",
@@ -77,7 +79,7 @@ export const siteStatisticsCommands: Command[] = [
     ],
     async run(ctx) {
       const query = statsQuery(ctx);
-      const id = await resolveSite(ctx.api, ctx.arg("site"));
+      const id = await sid(ctx);
       const res = await ctx.api.request("GET", `/api/sites/${enc(id)}/stats`, {
         check: analyticsReplies.sitesStats,
         query,

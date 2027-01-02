@@ -3,6 +3,8 @@ import { table, when } from "../output";
 import { directoryReplies } from "../replies/directory";
 import type { Command } from "../types";
 import { none } from "./empty-message";
+import { listFlags } from "./list-flags";
+import { paging } from "./paging";
 import { ws } from "./workspace-id";
 import { enc, wsFlag } from "./workspace-options";
 
@@ -18,25 +20,21 @@ export const pageMetricsCommands: Command[] = [
         name: "view",
         type: "string",
         value: "<view>",
-        description: "all (default drive), sites (all drives), starred or archive.",
+        description:
+          "all (default drive), sites (all drives), starred, archive, shared, shared-with-me or shared-by-me.",
       },
       {
         name: "folder",
         type: "string",
         value: "<id>",
-        description: "Folder or drive in the all view.",
+        description: "Only pages directly in this folder or drive.",
       },
-      { name: "page", type: "number", value: "<n>", description: "Page number, starting at 1." },
-      {
-        name: "limit",
-        type: "number",
-        value: "<n>",
-        description: "Rows per page, 1 to 100. Default 25.",
-      },
+      ...listFlags,
     ],
     examples: [
       "agenticpages pages rows --view sites",
       "agenticpages pages rows --view starred --limit 10",
+      "agenticpages pages rows --view shared-with-me --search report --sort name",
     ],
     async run(ctx) {
       const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/pages/rows`, {
@@ -44,8 +42,9 @@ export const pageMetricsCommands: Command[] = [
         query: {
           view: ctx.str("view"),
           folder: ctx.str("folder"),
-          page: ctx.num("page"),
-          limit: ctx.num("limit"),
+          q: ctx.str("search"),
+          sort: ctx.str("sort"),
+          ...paging(ctx),
         },
       });
       ctx.out.data(

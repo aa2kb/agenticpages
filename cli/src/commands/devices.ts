@@ -1,7 +1,8 @@
 import { table } from "../output";
 import { teamReplies } from "../replies/team";
-import { resolveSite } from "../resolve-site";
 import type { Command, Ctx } from "../types";
+import { sid } from "./site-id";
+import { siteWorkspace } from "./site-options";
 import { ws } from "./workspace-id";
 import { enc, wsFlag, siteArg, filterSite, deviceDays } from "./workspace-options";
 
@@ -75,14 +76,10 @@ export const devicesCommands: Command[] = [
     summary: "Viewer opens by device (page editors and managers).",
     ops: ["getPageDevices"],
     args: [siteArg],
-    flags: [deviceDays],
+    flags: [siteWorkspace, deviceDays],
     examples: ["agenticpages sites devices q3-review --days 7"],
     async run(ctx) {
-      await showDevices(
-        ctx,
-        `/api/sites/${enc(await resolveSite(ctx.api, ctx.arg("site")))}/devices`,
-        "site",
-      );
+      await showDevices(ctx, `/api/sites/${enc(await sid(ctx))}/devices`, "site");
     },
   },
 ];

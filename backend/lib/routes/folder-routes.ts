@@ -11,11 +11,13 @@ import { newId } from "../helpers/ids";
 import type { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
 import { checkDriveName } from "../services/drives";
+import { openFolderId } from "../services/permissions";
 import type { AccessCtx } from "../services/permissions";
 import { logActivity, resolveWorkspace } from "../services/workspaces";
 import type { WsAccess } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { accessFor } from "./access-for";
+import { breadcrumbs } from "./breadcrumbs";
 import { folderItems } from "./folder-items";
 import { folderMemberRows } from "./folder-member-rows";
 import { loadFolder } from "./load-folder";
@@ -94,10 +96,14 @@ function registerCreateFolder(api: OpenAPIHono<AppEnv>): void {
 function registerGetFolder(api: OpenAPIHono<AppEnv>): void {
   api.openapi(getFolder, async (c) => {
     const { folder, ctx } = await loadFolder(c, c.req.valid("param").id, "view");
+    const db = c.get("db");
+    const parentId = openFolderId(ctx, folder.parentId);
+    const parents = parentId ? await db.select().from(folders).where(eq(folders.id, parentId)) : [];
     return c.json(
       {
         folder: await firstFolder(c, ctx, folder),
-        members: await folderMemberRows(c.get("db"), folder.id),
+        members: await folderMemberRows(db, folder.id),
+        breadcrumb: breadcrumbs(folder, parents),
       },
       200,
     );

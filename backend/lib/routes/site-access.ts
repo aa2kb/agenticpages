@@ -4,27 +4,15 @@ import { eq, sql } from "drizzle-orm";
 import { sites } from "../../db/schema";
 import type { Site, Workspace } from "../../db/schema";
 import { setAccess } from "../contracts/site-access";
-import { badRequest, forbidden } from "../helpers/errors";
+import { badRequest } from "../helpers/errors";
 import { requireRow } from "../helpers/require-row";
 import { requirePage } from "../services/sites";
 import { siteView } from "../services/siteviews";
 import { logActivity } from "../services/workspaces";
 import type { AppEnv } from "../types";
+import { checkWorkspacePolicy } from "./check-workspace-policy";
 import { currentVersion } from "./current-version";
 
-function checkWorkspacePolicy(ws: Workspace, accessLevel: string | undefined): void {
-  if (!ws.clientAccess && (accessLevel === "public" || accessLevel === "gated")) {
-    throw forbidden(
-      "Client access is off in this workspace: pages can't be public or open to any email",
-    );
-  }
-  if (accessLevel === "domain" && !(ws.domainVerifiedAt && ws.domainSharing)) {
-    throw badRequest(
-      "Verify the workspace's domain and turn on domain sharing first",
-      "domain_sharing_off",
-    );
-  }
-}
 function checkAccessLevel(site: Site, ws: Workspace | null, accessLevel: string | undefined): void {
   if (site.workspaceId) {
     if (ws) checkWorkspacePolicy(ws, accessLevel);

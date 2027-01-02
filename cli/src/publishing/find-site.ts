@@ -16,7 +16,7 @@ async function siteDetails(ctx: Ctx, id: string): Promise<Site> {
 }
 async function existingSite(ctx: Ctx, siteRef: string): Promise<Site | null> {
   try {
-    const id = await resolveSite(ctx.api, siteRef);
+    const id = await resolveSite(ctx.api, siteRef, ctx.str("workspace"));
     return await siteDetails(ctx, id);
   } catch (error) {
     // Only a plain name can become a new site; an id (st_...) or an address must already exist.
@@ -31,10 +31,12 @@ async function explicitSite(ctx: Ctx): Promise<Site | null> {
   // can be run again. The folder name alone never picks an existing site: two "dist" folders must not collide.
   const explicit = (ctx.str("subdomain") ?? ctx.str("name"))?.trim();
   if (explicit) {
-    const id = await resolveSite(ctx.api, explicit).catch((error: unknown) => {
-      if (error instanceof CliError && error.code === "not_found") return null;
-      throw error;
-    });
+    const id = await resolveSite(ctx.api, explicit, ctx.str("workspace")).catch(
+      (error: unknown) => {
+        if (error instanceof CliError && error.code === "not_found") return null;
+        throw error;
+      },
+    );
     if (id) return siteDetails(ctx, id);
   }
   return null;

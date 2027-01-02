@@ -10,7 +10,7 @@ import { listOrEmpty } from "./list-or-empty";
 import { paging } from "./paging";
 import { plural } from "./plural";
 import { sid } from "./site-id";
-import { siteArg, versionArg, pageFlags } from "./site-options";
+import { siteArg, siteWorkspace, versionArg, pageFlags } from "./site-options";
 import { uploadFiles } from "./upload-files";
 
 export const filesCommands: Command[] = [
@@ -29,6 +29,7 @@ export const filesCommands: Command[] = [
       },
     ],
     flags: [
+      siteWorkspace,
       {
         name: "keep-folders",
         type: "boolean",
@@ -53,7 +54,7 @@ export const filesCommands: Command[] = [
     summary: "List a version’s files with creation and content modification times in UTC.",
     ops: ["listFiles"],
     args: [siteArg, versionArg],
-    flags: pageFlags,
+    flags: [...pageFlags, siteWorkspace],
     examples: ["agenticpages files list my-portfolio 3"],
     async run(ctx) {
       const res = await ctx.api.request(
@@ -94,6 +95,7 @@ export const filesCommands: Command[] = [
       { name: "path", required: true, description: "Complete file path in the version." },
     ],
     flags: [
+      siteWorkspace,
       {
         name: "output",
         type: "string",
@@ -136,7 +138,7 @@ export const filesCommands: Command[] = [
           "Full new path including the name. End folders with /. Existing paths are never replaced.",
       },
     ],
-    flags: [],
+    flags: [siteWorkspace],
     examples: [
       "agenticpages files transfer my-portfolio 3 copy index.html backup.html",
       "agenticpages files transfer my-portfolio 3 move docs/ archive/docs/",
@@ -166,7 +168,7 @@ export const filesCommands: Command[] = [
       versionArg,
       { name: "path", required: true, description: "Path of the file inside the site." },
     ],
-    flags: [],
+    flags: [siteWorkspace],
     examples: [
       "agenticpages files delete my-portfolio 3 old/page.html",
       "agenticpages files delete my-portfolio 3 old/page.html --yes",

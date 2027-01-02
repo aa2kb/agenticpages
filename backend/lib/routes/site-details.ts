@@ -5,8 +5,12 @@ import type { Context } from "hono";
 import { domains, files, versions } from "../../db/schema";
 import type { Site, Version, Domain } from "../../db/schema";
 import { getSite } from "../contracts/site-settings";
+import type { Db } from "../helpers/db";
 import { notFound } from "../helpers/errors";
 import { hasVerifiedCertificate } from "../services/domains";
+import { inheritedFrom } from "../services/inherited-from";
+import type { InheritedFrom } from "../services/inherited-from";
+import type { AccessCtx } from "../services/permissions";
 import { requirePage } from "../services/sites";
 import { siteView } from "../services/siteviews";
 import { workspaceAddress } from "../services/subdomains";
@@ -54,6 +58,14 @@ function chooseAddress(
   if (custom && hasVerifiedCertificate(custom)) return `https://${custom.hostname}`;
   return nested.workspaceSiteReady ? nested.workspaceSiteUrl : url;
 }
+async function sharedThrough(
+  db: Db,
+  access: AccessCtx,
+  folderId: string | null,
+): Promise<InheritedFrom | null> {
+  const found = await inheritedFrom(db, access, [folderId]);
+  return found.get(folderId ?? "") ?? null;
+}
 function hasActiveFiles(version: Version | undefined): boolean {
   return (version?.fileCount ?? 0) > 0;
 }
@@ -63,8 +75,11 @@ export function registerSiteDetails(api: OpenAPIHono<AppEnv>): void {
     const id = c.req.valid("param").id;
     // Fixed paths are registered first. Other non-site paths keep the endpoint 404.
     if (!id.startsWith("st_")) throw notFound("No such endpoint");
-    const { site, workspace, role } = await requirePage(c, id, "view");
-    const live = await activeDetails(c, site);
+    const { site, workspace, role, access } = await requirePage(c, id, "view");
+    const [live, inherited] = await Promise.all([
+      activeDetails(c, site),
+      sharedThrough(c.get("db"), access, site.folderId),
+    ]);
     const view = siteView(c.env, site, {
       currentVersion: live?.version ?? null,
       workspace: workspace?.workspaceSubdomain,
@@ -79,6 +94,7 @@ export function registerSiteDetails(api: OpenAPIHono<AppEnv>): void {
           ...view,
           ...nested,
           role,
+          inheritedFrom: inherited,
           activeDomainUrl,
           hasHomePage: Boolean(live?.hasHomePage),
         },

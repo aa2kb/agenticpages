@@ -29,6 +29,7 @@ const isFolderItem = check.object({
   starred: check.boolean,
   updatedAt: check.text,
 });
+const isPaging = check.object({ page: check.number, pages: check.number });
 /** Fields used by directory commands. Additional fields pass through unchanged. */
 export const directoryReplies = {
   pagesRows: check.object({
@@ -40,7 +41,7 @@ export const directoryReplies = {
         updatedAt: check.text,
       }),
     ),
-    page: check.object({ page: check.number, pages: check.number }),
+    page: isPaging,
   }),
   pagesMetrics: check.object({
     source: check.text,
@@ -90,9 +91,11 @@ export const directoryReplies = {
     ),
   }),
   drivesJoin: check.object({ ok: check.boolean }),
+  foldersList: check.object({ folders: check.list(isFolderItem), page: isPaging }),
   folderDetail: check.object({ folder: isFolderItem }),
   foldersGet: check.object({
     folder: isFolderItem,
+    breadcrumb: check.optional(check.list(check.object({ name: check.text }))),
     members: check.list(
       check.object({
         id: check.text,

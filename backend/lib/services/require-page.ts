@@ -5,7 +5,7 @@ import type { Site, Workspace } from "../../db/schema";
 import { sites, workspaces } from "../../db/schema";
 import { forbidden, notFound } from "../helpers/errors";
 import type { AppEnv } from "../types";
-import type { PageRole } from "./permissions";
+import type { AccessCtx, PageRole } from "./permissions";
 import { atLeast, loadAccess, openFolderId, policyColumns, roleFor } from "./permissions";
 
 /** Resolve the page and enforce the minimum role. `folderId` is null when the caller cannot open the folder. */
@@ -13,7 +13,12 @@ export async function requirePage(
   c: Context<AppEnv>,
   id: string,
   min: PageRole = "view",
-): Promise<{ site: Site; role: Exclude<PageRole, "none">; workspace: Workspace | null }> {
+): Promise<{
+  site: Site;
+  role: Exclude<PageRole, "none">;
+  workspace: Workspace | null;
+  access: AccessCtx;
+}> {
   const user = c.get("user");
   const [site] = await c
     .get("db")
@@ -47,6 +52,7 @@ export async function requirePage(
   }
 
   return {
+    access,
     site: { ...site, folderId: openFolderId(access, site.folderId) },
     role,
     workspace: ws,

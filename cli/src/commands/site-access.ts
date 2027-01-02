@@ -2,7 +2,7 @@ import { siteReplies } from "../replies/site";
 import { UsageError } from "../types";
 import type { Command } from "../types";
 import { sid } from "./site-id";
-import { siteArg, LEVELS } from "./site-options";
+import { siteArg, siteWorkspace, LEVELS } from "./site-options";
 
 export const siteAccessCommands: Command[] = [
   {
@@ -19,6 +19,7 @@ export const siteAccessCommands: Command[] = [
       },
     ],
     flags: [
+      siteWorkspace,
       {
         name: "comments",
         type: "boolean",
@@ -83,7 +84,7 @@ export const siteAccessCommands: Command[] = [
     summary: "Archive a page. Its link stops working until you restore it.",
     ops: ["archiveSite"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages sites archive my-portfolio"],
     async run(ctx) {
       const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/archive`, {
@@ -101,7 +102,7 @@ export const siteAccessCommands: Command[] = [
     summary: "Restore an archived page, with the same link.",
     ops: ["restoreSite"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages sites restore my-portfolio"],
     async run(ctx) {
       const res = await ctx.api.request("POST", `/api/sites/${await sid(ctx)}/restore`, {

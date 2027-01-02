@@ -7,7 +7,14 @@ import { checkKind } from "./check-kind";
 import { listOrEmpty } from "./list-or-empty";
 import { paging } from "./paging";
 import { sid } from "./site-id";
-import { siteArg, pageFlags, kindFlag, sourceFlag } from "./site-options";
+import {
+  siteArg,
+  siteWorkspace,
+  onlyWorkspace,
+  pageFlags,
+  kindFlag,
+  sourceFlag,
+} from "./site-options";
 
 export const siteSettingsCommands: Command[] = [
   {
@@ -15,7 +22,7 @@ export const siteSettingsCommands: Command[] = [
     summary: "Show one site.",
     ops: ["getSite"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: [
       "agenticpages sites get my-portfolio",
       "agenticpages sites get st_a1b2c3d4e5f6g7h8 --json",
@@ -37,6 +44,7 @@ export const siteSettingsCommands: Command[] = [
     ops: ["updateSite"],
     args: [siteArg],
     flags: [
+      siteWorkspace,
       { name: "name", type: "string", value: "<text>", description: "New display name." },
       {
         name: "subdomain",
@@ -107,7 +115,7 @@ export const siteSettingsCommands: Command[] = [
     summary: "Delete a site. It stops being served and its address stays reserved.",
     ops: ["deleteSite"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: [
       "agenticpages sites delete my-portfolio",
       "agenticpages sites delete my-portfolio --yes",
@@ -126,12 +134,12 @@ export const siteSettingsCommands: Command[] = [
     summary: "List site links with owners and viewer counts.",
     ops: ["listSiteLinks"],
     args: [],
-    flags: pageFlags,
+    flags: [...pageFlags, onlyWorkspace],
     examples: ["agenticpages sites links", "agenticpages sites links --limit 100 --json"],
     async run(ctx) {
       const res = await ctx.api.request("GET", "/api/sites/links", {
         check: siteReplies.sitesLinks,
-        query: paging(ctx),
+        query: { ...paging(ctx), workspace: ctx.str("workspace") },
       });
       ctx.out.data(
         res,

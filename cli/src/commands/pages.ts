@@ -68,7 +68,8 @@ export const pagesCommands: Command[] = [
         name: "search",
         type: "string",
         value: "<text>",
-        description: "Search every page and folder you can open.",
+        description:
+          "Search the chosen view or folder; without one, every page and folder you can open.",
       },
       {
         name: "sort",

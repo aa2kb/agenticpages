@@ -40,12 +40,16 @@ agenticpages domains reserved
 List a site's domains.
 
 ```sh
-agenticpages domains list <site>
+agenticpages domains list <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -67,6 +71,7 @@ agenticpages domains add <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--name <label>` | A name on one of our domains, e.g. docs. |
 | `--domain <domain>` | Which of our domains (see `domains available`). Default: the main one. |
 | `--fqdn <host>` | Your own domain, e.g. docs.example.com. |
@@ -83,12 +88,16 @@ agenticpages domains add my-portfolio --name docs
 Check a site's domains now.
 
 ```sh
-agenticpages domains verify <site>
+agenticpages domains verify <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -101,13 +110,17 @@ agenticpages domains verify my-portfolio
 Remove a domain from a site.
 
 ```sh
-agenticpages domains remove <site> <domain>
+agenticpages domains remove <site> <domain> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
 | `<domain>` | Domain id (dm_...) from `domains list`. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 

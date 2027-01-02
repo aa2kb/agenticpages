@@ -21,6 +21,7 @@ agenticpages versions create <site> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--base-version <n>` | Copy this live version or fail if it changed. |
 | `--empty` | Start with no files instead of a copy of the newest version. |
 
@@ -36,12 +37,16 @@ agenticpages versions create my-portfolio --empty
 List a site's versions, newest first.
 
 ```sh
-agenticpages versions list <site>
+agenticpages versions list <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -64,6 +69,7 @@ agenticpages versions activate <site> <version> [flags]
 
 | Flag | Description |
 | --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 | `--expected-active <n>` | Fail if the live version changed. |
 
 Examples:
@@ -77,12 +83,16 @@ agenticpages versions activate my-portfolio 3
 Go back to the published version before the live one (never the empty placeholder, version 0).
 
 ```sh
-agenticpages versions rollback <site>
+agenticpages versions rollback <site> [flags]
 ```
 
 | Argument | Description |
 | --- | --- |
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 
@@ -95,7 +105,7 @@ agenticpages versions rollback my-portfolio
 Choose the file shown at the site's root.
 
 ```sh
-agenticpages versions default-page <site> <version> <file>
+agenticpages versions default-page <site> <version> <file> [flags]
 ```
 
 | Argument | Description |
@@ -103,6 +113,10 @@ agenticpages versions default-page <site> <version> <file>
 | `<site>` | Site id (st_...) or its address, e.g. my-site. |
 | `<version>` | Version number. |
 | `<file>` | Path of a file in that version, e.g. index.html. |
+
+| Flag | Description |
+| --- | --- |
+| `--workspace <id>` | Workspace to look up the site name in. Default: your current workspace. |
 
 Examples:
 

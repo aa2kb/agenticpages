@@ -6,7 +6,7 @@ import type { Command, Ctx } from "../types";
 import { intArg } from "./integer-argument";
 import { plural } from "./plural";
 import { sid } from "./site-id";
-import { siteArg, versionArg } from "./site-options";
+import { siteArg, siteWorkspace, versionArg } from "./site-options";
 
 type Version = Result<typeof contentReplies.versionDetail>["version"];
 function previousVersion(versions: Version[], live: number | null): Version | undefined {
@@ -44,6 +44,7 @@ export const versionsCommands: Command[] = [
     ops: ["createVersion"],
     args: [siteArg],
     flags: [
+      siteWorkspace,
       {
         name: "base-version",
         type: "number",
@@ -81,7 +82,7 @@ export const versionsCommands: Command[] = [
     summary: "List a site's versions, newest first.",
     ops: ["listVersions"],
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages versions list my-portfolio"],
     async run(ctx) {
       const res = await ctx.api.request("GET", `/api/sites/${await sid(ctx)}/versions`, {
@@ -100,6 +101,7 @@ export const versionsCommands: Command[] = [
     ops: ["setActiveVersion"],
     args: [siteArg, versionArg],
     flags: [
+      siteWorkspace,
       {
         name: "expected-active",
         type: "number",
@@ -123,7 +125,7 @@ export const versionsCommands: Command[] = [
     ops: ["listVersions", "setActiveVersion"],
     composite: true,
     args: [siteArg],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages versions rollback my-portfolio"],
     async run(ctx) {
       const id = await sid(ctx);
@@ -161,7 +163,7 @@ export const versionsCommands: Command[] = [
         description: "Path of a file in that version, e.g. index.html.",
       },
     ],
-    flags: [],
+    flags: [siteWorkspace],
     examples: ["agenticpages versions default-page my-portfolio 3 about.html"],
     async run(ctx) {
       const res = await ctx.api.request(

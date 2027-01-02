@@ -9,8 +9,10 @@ import { getDashboard } from "../contracts/page-list";
 import type { Db } from "../helpers/db";
 import type { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
-import { atLeast, folderRole, roleFor } from "../services/permissions";
+import { atLeast, openFolderId, roleFor } from "../services/permissions";
 import type { AccessCtx, PageRole } from "../services/permissions";
+import { sharedPages } from "../services/shared-pages";
+import { sharedScope } from "../services/shared-scope";
 import { resolveWorkspace } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { accessFor } from "./access-for";
@@ -20,8 +22,8 @@ type Entry = { site: Site; role: PageRole };
 const DAY_MS = 86_400_000;
 async function countDashboard(
   db: Db,
-  { mine, editable, user }: { mine: Entry[]; editable: string[]; user: User },
-): Promise<{ myPages: number; views: number; openComments: number; starred: number }> {
+  { mine, editable }: { mine: Entry[]; editable: string[] },
+): Promise<{ myPages: number; views: number; openComments: number }> {
   const mineIds = mine.map((r) => r.site.id);
   const since = new Date(Date.now() - 30 * DAY_MS).toISOString().slice(0, 10);
   const [views] =
@@ -46,13 +48,10 @@ async function countDashboard(
             ),
           )
       : [{ n: 0 }];
-  const [starredN] = await db.select({ n: count() }).from(stars).where(eq(stars.userId, user.id));
-
   return {
     myPages: mine.length,
     views: views?.n ?? 0,
     openComments: open?.n ?? 0,
-    starred: starredN?.n ?? 0,
   };
 }
 async function continueReading(
@@ -106,18 +105,33 @@ async function recentComments(
 
   return recent;
 }
-function sharedPages(all: Entry[], user: User, ctx: AccessCtx): Entry[] {
-  return all
-    .filter(
-      (row) =>
-        row.site.ownerId !== user.id &&
-        (ctx.shareRoles.has(row.site.id) ||
-          (row.site.folderId != null &&
-            row.site.folderId !== "" &&
-            folderRole(ctx, row.site.folderId) !== "none")),
+/** The latest pages of this workspace in the "Shared with me" view. */
+async function latestShared(db: Db, ctx: AccessCtx, all: Entry[]): Promise<Entry[]> {
+  const byId = new Map(all.map((entry) => [entry.site.id, entry]));
+  const latest = await db
+    .select({ id: sites.id })
+    .from(sites)
+    .where(
+      and(
+        eq(sites.workspaceId, requireRow(ctx.workspace).id),
+        eq(sites.status, "active"),
+        sharedPages(db, await sharedScope(db, ctx), "shared-with-me"),
+      ),
     )
-    .toSorted((a, b) => b.site.updatedAt.getTime() - a.site.updatedAt.getTime())
-    .slice(0, 4);
+    .orderBy(desc(sites.updatedAt))
+    .limit(4);
+  return latest.flatMap(({ id }) => byId.get(id) ?? []);
+}
+/** How many items the Starred view of this workspace shows. */
+async function countStarred(
+  db: Db,
+  { userId, ctx, all }: { userId: string; ctx: AccessCtx; all: Entry[] },
+): Promise<number> {
+  const pages = new Set(all.map(({ site }) => site.id));
+  const starred = await db.select().from(stars).where(eq(stars.userId, userId));
+  return starred.filter(({ itemType, itemId }) =>
+    itemType === "folder" ? openFolderId(ctx, itemId) !== null : pages.has(itemId),
+  ).length;
 }
 /** Register the page dashboard with visits, comments, counts and shared pages. */
 export function registerPageDashboard(api: OpenAPIHono<AppEnv>): void {
@@ -141,16 +155,17 @@ export function registerPageDashboard(api: OpenAPIHono<AppEnv>): void {
       .filter((r) => r.role !== "none");
     const mine = all.filter((r) => r.site.ownerId === user.id);
     const editable = all.filter((r) => atLeast(r.role, "edit")).map((r) => r.site.id);
-    const shared = sharedPages(all, user, ctx);
-    const [stats, cont, recent, sharedItems] = await Promise.all([
-      countDashboard(db, { mine, editable, user }),
+    const shared = await latestShared(db, ctx, all);
+    const [stats, starred, cont, recent, sharedItems] = await Promise.all([
+      countDashboard(db, { mine, editable }),
+      countStarred(db, { userId: user.id, ctx, all }),
       continueReading(c, ctx, all),
       recentComments(db, user, editable),
       pageItems(c, ctx, shared),
     ]);
     return c.json(
       {
-        stats,
+        stats: { ...stats, starred },
         continue: cont,
         recentComments: recent.map(({ c: comment, name }) => ({
           id: comment.id,

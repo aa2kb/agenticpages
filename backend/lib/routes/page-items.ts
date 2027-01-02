@@ -2,12 +2,13 @@ import { and, count, inArray, isNull, sql } from "drizzle-orm";
 import type { Context } from "hono";
 
 import { comments, folders, siteShares } from "../../db/schema";
-import type { Site } from "../../db/schema";
+import type { Site, Workspace } from "../../db/schema";
 import type { PageItemSchema } from "../contracts/directory";
 import type { Db } from "../helpers/db";
 import { distinct } from "../helpers/distinct";
 import type { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
+import { inheritedFrom } from "../services/inherited-from";
 import { openFolderId } from "../services/permissions";
 import type { AccessCtx, PageRole } from "../services/permissions";
 import { starredItems } from "../services/starred-items";
@@ -17,8 +18,9 @@ import { person } from "./person";
 import { usersById } from "./users-by-id";
 
 type PageItem = Omit<z.infer<typeof PageItemSchema>, "activity">;
-type Entry = { site: Site; role: PageRole };
-async function folderNames(db: Db, rows: Entry[]): Promise<Map<string, string>> {
+/** A page with the caller's role. `workspace` is set when it belongs to a workspace the caller is not in. */
+export type PageEntry = { site: Site; role: PageRole; workspace?: Workspace };
+async function folderNames(db: Db, rows: PageEntry[]): Promise<Map<string, string>> {
   const ids = distinct(rows.map((r) => r.site.folderId));
   if (ids.length === 0) return new Map<string, string>();
   const found = await db
@@ -52,40 +54,54 @@ async function countsByPage(
 
   return new Map(cc.map((r) => [r.id, r]));
 }
+type Counts = Pick<PageItem, "guestCount" | "commentCount" | "openComments">;
 async function pageBatch(
   c: Context<AppEnv>,
   ctx: AccessCtx,
-  entries: Entry[],
+  entries: PageEntry[],
 ): Promise<PageItem[]> {
-  const rows = entries.map(({ site, role }) => ({
-    site: { ...site, folderId: openFolderId(ctx, site.folderId) },
-    role,
+  const rows = entries.map((entry) => ({
+    ...entry,
+    site: { ...entry.site, folderId: openFolderId(ctx, entry.site.folderId) },
   }));
   const db = c.get("db");
   const ids = rows.map((r) => r.site.id);
   if (ids.length === 0) return [];
 
-  const [owners, folderName, guests, counts, starred] = await Promise.all([
+  // Guests and comments of another workspace's page are not the caller's to count.
+  const inside = rows.filter((r) => !r.workspace).map((r) => r.site.id);
+
+  const [owners, folderName, inherited, guests, counts, starred] = await Promise.all([
     usersById(
       db,
       rows.map((row) => row.site.ownerId),
     ),
     folderNames(db, rows),
-    shareCountsByPage(db, ids),
-    countsByPage(db, ids),
+    inheritedFrom(
+      db,
+      ctx,
+      rows.map((row) => row.site.folderId),
+    ),
+    shareCountsByPage(db, inside),
+    countsByPage(db, inside),
     starredItems(db, c.get("user").id, { ids, type: "page" }),
   ]);
-  return rows.map(({ site: pageSite, role }) => ({
+  const countsOf = (id: string): Counts => ({
+    guestCount: guests.get(id) ?? 0,
+    commentCount: counts.get(id)?.n ?? 0,
+    openComments: counts.get(id)?.open ?? 0,
+  });
+  return rows.map(({ site: pageSite, role, workspace }) => ({
     ...pageRow(c, pageSite, {
       role,
       starred: starred.has(pageSite.id),
-      workspace: requireRow(ctx.workspace).workspaceSubdomain,
+      workspace: (workspace ?? requireRow(ctx.workspace)).workspaceSubdomain,
+      external: workspace ? { workspaceName: workspace.name } : null,
+      inheritedFrom: inherited.get(pageSite.folderId ?? ""),
     }),
     folderName: pageSite.folderId ? (folderName.get(pageSite.folderId) ?? null) : null,
     owner: person(owners.get(pageSite.ownerId), pageSite.ownerId),
-    guestCount: guests.get(pageSite.id) ?? 0,
-    commentCount: counts.get(pageSite.id)?.n ?? 0,
-    openComments: counts.get(pageSite.id)?.open ?? 0,
+    ...countsOf(pageSite.id),
   }));
 }
 
@@ -94,7 +110,7 @@ async function pageBatch(
 export async function pageItems(
   c: Context<AppEnv>,
   ctx: AccessCtx,
-  rows: Entry[],
+  rows: PageEntry[],
 ): Promise<PageItem[]> {
   // Keep each directory aggregation within PostgreSQL's parameter limit across large drives.
   if (rows.length > 90) {

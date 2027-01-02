@@ -5,6 +5,13 @@ export const siteArg: ArgSpec = {
   required: true,
   description: "Site id (st_...) or its address, e.g. my-site.",
 };
+/** For every command that finds a site by name or address. */
+export const siteWorkspace: FlagSpec = {
+  name: "workspace",
+  type: "string",
+  value: "<id>",
+  description: "Workspace to look up the site name in. Default: your current workspace.",
+};
 export const versionArg: ArgSpec = {
   name: "version",
   required: true,
@@ -19,6 +26,14 @@ export const pageFlags: FlagSpec[] = [
     description: "Rows per page, 1 to 100. Default 20.",
   },
 ];
+
+/** Limits a list over all workspaces to one of them. */
+export const onlyWorkspace: FlagSpec = {
+  name: "workspace",
+  type: "string",
+  value: "<id>",
+  description: "Only sites in this workspace. Use current for the current one.",
+};
 
 export const LEVELS = ["private", "workspace", "domain", "gated", "public"];
 export const kindFlag: FlagSpec = {
