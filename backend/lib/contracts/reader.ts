@@ -3,6 +3,7 @@ import { OkSchema } from "../helpers/schemas";
 import { MeSchema } from "./viewer";
 
 const INVITE_TOKEN_LENGTH = 43;
+const CODE_LENGTH = 6;
 const LABEL_LENGTH = 63;
 const NAME_LENGTH = 80;
 const EMAIL_LENGTH = 320;
@@ -45,6 +46,7 @@ const useInviteBody = z.object({
   code: z
     .string()
     .trim()
+    .length(CODE_LENGTH)
     .regex(/^\d{6}$/)
     .optional()
     .openapi({ description: "The 6-digit code we emailed to the invited address." }),
