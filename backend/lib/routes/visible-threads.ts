@@ -1,9 +1,9 @@
 import type { Comment } from "../../db/schema";
-import { atLeast } from "../services/permissions";
-import { isMine } from "./comment-author";
 import type { Viewer } from "./comment-team";
-import { isTeam } from "./team-author";
-import { threadView } from "./thread-view";
+import { visibleThread } from "./visible-thread";
+import type { Thread } from "./visible-thread";
+
+type Status = "open" | "resolved" | "all";
 
 function repliesByParent(rows: Comment[]): Map<string, Comment[]> {
   const byParent = new Map<string, Comment[]>();
@@ -14,34 +14,24 @@ function repliesByParent(rows: Comment[]): Map<string, Comment[]> {
   }
   return byParent;
 }
-function matchesStatus(root: Comment, status: "open" | "resolved" | "all"): boolean {
+function matchesStatus(root: Comment, status: Status): boolean {
   return status === "all" || (status === "resolved") === Boolean(root.resolvedAt);
 }
-/** Threads one viewer may see on one page, with the count of hidden ones. */
 
+/** Threads one viewer may see on one page, with the count of other readers' hidden threads. */
 export function visibleThreads(
   viewer: Viewer,
   rows: Comment[],
-  { visibility, status }: { visibility: "own" | "all"; status: "open" | "resolved" | "all" },
-): { threads: ReturnType<typeof threadView>[]; hidden: number } {
-  const editor = atLeast(viewer.role, "edit");
-  const roots = rows.filter((r) => !r.parentId);
+  status: Status = "all",
+): { threads: Thread[]; hidden: number } {
   const byParent = repliesByParent(rows);
-  const sees = (c: Comment): boolean =>
-    editor || visibility === "all" || isMine(viewer.who, c) || isTeam(viewer, c);
   let hidden = 0;
-  const threads = [];
-  for (const root of roots) {
-    if (root.internal && !editor) continue;
-    if (!sees(root)) {
-      hidden++;
-      continue;
-    }
-    if (!matchesStatus(root, status)) continue;
-    const replies = (byParent.get(root.id) ?? [])
-      .filter((reply) => sees(reply))
-      .toSorted((a, b) => a.createdAt.getTime() - b.createdAt.getTime());
-    threads.push(threadView(viewer, root, replies));
+  const threads: Thread[] = [];
+  for (const root of rows.filter((row) => !row.parentId)) {
+    const thread = visibleThread(viewer, root, byParent.get(root.id) ?? []);
+    if (thread && matchesStatus(root, status)) threads.push(thread);
+    // Never hint at internal notes.
+    if (!thread && !root.internal) hidden++;
   }
   return { threads, hidden };
 }

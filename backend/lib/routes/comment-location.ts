@@ -1,16 +1,20 @@
 import type { Comment } from "../../db/schema";
 
-/** Keep page coordinates and visibility on the thread root only. */
-export function commentLocation(body: {
-  parentId?: string | undefined | null;
-  pin?: { x: number; y: number } | undefined | null;
-  path?: string | undefined | null;
+type NewComment = {
+  pin?: { x: number; y: number } | undefined;
+  path?: string | undefined;
   internal?: boolean | undefined;
-}): Pick<Comment, "path" | "pinX" | "pinY" | "internal"> {
+};
+/** Keep page coordinates on the thread root only. A reply is as internal as its thread. */
+export function commentLocation(
+  { pin, path, internal }: NewComment,
+  root: Comment | null,
+): Pick<Comment, "path" | "pinX" | "pinY" | "internal"> {
+  if (root) return { path: null, pinX: null, pinY: null, internal: root.internal };
   return {
-    path: body.parentId ? null : (body.path ?? null),
-    pinX: !body.parentId && body.pin ? Math.round(body.pin.x * 1000) : null,
-    pinY: !body.parentId && body.pin ? body.pin.y : null,
-    internal: body.parentId ? false : Boolean(body.internal),
+    path: path ?? null,
+    pinX: pin ? Math.round(pin.x * 1000) : null,
+    pinY: pin?.y ?? null,
+    internal: internal ?? false,
   };
 }
