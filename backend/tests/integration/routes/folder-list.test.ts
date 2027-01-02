@@ -34,7 +34,11 @@ it("shows each person the folders they can open in the directory, and hides the 
   for (const { key } of [owner, mia, lee]) {
     const listed = await harness.get(`${base}/folders?limit=100`, { key });
     const directory = await harness.get(`${base}/pages`, { key });
-    expect(listed.field("folders")).toEqual(directory.field("folders"));
+    // Two Personal Drives share a name and can share a time, so compare by ID.
+    const [inList, inDirectory] = [listed, directory].map((answer) =>
+      answer.field("folders").toSorted((left, right) => left.id.localeCompare(right.id)),
+    );
+    expect(inList).toEqual(inDirectory);
   }
   const admin = await harness.get(`${base}/folders?q=alone`, { key: owner.key });
   expect(names(admin.field("folders"))).toEqual(["Alone"]);
