@@ -29,7 +29,7 @@ const isSite = check.object({
   createdAt: check.text,
   updatedAt: check.text,
 });
-const isPage = check.object({
+export const isPage = check.object({
   total: check.number,
   page: check.number,
   limit: check.number,

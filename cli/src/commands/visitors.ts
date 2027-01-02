@@ -3,14 +3,16 @@ import type { Result } from "../replies/check";
 import { discussionReplies } from "../replies/discussion";
 import type { Command } from "../types";
 import { none } from "./empty-message";
+import { visitorCommentsCommands } from "./visitor-comments";
 import { ws } from "./workspace-id";
-import { enc, wsFlag } from "./workspace-options";
+import { enc, visitorSite, wsFlag } from "./workspace-options";
 
 type Visitor = Result<typeof discussionReplies.visitorsGet>["visitor"];
 
 function visitorSource(visitor: Visitor): string {
-  const { type, by } = visitor.source;
-  if (type === "invited") return by ? `Invited by ${by}` : "Invited";
+  const { type, by, invitedBy } = visitor.source;
+  const people = invitedBy?.join(", ") ?? by ?? "";
+  if (type === "invited") return people === "" ? "Invited" : `Invited by ${people}`;
   return type === "comment" ? "Public comment" : "Email link";
 }
 export const visitorsCommands: Command[] = [
@@ -28,12 +30,17 @@ export const visitorsCommands: Command[] = [
         description: "Filter by status. Default all.",
       },
       { name: "search", type: "string", value: "<text>", description: "Match an email or name." },
+      visitorSite,
     ],
-    examples: ["agenticpages visitors list", "agenticpages visitors list --status invited --json"],
+    examples: [
+      "agenticpages visitors list",
+      "agenticpages visitors list --status invited --json",
+      "agenticpages visitors list --site st_a1b2c3d4e5f6g7h8",
+    ],
     async run(ctx) {
       const res = await ctx.api.request("GET", `/api/workspaces/${ws(ctx)}/visitors`, {
         check: discussionReplies.visitorsList,
-        query: { status: ctx.str("status"), q: ctx.str("search") },
+        query: { status: ctx.str("status"), q: ctx.str("search"), site: ctx.str("site") },
       });
 
       ctx.out.data(
@@ -78,13 +85,16 @@ export const visitorsCommands: Command[] = [
     summary: "One visitor's pages and comments (admins).",
     ops: ["getVisitor"],
     args: [{ name: "email", required: true, description: "The visitor's email." }],
-    flags: [wsFlag],
-    examples: ["agenticpages visitors get ana@client.com"],
+    flags: [wsFlag, visitorSite],
+    examples: [
+      "agenticpages visitors get ana@client.com",
+      "agenticpages visitors get ana@client.com --site st_a1b2c3d4e5f6g7h8",
+    ],
     async run(ctx) {
       const res = await ctx.api.request(
         "GET",
         `/api/workspaces/${ws(ctx)}/visitors/${enc(ctx.arg("email"))}`,
-        { check: discussionReplies.visitorsGet },
+        { check: discussionReplies.visitorsGet, query: { site: ctx.str("site") } },
       );
       ctx.out.data(res, () =>
         [
@@ -93,6 +103,7 @@ export const visitorsCommands: Command[] = [
               ["email", res.visitor.email],
               ["name", res.visitor.name ?? "-"],
               ["status", res.visitor.status],
+              ["source", visitorSource(res.visitor)],
               ["views", res.visitor.views],
               ["comments", res.visitor.comments],
               ["last seen", when(res.visitor.lastSeenAt)],
@@ -121,4 +132,5 @@ export const visitorsCommands: Command[] = [
       );
     },
   },
+  ...visitorCommentsCommands,
 ];

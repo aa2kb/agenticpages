@@ -28,6 +28,33 @@ agenticpages sites stats my-site --section readers --limit 10 --json
 
 Use `GET /api/sites/{id}/stats` with `section=traffic` or `section=readers` for the same reports. Omitting the section keeps the combined report with up to 50 readers.
 
+## Visitors and their comments
+
+**Visitors** lists people outside the team who were invited to a page, opened one or commented. A visitor is **Active** after the first verified visit and **Invited** until then. Pass a site ID to count one page only: the table, the totals and the visitor's details then use that page alone.
+
+```sh
+agenticpages visitors list --site st_a1b2c3d4e5f6g7h8
+agenticpages visitors get ana@example.org
+agenticpages visitors comments ana@example.org --limit 20
+```
+
+The comments list starts with the newest and has as many entries as the visitor's comment count. Replies count too. Internal notes, replies to them and deleted comments do not. Each entry has a link that opens its thread in the page's viewer.
+
+## Workspace analytics
+
+`agenticpages analytics workspace` reports 7, 30 or 90 UTC days.
+
+- **New readers** are people outside the team whose first verified visit to the workspace is in the period.
+- **Repeat readers** visited in the period and also before it.
+- **Comments by folder** groups the threads started and the replies written in the period by the folder of their page. Open and resolved show the state of those threads now.
+
+Use `--folder` for one folder or drive and everything below it.
+
+```sh
+agenticpages analytics workspace --days 7
+agenticpages analytics workspace --days 90 --folder fd_a1b2c3d4e5f6g7h8 --json
+```
+
 ## Visitor timeline
 
 Open **Visitors** and choose a person to see their sites, activity, devices and timeline. Owners and admins can review activity across their workspace, excluding other members’ Personal Drives. Select a site or choose 7 or 30 days. Times in the API are UTC milliseconds.
@@ -54,7 +81,7 @@ Use `--site` with a site ID to narrow either command. Pass `nextCursor` as `--cu
 
 Both the workspace and site must allow analytics. Basic analytics counts viewer opens by device and records accepted invitations and link use. **Detailed visitor analytics** is off by default. When enabled it adds a disclosed image to new invitation emails and collects browser, platform, protected sign-in and measured HTML activity. Review your visitor notices and permissions before enabling it. The image cannot sign anyone in. Removing the share removes its message history.
 
-Requests with Do Not Track or Global Privacy Control skip measurement. Turning collection off preserves prior history. Viewer device totals cover 90 days. Individual open and message details expire after 30 days. Access records, comments and lifetime profile totals are separate. Older emails cannot report image loads retroactively.
+Requests with Do Not Track or Global Privacy Control skip measurement. Turning collection off preserves prior history. With analytics off, only the time of a visitor's first verified visit to each page is kept, so that their status is right. Views, paths and devices are not. Viewer device totals cover 90 days. Individual open and message details expire after 30 days. Access records, comments and lifetime profile totals are separate. Older emails cannot report image loads retroactively.
 
 ```sh
 agenticpages workspaces update --detailed-analytics

@@ -3,6 +3,7 @@ import { faviconSvg } from "../brand/brand";
 import { signToken } from "../helpers/hash";
 import { randomSecret } from "../helpers/ids";
 import type { ViewerShellClaims } from "../helpers/token-claims";
+import { COMMENT_ID, THREAD_PARAMETER } from "../services/thread-url";
 import type { Bindings } from "../types";
 
 // Embed our tab icon without fetching anything from the page owner's files.
@@ -12,6 +13,14 @@ const PROOF_MINUTES = 30;
 const PROOF_LIFETIME = PROOF_MINUTES * MINUTE;
 const NONCE_BYTES = 20;
 const icon = `data:image/svg+xml,${encodeURIComponent(faviconSvg())}`;
+
+/** Browser code: `search()` is the address's query without the thread a link names, `thread` is that thread. */
+const threadScript = `
+const search=()=>{
+  const rest=location.search.slice(1).split('&').filter(part=>!/^${THREAD_PARAMETER}(=|$)/.test(part)).join('&');
+  return rest&&'?'+rest;
+};
+const thread=new URLSearchParams(location.search).get('${THREAD_PARAMETER}');`;
 
 /** A host may embed exactly one trusted viewer. Site HTML is never served from this origin. */
 export async function viewerShell(request: Request, env: Bindings, site: Site): Promise<Response> {
@@ -33,8 +42,11 @@ export async function viewerShell(request: Request, env: Bindings, site: Site): 
 <body><iframe allow="fullscreen; clipboard-write" title="AgenticPages"></iframe><script nonce="${nonce}">
 const viewer=document.querySelector('iframe'), app=${JSON.stringify(app)};
 const prefix=${JSON.stringify(env.WORKSPACE_VIEWER === "1" ? `/${site.subdomain}` : "")};
-const path=()=>(location.pathname.slice(prefix.length)||'/')+location.search+location.hash;
-viewer.src=app+'/viewer/${encodeURIComponent(site.subdomain)}#'+new URLSearchParams({proof:'${proof}',path:path()});
+${threadScript}
+const path=()=>(location.pathname.slice(prefix.length)||'/')+search()+location.hash;
+const entry=new URLSearchParams({proof:'${proof}',path:path()});
+if(${COMMENT_ID}.test(thread))entry.set('thread',thread);
+viewer.src=app+'/viewer/${encodeURIComponent(site.subdomain)}#'+entry;
 addEventListener('message',e=>{
   if(e.source!==viewer.contentWindow||e.origin!==app||!['ap:location','ap:viewer-location'].includes(e.data?.type))return;
   const p=e.data.path;

@@ -1,8 +1,8 @@
 import type { OpenAPIHono } from "@hono/zod-openapi";
-import { and, eq, gte, inArray, isNull } from "drizzle-orm";
+import { and, gte, inArray, sql } from "drizzle-orm";
 
 import { comments, pageViewDays, pageVisits, sites } from "../../db/schema";
-import type { Site } from "../../db/schema";
+import type { Folder, Site } from "../../db/schema";
 import { getWorkspaceAnalytics } from "../contracts/workspace-analytics";
 import type { getWorkspaceAnalyticsResponse200 } from "../contracts/workspace-analytics";
 import type { Db } from "../helpers/db";
@@ -11,40 +11,45 @@ import { requireWsAdmin } from "../services/workspaces";
 import type { AppEnv } from "../types";
 import { aggregateComments } from "./aggregate-comments";
 import { aggregateViews } from "./aggregate-views";
+import { commentsByFolder } from "./comments-by-folder";
+import { countedComment } from "./counted-comment";
+import { earlierReaders } from "./earlier-readers";
 import { fillDays } from "./fill-days";
 import { since } from "./insight-date";
+import { reportFolders } from "./report-folders";
 import { reportScope } from "./report-scope";
 import { teamEmails } from "./team-emails";
 import { teamStatistics } from "./team-statistics";
+import { withSubfolders } from "./with-subfolders";
 
 type Analytics = z.infer<typeof getWorkspaceAnalyticsResponse200>;
 type Members = Awaited<ReturnType<typeof teamEmails>>;
+type Scope = { workspaceId: string; userId: string; folder: string | undefined; days: number };
 async function workspaceData(
   db: Db,
-  {
-    workspaceId,
-    userId,
-    folder,
-    days,
-  }: { workspaceId: string; userId: string; folder: string | undefined; days: number },
+  { workspaceId, userId, folder, days }: Scope,
 ): Promise<{
   pages: Site[];
+  folders: Map<string, Folder>;
   fromDate: Date;
   viewRows: (typeof pageViewDays.$inferSelect)[];
   team: Members;
   cms: (typeof comments.$inferSelect)[];
   activeSince: { email: string }[];
+  earlier: Set<string>;
 }> {
-  const pages = await db
-    .select()
-    .from(sites)
-    .where(and(reportScope(workspaceId, userId), folder ? eq(sites.folderId, folder) : undefined));
+  const scope = reportScope(workspaceId, userId);
+  const folders = await reportFolders(db, workspaceId, userId);
+  const inFolder =
+    folder === undefined ? undefined : inArray(sites.folderId, withSubfolders(folders, folder));
+  const pages = await db.select().from(sites).where(and(scope, inFolder));
   const ids = pages.length > 0 ? pages.map((p) => p.id) : ["-"];
 
   const from = since(days);
   const fromDate = new Date(`${from}T00:00:00Z`);
 
-  const [viewRows, team, cms, activeSince] = await Promise.all([
+  const counted = sql.raw(countedComment("comments"));
+  const [viewRows, team, cms, activeSince, earlier] = await Promise.all([
     db
       .select()
       .from(pageViewDays)
@@ -53,14 +58,29 @@ async function workspaceData(
     db
       .select()
       .from(comments)
-      .where(and(inArray(comments.siteId, ids), isNull(comments.deletedAt))),
+      .where(and(inArray(comments.siteId, ids), counted)),
     db
       .select({ email: pageVisits.email })
       .from(pageVisits)
       .where(and(inArray(pageVisits.siteId, ids), gte(pageVisits.lastAt, fromDate))),
+    earlierReaders(db, scope, fromDate),
   ]);
-  return { pages, fromDate, viewRows, team, cms, activeSince };
+  return { pages, folders, fromDate, viewRows, team, cms, activeSince, earlier };
 }
+type DayTotals = ReturnType<typeof aggregateViews>["dayAgg"];
+type ReaderTotals = Pick<Analytics["totals"], "newReaders" | "repeatReaders">;
+
+const dailySeries = (days: number, dayAgg: DayTotals): Analytics["daily"] =>
+  fillDays(
+    days,
+    Array.from(dayAgg, ([day, { views, visitors }]) => ({ day, views, visitors: visitors.size })),
+  );
+
+function readerTotals(guests: Set<string>, earlier: Set<string>): ReaderTotals {
+  const repeatReaders = [...guests].filter((email) => earlier.has(email)).length;
+  return { newReaders: guests.size - repeatReaders, repeatReaders };
+}
+
 type WorkspaceData = Awaited<ReturnType<typeof workspaceData>>;
 function workspaceSummary(
   data: WorkspaceData,
@@ -69,8 +89,8 @@ function workspaceSummary(
     env,
     workspaceLabel,
   }: { days: number; env: AppEnv["Bindings"]; workspaceLabel: string | null },
-): Analytics {
-  const { pages, fromDate, viewRows, team, cms, activeSince } = data;
+): Omit<Analytics, "analyticsEnabled"> {
+  const { pages, folders, fromDate, viewRows, team, cms, activeSince, earlier } = data;
   const byId = new Map(pages.map((p) => [p.id, p]));
 
   const teamSet = new Set(team.map((r) => r.member.email.toLowerCase()));
@@ -97,21 +117,17 @@ function workspaceSummary(
       pages: pages.filter((p) => !p.archivedAt).length,
       published: pages.filter((p) => p.createdAt >= fromDate).length,
       comments: recentCms.length,
+      replies: recentCms.filter((m) => m.parentId !== null).length,
+      ...readerTotals(mix.guests, earlier),
       members: team.filter((r) => r.member.status === "active").length,
       activeMembers: activeMembers.size,
     },
-    daily: fillDays(
-      days,
-      [...dayAgg.entries()].map(([day, aggregate]) => ({
-        day,
-        views: aggregate.views,
-        visitors: aggregate.visitors.size,
-      })),
-    ),
+    daily: dailySeries(days, dayAgg),
     topPages,
     people,
     readerMix: { team: mix.team.size, guests: mix.guests.size, anonymous: mix.anonymous.size },
     commentsByPage,
+    commentsByFolder: commentsByFolder(recentCms, byId, folders),
   };
 }
 /** Register workspace analytics for admins. */
@@ -128,9 +144,8 @@ export function registerWorkspaceAnalytics(api: OpenAPIHono<AppEnv>): void {
       folder: query.folder,
       days,
     });
-    return c.json(
-      workspaceSummary(data, { days, env: c.env, workspaceLabel: workspace.workspaceSubdomain }),
-      200,
-    );
+    const workspaceLabel = workspace.workspaceSubdomain;
+    const summary = workspaceSummary(data, { days, env: c.env, workspaceLabel });
+    return c.json({ analyticsEnabled: workspace.analyticsEnabled, ...summary }, 200);
   });
 }

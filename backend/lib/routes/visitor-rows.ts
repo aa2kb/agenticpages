@@ -1,9 +1,9 @@
-import { and, inArray, isNull, sql } from "drizzle-orm";
-
-import { comments, pageVisits, siteShares, sites } from "../../db/schema";
+import { sites } from "../../db/schema";
 import type { Site } from "../../db/schema";
 import type { VisitorSchema } from "../contracts/visitors";
 import type { Db } from "../helpers/db";
+import { distinct } from "../helpers/distinct";
+import { notFound } from "../helpers/errors";
 import type { z } from "../helpers/openapi";
 import { requireRow } from "../helpers/require-row";
 import type { AppEnv } from "../types";
@@ -11,68 +11,55 @@ import { pageRef } from "./page-ref";
 import { reportScope } from "./report-scope";
 import { teamEmails } from "./team-emails";
 import { visitorNames } from "./visitor-names";
+import { visitorRecords } from "./visitor-records";
 import type { VisitorTotal } from "./visitor-totals";
 import { visitorTotals } from "./visitor-totals";
 
 type Visitor = z.infer<typeof VisitorSchema>;
-type Actor = { id: string; email: string };
-function visitorSource(visitor: VisitorTotal, inviters: Map<string, string>): Visitor["source"] {
-  if (!visitor.invited) return { type: visitor.commented ? "comment" : "verified", by: null };
-  const sender = visitor.invitedBy;
-  if (!sender) return { type: "invited", by: null };
-  const by = inviters.get(sender) ?? (sender.includes("@") ? sender : null);
-  return { type: "invited", by };
+type VisitorScope = {
+  workspaceId: string;
+  actor: { id: string; email: string };
+  workspaceLabel: string | null;
+  site?: string | undefined;
+};
+function visitorSource(visitor: VisitorTotal, names: Map<string, string>): Visitor["source"] {
+  if (!visitor.invited) {
+    return { type: visitor.commented ? "comment" : "verified", by: null, invitedBy: [] };
+  }
+  const inviters = visitor.inviters.map(
+    (sender) => names.get(sender) ?? (sender.includes("@") ? sender : null),
+  );
+  return { type: "invited", by: inviters[0] ?? null, invitedBy: distinct(inviters) };
 }
-async function loadVisitorRecords(
-  db: Db,
-  workspaceId: string,
-  actor: Actor,
-): Promise<Parameters<typeof visitorTotals>[0]> {
-  const scope = db.select({ id: sites.id }).from(sites).where(reportScope(workspaceId, actor.id));
-  const [shares, visits, cms] = await Promise.all([
-    db.select().from(siteShares).where(inArray(siteShares.siteId, scope)),
-    db.select().from(pageVisits).where(inArray(pageVisits.siteId, scope)),
-    db
-      .select({
-        email: sql<string>`lower(${comments.authorEmail})`,
-        siteId: comments.siteId,
-        createdAt: comments.createdAt,
-      })
-      .from(comments)
-      .where(and(inArray(comments.siteId, scope), isNull(comments.deletedAt))),
-  ]);
+/** Active after the first verified visit, which a used link, a comment or a first-visit mark also prove. */
+function visitorStatus({ views, opened, commented }: VisitorTotal): Visitor["status"] {
+  return views > 0 || opened || commented ? "active" : "invited";
+}
 
-  return { shares, visits, cms };
-}
-/** Everyone outside the team with an invitation, a view or a comment on the workspace's pages. */
+/** Everyone outside the team with an invitation, a visit or a comment on the workspace's pages, or on one of them. */
 export async function visitorRows(
   db: Db,
   env: AppEnv["Bindings"],
 
-  {
-    workspaceId,
-    actor,
-    workspaceLabel,
-  }: { workspaceId: string; actor: Actor; workspaceLabel: string | null },
+  { workspaceId, actor, workspaceLabel, site }: VisitorScope,
 ): Promise<{ rows: Visitor[]; byId: Map<string, Site>; pagesViewed: number }> {
-  const [pages, members] = await Promise.all([
-    db.select().from(sites).where(reportScope(workspaceId, actor.id)),
+  const scope = reportScope(workspaceId, actor.id, site);
+  const [pages, members, records] = await Promise.all([
+    db.select().from(sites).where(scope),
     teamEmails(db, workspaceId),
+    visitorRecords(db, scope),
   ]);
+  if (site !== undefined && pages.length === 0) throw notFound("No such site");
   const byId = new Map(pages.map((p) => [p.id, p]));
   const team = new Set(members.map((r) => r.member.email.toLowerCase()));
-  const records = await loadVisitorRecords(db, workspaceId, actor);
   const acc = visitorTotals(records, { team, byId, actor });
   const { names, inviters } = await visitorNames(db, acc);
   const rows = [...acc.values()].map((visitor) => {
     const lastSite = visitor.lastSite ? byId.get(visitor.lastSite) : undefined;
-    const status: "active" | "invited" =
-      visitor.views > 0 || visitor.commented ? "active" : "invited";
     return {
       email: visitor.email,
       name: names.get(visitor.email) ?? null,
-      status,
-
+      status: visitorStatus(visitor),
       source: visitorSource(visitor, inviters),
       lastPage: lastSite ? pageRef(env, lastSite, workspaceLabel) : null,
       sites: Array.from(visitor.sites, ([id, invitedByMe]) => ({

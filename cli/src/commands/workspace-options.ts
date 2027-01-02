@@ -34,3 +34,9 @@ export const filterSite: FlagSpec = {
   value: "<id>",
   description: "Only activity on this site id.",
 };
+export const visitorSite: FlagSpec = {
+  name: "site",
+  type: "string",
+  value: "<id>",
+  description: "Count only this site id.",
+};

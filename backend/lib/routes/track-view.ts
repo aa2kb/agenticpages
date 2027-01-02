@@ -3,11 +3,13 @@ import type { Context } from "hono";
 
 import { pageViewDays, pageVisits, readerOpens, viewerDeviceDays } from "../../db/schema";
 import type { Site, Workspace } from "../../db/schema";
+import type { Db } from "../helpers/db";
 import { sha256Hex } from "../helpers/hash";
 import { clientIp } from "../helpers/ratelimit";
 import { dimensions, privateRequest } from "../serve/measure";
 import type { AppEnv } from "../types";
 import type { Identity } from "./identify";
+import { markFirstVisit } from "./mark-first-visit";
 
 const day = (d = new Date()): string => d.toISOString().slice(0, 10);
 
@@ -22,7 +24,20 @@ function timelineReader(site: Site, who: Identity): string | null {
     ? who.email
     : null;
 }
-/** Record authorized viewer activity with workspace and request privacy controls. */
+async function countVisit(
+  db: Pick<Db, "insert">,
+  { siteId, email, now }: { siteId: string; email: string; now: Date },
+): Promise<void> {
+  await db
+    .insert(pageVisits)
+    .values({ siteId, email, views: 1, firstAt: now, lastAt: now })
+    .onConflictDoUpdate({
+      target: [pageVisits.siteId, pageVisits.email],
+      set: { views: sql`${pageVisits.views} + 1`, lastAt: now },
+    });
+}
+
+/** Record authorized viewer activity with workspace and request privacy controls. Without analytics, only a first visit. */
 
 export async function track(
   c: Context<AppEnv>,
@@ -31,13 +46,17 @@ export async function track(
 ): Promise<void> {
   const db = c.get("db");
   const now = new Date();
-  if (!site.analyticsEnabled || (ws && !ws.analyticsEnabled) || privateRequest(c.req.raw)) return;
+  if (privateRequest(c.req.raw)) return;
+  const reader = timelineReader(site, who);
+  if (!site.analyticsEnabled || (ws && !ws.analyticsEnabled)) {
+    if (reader !== null && ws) await markFirstVisit(db, site, reader);
+    return;
+  }
   const { device, browser, platform } = dimensions(c.req.raw);
   const siteId = site.id;
   const today = day(now);
 
   const visitor = await visitorKey(c, today, who);
-  const reader = timelineReader(site, who);
   await db.transaction(async (tx) => {
     await tx
       .insert(pageViewDays)
@@ -53,15 +72,7 @@ export async function track(
         target: [viewerDeviceDays.siteId, viewerDeviceDays.day, viewerDeviceDays.device],
         set: { views: sql`${viewerDeviceDays.views} + 1` },
       });
-    if (who.email) {
-      await tx
-        .insert(pageVisits)
-        .values({ siteId, email: who.email, views: 1, firstAt: now, lastAt: now })
-        .onConflictDoUpdate({
-          target: [pageVisits.siteId, pageVisits.email],
-          set: { views: sql`${pageVisits.views} + 1`, lastAt: now },
-        });
-    }
+    if (who.email) await countVisit(tx, { siteId, email: who.email, now });
     if (reader) {
       await tx.insert(readerOpens).values({
         id: crypto.randomUUID(),

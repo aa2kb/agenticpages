@@ -1,8 +1,7 @@
 import { defineOp, jsonResponse, z } from "../helpers/openapi";
 import { orNull } from "../helpers/or-null";
 import { wsParam } from "../services/workspaces";
-
-const EMAIL_LENGTH = 320;
+import { siteFilter, visitorParams } from "./visitor-params";
 
 export const PageRef = z
   .object({ id: z.string(), name: z.string(), subdomain: z.string(), viewerUrl: z.url() })
@@ -14,12 +13,16 @@ export const VisitorSchema = z
   .object({
     email: z.string(),
     name: z.string().nullable(),
-    status: z
-      .enum(["invited", "active"])
-      .openapi({ description: "`invited`: has an invitation but never opened a page." }),
+    status: z.enum(["invited", "active"]).openapi({
+      description:
+        "`active`: opened a page with a verified email, or commented. Also known when analytics is off. `invited`: has an invitation but did neither.",
+    }),
     source: z.object({
       type: z.enum(["invited", "verified", "comment"]),
-      by: z.string().nullable().openapi({ description: "Who invited them." }),
+      by: z.string().nullable().openapi({ description: "Who invited them first." }),
+      invitedBy: z
+        .array(z.string())
+        .openapi({ description: "Everyone who invited them, once each, oldest first." }),
     }),
     lastPage: orNull(PageRef),
     sites: z
@@ -29,12 +32,15 @@ export const VisitorSchema = z
       }),
     pages: z.number().int().openapi({ description: "Pages opened." }),
     views: z.number().int(),
-    comments: z.number().int(),
+    comments: z
+      .number()
+      .int()
+      .openapi({ description: "Comments and replies, without internal notes and deleted ones." }),
     lastSeenAt: z.iso.datetime().nullable(),
     firstSeenAt: z.iso.datetime().nullable(),
   })
   .openapi("Visitor");
-const listVisitorsResponse200 = z.object({
+export const listVisitorsResponse200 = z.object({
   stats: z.object({
     active: z.number().int(),
     invited: z.number().int(),
@@ -50,7 +56,7 @@ export const listVisitors = defineOp({
   operationId: "listVisitors",
   summary: "People outside the team who read your pages",
   description:
-    "Everyone outside the workspace who was invited to a page, verified their email to open one, or commented. Admins only.",
+    "Everyone outside the workspace who was invited to a page, verified their email to open one, or commented. With `site`, every number and total counts that page only. Admins only.",
   tags: ["Insights"],
   access: "user",
   cli: "visitors list",
@@ -60,13 +66,14 @@ export const listVisitors = defineOp({
     query: z.object({
       status: z.enum(["invited", "active", "all"]).optional(),
       q: z.string().trim().max(100).optional(),
+      site: siteFilter,
     }),
   },
   responses: {
     200: jsonResponse(listVisitorsResponse200),
   },
 });
-const getVisitorResponse200 = z.object({
+export const getVisitorResponse200 = z.object({
   visitor: VisitorSchema,
   pages: z.array(
     z.object({
@@ -95,18 +102,15 @@ export const getVisitor = defineOp({
   path: "/api/workspaces/{ws}/visitors/{email}",
   operationId: "getVisitor",
   summary: "One visitor's pages and comments",
+  description:
+    "The visitor's totals, pages and last 10 comments, with the same numbers as the list. Admins only.",
   tags: ["Insights"],
   access: "user",
   cli: "visitors get",
   cliExample: "agenticpages visitors get ana@client.com",
   request: {
-    params: wsParam.extend({
-      email: z
-        .string()
-        .min(3)
-        .max(EMAIL_LENGTH)
-        .openapi({ param: { name: "email", in: "path" }, example: "ana@client.com" }),
-    }),
+    params: visitorParams,
+    query: z.object({ site: siteFilter }),
   },
   responses: {
     200: jsonResponse(getVisitorResponse200),
