@@ -19,6 +19,11 @@ const asset = {
   "sec-fetch-mode": "no-cors",
   referer: `https://${source}/`,
 };
+const plugins = ["embed", "object"].map((dest) => ({
+  "sec-fetch-dest": dest,
+  "sec-fetch-mode": "navigate",
+  referer: `https://${source}/`,
+}));
 
 async function issueTicket(
   access: "public" | "private" | "gated",
@@ -93,6 +98,25 @@ it.each(["public", "private", "gated"] as const)(
     expect((await getResource("/", { ...frame, cookie })).status).toBe(404);
   },
 );
+
+it("loads embedded files only from the page itself and only with access", async () => {
+  const { harness, path } = await issueTicket("private");
+  const statusOf = async (requestPath: string, headers: Record<string, string>): Promise<number> =>
+    (await fetchHost(harness, source, { path: requestPath, headers })).status;
+  // A ticket opens a frame only, so these refusals leave it unused.
+  for (const plugin of plugins) {
+    expect(await statusOf(path, { ...plugin, referer: frame.referer })).toBe(404);
+  }
+  const entered = await fetchHost(harness, source, { path, headers: frame });
+  const cookie = entered.headers.get("set-cookie")!.split(";")[0]!;
+  for (const plugin of plugins) {
+    expect(await statusOf("/nested/a.css", { ...plugin, cookie })).toBe(200);
+    expect(await statusOf("/nested/a.css", plugin)).toBe(404);
+    for (const referer of [frame.referer, "https://another.example.org/", ""]) {
+      expect(await statusOf("/nested/a.css", { ...plugin, cookie, referer })).toBe(404);
+    }
+  }
+});
 
 it("rejects expired tickets and uninvited readers", async () => {
   const harness = makeServeHarness({ SOURCE_SITES: "acme" });

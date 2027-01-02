@@ -19,6 +19,8 @@ const cookieName = "__Host-ap_frame";
 const lifetime = 1800;
 
 type Access = { db: Db; site: Site; parent: string; key: string; env: Bindings };
+// Browsers load a PDF in <embed> or <object> as a navigation inside the page.
+const pluginDests: ReadonlySet<string> = new Set(["embed", "object"]);
 type Origin = {
   url: URL;
   dest: string;
@@ -56,11 +58,11 @@ function originOf(request: Request, env: Bindings): Origin | null {
   const app = new URL(env.APP_URL).origin;
   const ref = request.headers.get("referer");
   if (
-    dest === "document" ||
-    (mode === "navigate" && dest !== "iframe") ||
-    url.protocol !== "https:" ||
     !dest ||
-    !mode
+    !mode ||
+    dest === "document" ||
+    (mode === "navigate" && dest !== "iframe" && !pluginDests.has(dest)) ||
+    url.protocol !== "https:"
   ) {
     return null;
   }
@@ -131,15 +133,10 @@ function isMeasurement(request: Request, { url, dest, mode }: Origin): boolean {
 function canRead(request: Request, origin: Origin): boolean {
   const { url, dest, mode, ref, frame, app } = origin;
   const local = ref?.startsWith(`${url.origin}/`) === true || isMeasurement(request, origin);
-  if (
-    frame
-      ? !local && !ref?.startsWith(`${app}/`)
-      : !local || mode === "navigate" || dest === "document" || dest === "serviceworker"
-  ) {
-    return false;
-  }
+  if (frame) return local || ref?.startsWith(`${app}/`) === true;
+  const inPage = mode !== "navigate" || pluginDests.has(dest);
 
-  return true;
+  return local && inPage && dest !== "document" && dest !== "serviceworker";
 }
 async function readGrant(
   request: Request,
