@@ -6,9 +6,11 @@ import type { Bindings } from "../types";
 import type { Delivery, Hosting } from "./delivery";
 import type { FrameGrant } from "./frame-grant";
 import { internal } from "./internal";
+import { isSignedFilePath } from "./is-signed-file-path";
 import { collect } from "./measure";
 import { plain } from "./plain";
 import { serveContent } from "./serve-content";
+import { signedFile } from "./signed-file";
 import { sourceAccess } from "./source";
 import { usesSource } from "./viewer-shell";
 
@@ -44,8 +46,20 @@ async function sourceResource(delivery: Delivery, grant: FrameGrant): Promise<Re
   if (system) return internal(delivery);
   return serveContent(delivery);
 }
-/** Serve only authorized frame assets and measurement endpoints on the source origin. */
+/**
+ * The presentation file for Microsoft's viewer. Its server sends no cookie and no browser headers, so the
+ * signature is the permission here. A refused signature gives nothing, so the caller answers like an unknown page.
+ */
+async function fileForViewer(delivery: Delivery): Promise<Response | undefined> {
+  const { request, url } = delivery;
+  if (!["GET", "HEAD"].includes(request.method) || !isSignedFilePath(url.pathname)) {
+    return undefined;
+  }
+  const file = await signedFile(delivery);
+  return file.status === 403 ? undefined : file;
+}
 
+/** Serve only authorized frame assets, signed files and measurement endpoints on the source origin. */
 export async function serveSource(hosting: Hosting, label: string): Promise<Response> {
   const { request, env, db } = hosting;
   if (!usesSource(env, label) || !label || label.includes(".") || isReservedHost(label)) {
@@ -59,6 +73,8 @@ export async function serveSource(hosting: Hosting, label: string): Promise<Resp
     .limit(1);
   if (!record) return plain(env, "not_found");
   const source = record.site;
+  const file = await fileForViewer({ ...hosting, site: source });
+  if (file) return file;
   const grant = await sourceAccess(request, db, { env, site: source, workspace: record.workspace });
   if (!grant) {
     return plain(env, "not_found", {

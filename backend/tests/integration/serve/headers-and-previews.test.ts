@@ -90,13 +90,16 @@ describe("PDF and PowerPoint", () => {
     expect(response.headers.get("content-security-policy")).toContain(
       "frame-src https://view.officeapps.live.com",
     );
-    const token = /__ap%2Ffile%3Ftoken%3D([^"&]+)/.exec(response.text)?.[1];
+    const token = /__ap%2Ffile%2Fdeck\.pptx%3Ftoken%3D([^"&]+)/.exec(response.text)?.[1];
     expect(token).toMatch(/.+/);
     const file = await fetchHost(harness, HOST, {
       path: `/__ap/file?token=${decodeURIComponent(token!)}`,
     });
     expect(file.status).toBe(200);
     expect(file.text).toBe("PPTXBYTES");
+    const named = await fetchHost(harness, HOST, { path: `/__ap/file/deck.pptx?token=${token}` });
+    expect(named.text).toBe("PPTXBYTES");
+    expect(named.headers.get("content-disposition")).toBe('inline; filename="deck.pptx"');
     expect((await fetchHost(harness, HOST, { path: "/__ap/file?token=bad" })).status).toBe(403);
     expect((await fetchHost(harness, HOST, { path: "/__ap/file" })).status).toBe(403);
   });
@@ -110,7 +113,7 @@ describe("PDF and PowerPoint", () => {
       defaultPage: "deck.pptx",
     });
     const response = await fetchHost(harness, HOST, { path: "/" });
-    const token = decodeURIComponent(/__ap%2Ffile%3Ftoken%3D([^"&]+)/.exec(response.text)![1]!);
+    const token = decodeURIComponent(/%3Ftoken%3D([^"&]+)/.exec(response.text)![1]!);
     expect(
       (await fetchHost(harness, "other.agenticpages.test", { path: `/__ap/file?token=${token}` }))
         .status,

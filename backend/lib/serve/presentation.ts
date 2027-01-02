@@ -1,4 +1,5 @@
 import type { FileRow, Version } from "../../db/schema";
+import { baseName } from "../helpers/base-name";
 import { signToken } from "../helpers/hash";
 import type { Delivery } from "./delivery";
 import { frameAncestors } from "./frame-ancestors";
@@ -21,11 +22,14 @@ export async function presentation(
   const token = await signToken(signingKey, {
     t: "file",
     sid: site.id,
+    ep: site.viewerEpoch,
     v: version.version,
     p: file.path,
     exp: Date.now() + FILE_TOKEN_MINUTES * MINUTE,
   });
-  const fileUrl = `${url.origin}/__ap/file?token=${token}`;
+  // The name is only for the viewer and for the saved file. The token alone decides which file is sent.
+  const name = encodeURIComponent(baseName(file.path));
+  const fileUrl = `${url.origin}/__ap/file/${name}?token=${token}`;
   const html = presentationPage({
     title: site.name,
     embedUrl: `https://view.officeapps.live.com/op/embed.aspx?src=${encodeURIComponent(fileUrl)}`,

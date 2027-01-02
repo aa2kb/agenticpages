@@ -2,6 +2,7 @@ import type { Delivery } from "./delivery";
 import { enter } from "./enter";
 import { frameScript } from "./frame";
 import { handleGate } from "./gate";
+import { isSignedFilePath } from "./is-signed-file-path";
 import { collect, tracker } from "./measure";
 import { BASE_HEADERS, plain } from "./plain";
 import { signedFile } from "./signed-file";
@@ -24,7 +25,7 @@ export async function internal(delivery: Delivery): Promise<Response> {
       },
     });
   }
-  if (rest === "file") return signedFile(delivery);
+  if (isSignedFilePath(url.pathname)) return signedFile(delivery);
   if (rest === "enter") return enter(delivery);
   if (rest === "frame.js") {
     return new Response(frameScript(new URL(env.APP_URL).origin), {

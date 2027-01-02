@@ -25,10 +25,11 @@ export const viewerShellClaims = expiring.extend({
   ep: z.number(),
 });
 
-/** The link that lets a document preview read one file. */
+/** The link that lets a document preview read one file, until the page's viewer sessions end. */
 export const fileClaims = expiring.extend({
   t: z.literal("file"),
   sid: z.string(),
+  ep: z.number(),
   v: z.number(),
   p: z.string(),
 });

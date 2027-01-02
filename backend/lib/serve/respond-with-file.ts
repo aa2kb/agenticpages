@@ -15,7 +15,7 @@ const MAX_INJECT_BYTES = 10 * 1024 * 1024;
 
 const SANDBOX = "sandbox allow-scripts allow-forms allow-popups allow-modals allow-downloads";
 
-type FileOptions = { status?: number; path: string; attachment?: boolean; forcePrivate?: boolean };
+type FileOptions = { status?: number; path: string; forcePrivate?: boolean };
 
 function etagMatches(header: string | null, etag: string): boolean {
   if (!header) return false;
@@ -76,9 +76,9 @@ function cachePolicy({ html, isPublic }: Rendering): string {
 function fileHeaders(
   { site, env }: Delivery,
   file: FileRow,
-  options: Rendering & { etag: string; opt: FileOptions },
+  options: Rendering & { etag: string },
 ): Headers {
-  const { type, html, injecting, isPublic, etag, opt } = options;
+  const { type, html, injecting, isPublic, etag } = options;
   const headers = new Headers({
     ...BASE_HEADERS,
     "content-type": type,
@@ -94,7 +94,6 @@ function fileHeaders(
 
   headers.set("cache-control", cachePolicy(options));
   if (/\.pdf$/i.test(file.path)) headers.set("content-disposition", "inline");
-  if (opt.attachment) headers.set("content-disposition", "inline");
   const csp = [site.sandbox ? SANDBOX : "", html && !isPublic ? frameAncestors(env) : ""]
     .filter(Boolean)
     .join("; ");
@@ -133,7 +132,7 @@ export async function respondWithFile(
   const options = await rendering(delivery, file, opt);
   const { html, status, injecting, tracking } = options;
   const etag = tagOf(site, file, options);
-  const headers = fileHeaders(delivery, file, { ...options, etag, opt });
+  const headers = fileHeaders(delivery, file, { ...options, etag });
   if (status === 200 && etagMatches(request.headers.get("if-none-match"), etag)) {
     return new Response(null, { status: 304, headers });
   }
