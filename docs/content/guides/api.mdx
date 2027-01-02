@@ -43,7 +43,7 @@ curl -X POST https://agenticpages.dev/api/sites \
 - A key is 1 to 255 visible ASCII characters without spaces, such as a UUID. Use a new key for each new create.
 - A key works for 24 hours and belongs to your account.
 - A repeated response has the header `Idempotent-Replayed: true`.
-- The same key with a different path or body returns `422` and `idempotency_key_reused`.
+- The same key with a different path, query or body returns `422` and `idempotency_key_reused`.
 - If the first request is still running, you get `409` and `idempotency_in_progress`. Wait for the seconds in `Retry-After`.
 - Failed requests are not stored. Fix the request and send it again with the same key.
 
