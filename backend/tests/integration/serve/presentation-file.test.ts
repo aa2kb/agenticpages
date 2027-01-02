@@ -105,7 +105,7 @@ describe("a signed file address that must not work", () => {
       await resigned(harness, address, { ep: undefined }),
       await resigned(harness, address, { t: "viewer" }),
     ];
-    for (const link of refused) expectRefused(await fetchAddress(harness, link), 403);
+    for (const link of refused) expectRefused(await fetchAddress(harness, link), 404);
     expect((await fetchAddress(harness, await resigned(harness, address, {}))).status).toBe(200);
   });
 
@@ -119,7 +119,7 @@ describe("a signed file address that must not work", () => {
       key: ownerKey,
     });
     expect(removed.status).toBe(200);
-    expectRefused(await fetchAddress(harness, address), 403);
+    expectRefused(await fetchAddress(harness, address), 404);
     const fresh = await resigned(harness, address, { ep: site.viewerEpoch + 1 });
     expect((await fetchAddress(harness, fresh)).status).toBe(200);
     await harness.db.update(sites).set({ archivedAt: new Date() }).where(eq(sites.id, site.id));
