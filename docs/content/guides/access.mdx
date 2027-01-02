@@ -18,10 +18,23 @@ Every site has one of five access levels. New sites are `private` until you chan
 | `private` | The site owner, invited people, authorized folder members, and the workspace owner and admins. This is the default. |
 | `workspace` | Every member of the site's workspace. |
 | `domain` | Anyone with a verified email address at the workspace's domain. The workspace needs a verified domain with domain sharing turned on. |
-| `gated` | Anyone who verifies their email address. |
+| `gated` | Anyone who verifies an email address with a 6-digit code. |
 | `public` | Anyone with the link. |
 
-`workspace` and `domain` need a site that is in a workspace. A workspace can also turn off client access, which rules out `public` and `gated` for its sites.
+`workspace` and `domain` need a site that is in a workspace.
+
+### What the workspace can turn off
+
+Workspace owners and admins set these with [`agenticpages workspaces update`](/docs/cli/workspaces) or in the admin settings. A change signs every viewer of the workspace's sites out.
+
+| Setting | While it is off |
+| --- | --- |
+| Client access, `--no-client-access` | Nobody can choose `public` or `gated`, or invite people outside the workspace and its verified domain. Sites that were open to them, and earlier invitations, stop working for people outside. |
+| Domain sharing, `--no-domain-sharing` | Nobody can choose `domain`. Sites that have it open only for members of the workspace, invited people and folder members. |
+
+A refused level stores nothing: no site is created and the current level stays.
+
+### Choose the level
 
 Set the level when you create a site with `--access`, or change it later with [`agenticpages sites access`](/docs/cli/access):
 
@@ -47,7 +60,7 @@ agenticpages sites access my-site public
 
 ## Invite visitors
 
-Choose **Public** to let anyone open the page. Choose **Private** to require email verification. Turn on **Restrict access to specific users** to limit outside visitors to the invitation list. These two private options correspond to `gated` and `private` in the CLI.
+Invite people to a page when its access level does not already let them in, or to give them another role. Everyone outside your workspace proves their email with a code first. An invitation works with every access level, but while client access is off only for members and people at the workspace's verified domain.
 
 Send up to 50 addresses at once. Each person gets a separate email. The link works once within 24 hours, and only together with a code sent to the invited email. The visitor opens the link, presses **Email me the code** and enters the 6 digits. This opens that one page for up to 30 days. A visitor who is already signed in with the invited email needs no code.
 
@@ -70,15 +83,25 @@ agenticpages pages rows --view shared-with-me
 agenticpages folders list --view shared-with-me
 ```
 
+Use `--view shared-by-me` for what you shared, or `--view shared` for both. `agenticpages pages open PAGE_NAME` shows your role on a page, also when it is in another workspace.
+
 ## Manage comments
 
 Use `agenticpages sites access my-site --no-comments` to turn off comments without changing the page audience. Use `--comments` to turn them back on. Workspace restrictions still apply.
 
-Everyone finds, opens and counts only the comments they can see. Internal notes and their replies are for people who can edit the page. Where people see only their own comments and the team's, the other comments answer as if they do not exist.
+Everyone finds, opens and counts only the comments they can see:
+
+| Comment | Who sees it |
+| --- | --- |
+| Internal note, with its replies | People who can edit the page |
+| Any other comment, visibility `all` | Everyone who can open the page |
+| Any other comment, visibility `own` | Its author and people who can edit the page. Comments by the team (the page owner and workspace members) are visible to everyone. |
+
+With `own`, a private answer to one reader stays between that reader and the team. A hidden comment answers as if it does not exist. Set the visibility for the workspace with `agenticpages workspaces update --comment-visibility own`, or for one page with `agenticpages sites access my-site --comment-visibility own`.
 
 Each thread keeps the page version that was live when it was written, so you can see whether the page changed since. `agenticpages comments list my-site` shows it as `v3`. Comments from before this was kept show no version.
 
-Use `agenticpages comments inbox --site my-site` to see one page's threads in the workspace inbox, also when the page is archived.
+Use `agenticpages comments inbox --site my-site` to see one page's threads in the workspace inbox, also when the page is archived or someone else in the workspace owns it. Add `--workspace` for another workspace. `comments list`, `comments add` and `pages open` take the page's address. With `--workspace` they also take its name. When several pages have that name, the command stops and lists their ids.
 
 ## Manage individual invitations
 
