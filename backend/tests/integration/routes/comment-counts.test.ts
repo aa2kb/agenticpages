@@ -1,7 +1,7 @@
 import { eq } from "drizzle-orm";
 import { expect, it } from "vitest";
 
-import { sites } from "../../../db/schema";
+import { comments, sites } from "../../../db/schema";
 import { commentsFixture } from "../../support/comments-fixture";
 import { createInvitationsFixture } from "../../support/invitations-fixture";
 import { required } from "../../support/required";
@@ -114,4 +114,27 @@ it("applies each page's own team in the inbox", async () => {
   const inbox = await harness.get(`/api/workspaces/${ws.id}/comments?filter=all`, { key: mia.key });
   const group = required(inbox.field("groups").find((g) => g.page.id === site.id));
   expect(group).toMatchObject({ open: 1, total: 1, threads: [{ body: "Hello" }] });
+});
+
+it("orders the inbox by the newest comment the person can see", async () => {
+  const { harness, ws, site, owner, mia, sam, page, say } = await commentsFixture("own");
+  const other = await page(owner.key, { name: "Other", accessLevel: "workspace" });
+  const insertComment = async (siteId: string, body: string, at: number): Promise<void> => {
+    await harness.db.insert(comments).values({
+      id: `cm_${at}`,
+      siteId,
+      authorEmail: owner.user.email,
+      body,
+      createdAt: new Date(at),
+    });
+  };
+  await insertComment(site.id, "Older", 1000);
+  await insertComment(other.id, "Newer", 2000);
+  await say(sam.key, { body: "Only for the team" });
+  const order = async (key: string): Promise<string[]> => {
+    const inbox = await harness.get(`/api/workspaces/${ws.id}/comments`, { key });
+    return inbox.field("groups").map((group) => group.page.id);
+  };
+  expect(await order(owner.key)).toEqual([site.id, other.id]);
+  expect(await order(mia.key)).toEqual([other.id, site.id]);
 });

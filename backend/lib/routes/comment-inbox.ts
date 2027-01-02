@@ -32,6 +32,11 @@ function countThreads(threads: InboxThread[], stats: Stats): void {
     else stats.open++;
   }
 }
+/** The time of the newest comment the person can see, so hidden ones never change the order. */
+function newestComment(threads: InboxThread[]): number {
+  const seen = threads.flatMap((thread) => [thread, ...thread.replies]);
+  return Math.max(...seen.map((comment) => new Date(comment.createdAt).getTime()));
+}
 type InboxContext = {
   env: AppEnv["Bindings"];
   workspace: Workspace;
@@ -80,7 +85,7 @@ function inboxGroups(pages: InboxPage[], rows: Comment[], input: InboxContext): 
       open: threads.filter((t) => !t.resolved).length,
       total: threads.length,
       threads: shown,
-      last: Math.max(...list.map((r) => r.createdAt.getTime())),
+      last: newestComment(threads),
     });
   }
 
