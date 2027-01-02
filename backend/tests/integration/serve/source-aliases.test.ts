@@ -151,10 +151,14 @@ it("does not serve files through old internal routes or direct source URLs", asy
   const harness = makeServeHarness({ SOURCE_SITES: "acme" });
   await seedSite(harness);
   for (const host of [primary, source]) {
-    for (const path of ["/__ap/file", "/__ap/enter", "/__ap/start", "/__ap/frame.js"]) {
+    for (const path of ["/__ap/enter", "/__ap/start", "/__ap/frame.js"]) {
       expect((await fetchHost(harness, host, { path, headers: top })).status).toBe(404);
     }
   }
+  const unsigned = { path: "/__ap/file", headers: top };
+  expect((await fetchHost(harness, primary, unsigned)).status).toBe(404);
+  // The source host checks the signature of this one address, so a missing one is refused there.
+  expect((await fetchHost(harness, source, unsigned)).status).toBe(403);
   for (const headers of [top, frame, asset, {}]) {
     expect((await fetchHost(harness, source, { path: "/index.html", headers })).status).toBe(404);
   }

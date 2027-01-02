@@ -151,7 +151,13 @@ export async function addDomain(
   });
 }
 
-export type Fetched = { status: number; headers: Headers; text: string; res: Response };
+export type Fetched = {
+  status: number;
+  headers: Headers;
+  text: string;
+  bytes: Uint8Array;
+  res: Response;
+};
 
 /** A request to a user host, through the same entry point the Worker uses. */
 export async function fetchHost(
@@ -172,7 +178,8 @@ export async function fetchHost(
     ctx,
   );
   if (!res) throw new Error(`handleRequest returned null for ${host}${path}`);
-  const text = rest.method === "HEAD" ? "" : await res.text();
+  const bytes = rest.method === "HEAD" ? new Uint8Array() : new Uint8Array(await res.arrayBuffer());
   await Promise.all(waits);
-  return { status: res.status, headers: res.headers, text, res };
+  const text = new TextDecoder().decode(bytes);
+  return { status: res.status, headers: res.headers, text, bytes, res };
 }
